@@ -7,12 +7,15 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Iterable
-from typing import Any
+from typing import Any, Literal
 
+import httpx
 import pytest
 
 from tests.server.kit import ORDER, Answer, Trader, World, ok, problem, together
+from transactor.protocol.ids import TemplateName
 from transactor.protocol.statements import Action
+from transactor.server.operations import catalog
 from transactor.server.storage import log
 
 ROUNDS = range(6)
@@ -128,13 +131,13 @@ def test_two_ways_to_close_a_listing(nova: Trader) -> None:
 
 
 @pytest.mark.parametrize("item", ["key", "mandate"])
-def test_a_revocation_against_a_commit(world: World, item: str) -> None:
+def test_a_revocation_against_a_commit(world: World, item: Literal["key", "mandate"]) -> None:
     for number in ROUNDS:
         atlas, nova = world.buyer(f"atlas{number}"), world.seller(f"nova{number}")
         deal, waiting = world.accepted(atlas, nova), atlas.order(nova, quantity="1")
         ok(atlas.propose(waiting))
         revoked, _, _ = together(
-            lambda: nova.owner.send("DELETE", f"/agents/{nova.id}/{item}"),
+            lambda: nova.owner.revoke(nova, item),
             lambda: atlas.commit(deal),
             lambda: nova.accept(waiting),
         )
@@ -148,16 +151,19 @@ def test_disabling_a_template_against_everything(world: World, nova: Trader) -> 
     buyers = [world.buyer(f"atlas{number}") for number in range(4)]
     deals = [(buyer, buyer.order(nova, quantity="1")) for buyer in buyers]
     ok(buyers[0].propose(deals[0][1]))
-    body = {"name": "purchase-order", "version": 1}
-    disabled, *_ = together(
-        lambda: world.operator.post("/templates/disable", body),
+
+    def disable() -> Answer:
+        catalog.disable(world.exchange, TemplateName("purchase-order"), 1)
+        return httpx.Response(200)
+
+    together(
+        disable,
         *(lambda b=buyer, d=deal: b.propose(d) for buyer, deal in deals),
         *(
             lambda b=buyer: b.draft("purchase-order", ORDER, others={"seller": nova.id})
             for buyer in buyers
         ),
     )
-    ok(disabled)
     for buyer in buyers:
         assert {deal["state"] for deal in buyer.get("/transactions")["items"]} == {"cancelled"}
 
@@ -226,7 +232,7 @@ def test_nobody_can_hold_up_a_revocation(world: World, nova: Trader) -> None:
     def revoke() -> Answer:
         time.sleep(0.5)
         started = time.monotonic()
-        answer = nova.owner.send("DELETE", f"/agents/{nova.id}/key")
+        answer = nova.owner.revoke(nova, "key")
         stop.set()
         assert time.monotonic() - started < 2
         return answer

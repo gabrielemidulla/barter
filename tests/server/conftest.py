@@ -66,9 +66,10 @@ def world(database: Database) -> Iterator[World]:
     set_up(exchange)
     with (
         RunningServer(exchange) as server,
-        httpx.Client(base_url=server.url, timeout=30) as http,
+        # After a crash the server closes its connection, so never use one twice.
+        httpx.Client(base_url=server.url, timeout=30, headers={"Connection": "close"}) as http,
     ):
-        yield World(exchange, clock, http, server.provider)
+        yield World(exchange, clock, http, server.provider, server.login_provider)
         database.run(log.verify)
 
 

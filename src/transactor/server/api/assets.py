@@ -5,7 +5,7 @@ from typing import Annotated
 from fastapi import APIRouter
 
 from transactor.protocol.api import BalanceInfo, ChangeAsset
-from transactor.server.api.callers import AnAssetManager, AnyCaller, TheExchange, strict
+from transactor.server.api.callers import AnyCaller, AStockSystem, TheExchange, strict
 from transactor.server.operations import assets
 
 router = APIRouter(tags=["Assets"])
@@ -20,8 +20,11 @@ def balances(exchange: TheExchange, caller: AnyCaller) -> tuple[BalanceInfo, ...
 @router.post("/assets", status_code=204)
 def change(
     exchange: TheExchange,
-    issuer: AnAssetManager,
+    issuer: AStockSystem,
     wanted: Annotated[ChangeAsset, strict(ChangeAsset)],
 ) -> None:
-    """Issue or remove units. The same request ID changes the balance only once."""
+    """For stock systems. The same request ID changes the balance only once.
+
+    An owner confirms each change on the exchange's own page instead.
+    """
     assets.change(exchange, issuer, wanted)

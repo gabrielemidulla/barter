@@ -123,6 +123,7 @@ def available(exchange: Exchange) -> tuple[TemplateInfo, ...]:
                     hash=installed.hash,
                     roles=(template.initiator, *template.others),
                     public=template.public,
+                    reversed_by=template.reversed_by,
                     terms=template.terms.model_json_schema(),
                 )
             )

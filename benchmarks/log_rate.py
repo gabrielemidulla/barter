@@ -15,13 +15,12 @@ from testcontainers.community.postgres import PostgresContainer
 from tests.kit import EXCHANGE, OPERATOR_ID, SENSOR, Listing, ListingTerms
 from transactor.protocol.api import (
     CreateTransaction,
-    GiveMandate,
     Label,
-    RegisterAgent,
     RequestId,
     RequestJoin,
     SignTransaction,
 )
+from transactor.protocol.changes import AddAgent
 from transactor.protocol.ids import TemplateName
 from transactor.protocol.key_claims import claim_key
 from transactor.protocol.keys import PrivateKey
@@ -57,19 +56,17 @@ def trade(exchange: Exchange, name: str, until: float) -> list[float]:
     proof = claim_key(key, EXCHANGE, name, key.public)
     join = people.request_join(exchange, name, RequestJoin(key=key.public, proof=proof))
     agent = people.register_agent(
-        exchange, principal, RegisterAgent(code=join.code, name=Label(name))
+        exchange, principal, AddAgent(code=join.code, name=Label(name))
     ).id
     mandate = people.give_mandate(
         exchange,
         agent,
-        GiveMandate(
-            mandate={
-                "templates": [Listing.name],
-                "limits": [],
-                "period": "day",
-                "expires_at": write_time(real_time() + timedelta(days=1)),
-            }
-        ),
+        {
+            "templates": [Listing.name],
+            "limits": [],
+            "period": "day",
+            "expires_at": write_time(real_time() + timedelta(days=1)),
+        },
     ).hash
     times: list[float] = []
     number = 0

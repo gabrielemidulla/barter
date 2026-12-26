@@ -106,7 +106,7 @@ def setup(database: Database, tmp_path: Path) -> Iterator[Setup]:
             RunningServer(exchange) as server,
             httpx.Client(base_url=server.url, timeout=30) as http,
         ):
-            world = World(exchange, clock, http, server.provider)
+            world = World(exchange, clock, http, server.provider, server.login_provider)
             yield Setup(world, services[PAYMENTS], services[FULFILMENT], environment)
 
 

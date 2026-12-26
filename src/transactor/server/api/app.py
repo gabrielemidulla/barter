@@ -8,7 +8,7 @@ from fastapi import FastAPI, Request
 from sqlalchemy import text
 from starlette.responses import Response
 
-from transactor.server.api import assets, catalog, people, transactions
+from transactor.server.api import assets, catalog, confirm, people, transactions
 from transactor.server.api.callers import Services
 from transactor.server.api.limits import SizeLimit
 from transactor.server.api.replies import add_replies
@@ -23,7 +23,7 @@ def create_app(services: Services, *, largest_request: int = 1_000_000) -> FastA
     app = FastAPI(title="Transactor", description="Signed, all-or-nothing deals between agents")
     app.state.services = services
     add_replies(app)
-    for part in (transactions, catalog, people, assets):
+    for part in (transactions, catalog, people, assets, confirm):
         app.include_router(part.router)
 
     @app.get("/health", include_in_schema=False)

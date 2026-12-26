@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import Field, JsonValue
 
 from transactor.protocol.amounts import Amount
-from transactor.protocol.canonical import Digest
+from transactor.protocol.canonical import Digest, Salt, salted_digest
 from transactor.protocol.envelope import Content, Envelope, Link, Suggestion
 from transactor.protocol.ids import (
     AccountName,
@@ -65,11 +65,19 @@ class ProblemReport(Struct):
     """A fixed code, such as `mandate-does-not-allow-it`."""
 
 
+class LoginInfo(Struct):
+    """Where agents get their access tokens. Everything else is in the provider's own metadata."""
+
+    issuer: str
+    audience: str
+
+
 class ExchangeInfo(Struct):
     id: ExchangeId
     operator: PrincipalId
     key: PublicKey
     """Signs the receipts."""
+    login: LoginInfo
 
 
 class TemplateInfo(Struct):
@@ -78,6 +86,8 @@ class TemplateInfo(Struct):
     hash: Digest
     roles: tuple[RoleName, ...]
     public: bool
+    reversed_by: TemplateName | None = None
+    """The kind of deal that gives everything back."""
     terms: dict[str, JsonValue]
     """A JSON Schema."""
 
@@ -154,23 +164,11 @@ class JoinInfo(Struct):
     expires_at: Timestamp
 
 
-class RegisterAgent(Struct):
-    code: JoinCode
-    name: Label
-    listed: bool = False
-
-
 class ReplaceKey(Struct):
     key: PublicKey
     proof: Token
-    approval: Token | None = None
-    """The same claim signed by the old key. A principal replacing a lost key leaves it out."""
-
-
-class GiveMandate(Struct):
-    """The exchange adds the mandate's ID, agent, principal and random value."""
-
-    mandate: dict[str, JsonValue]
+    approval: Token
+    """The same claim signed by the old key."""
 
 
 class MandateInfo(Struct):
@@ -178,10 +176,17 @@ class MandateInfo(Struct):
     """An agent names this in the statements it signs."""
     mandate: dict[str, JsonValue]
 
+    def is_genuine(self) -> bool:
+        """Whether the hash belongs to this mandate."""
+        content = {name: value for name, value in self.mandate.items() if name != "salt"}
+        try:
+            return self.hash == mandate_hash(content, Salt(str(self.mandate["salt"])))
+        except (KeyError, ValueError):
+            return False
 
-class WaitingApproval(Struct):
-    agent: AgentId
-    transaction: TransactionInfo
+
+def mandate_hash(content: dict[str, JsonValue], salt: Salt) -> Digest:
+    return salted_digest("transactor.mandate.v1", content, salt)
 
 
 class ApproveTransaction(Struct):
@@ -200,33 +205,5 @@ class ChangeAsset(Struct):
     """Who receives new units. The issuer itself, unless the operator names someone else."""
 
 
-class AddInventoryLogin(Struct):
-    """A login that can change this principal's assets and nothing else."""
-
-    code: JoinCode
-
-
-class InventoryLogin(Struct):
-    login: Label
-
-
-class AddPrincipal(Struct):
-    login: Label
-
-
-class PrincipalInfo(Struct):
-    id: PrincipalId
-
-
 class KeyInfo(Struct):
     id: KeyId
-
-
-class DisableTemplate(Struct):
-    name: TemplateName
-    version: int = Field(ge=1, le=1_000_000)
-
-
-class Cancelled(Struct):
-    cancelled: int
-    """How many open deals this cancelled."""

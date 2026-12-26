@@ -97,13 +97,12 @@ def test_a_person_approves_a_large_deal(world: World, nova: Trader) -> None:
     first = atlas.propose(deal)
     assert first.status_code == 202
     assert first.json()["state"] == "draft"
-    [waiting] = atlas.owner.get("/approvals")
-    assert (waiting["agent"], waiting["transaction"]["id"]) == (atlas.id, deal["id"])
+    assert atlas.owner.waiting() == [deal["id"]]
     assert problem(nova.owner.approve(atlas, deal)) == "not-found"
     assert problem(atlas.owner.approve(atlas, deal | {"id": "txn_other"})) == "not-found"
 
     ok(atlas.owner.approve(atlas, deal))
-    assert atlas.owner.get("/approvals") == []
+    assert atlas.owner.waiting() == []
     again = atlas.propose(deal)
     assert (again.status_code, again.json()["state"]) == (200, "proposed")
     assert again.json()["signatures"][0]["approved_by_principal"] is True
@@ -279,12 +278,12 @@ def test_dead_deals_do_not_hide_what_needs_approval(world: World, nova: Trader) 
         ok(atlas.post(f"/transactions/{dead['id']}/discard", {}))
     alive = atlas.order(nova)
     assert atlas.propose(alive).status_code == 202
-    assert [w["transaction"]["id"] for w in atlas.owner.get("/approvals")] == [alive["id"]]
+    assert atlas.owner.waiting() == [alive["id"]]
 
     atlas.owner.give_mandate(atlas)
     signed = atlas.propose(alive)
     assert (signed.status_code, signed.json()["waiting_for_approval"]) == (200, False)
-    assert atlas.owner.get("/approvals") == []
+    assert atlas.owner.waiting() == []
 
 
 def test_a_refund_only_fits_its_own_kind_of_deal(atlas: Trader, nova: Trader) -> None:

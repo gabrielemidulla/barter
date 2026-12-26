@@ -1,13 +1,16 @@
 """Runs a real server on a real Postgres, and talks to it over HTTP."""
 
+import json
+import re
 import socket
 import threading
 import time
 from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Self
+from typing import Any, Literal, Self
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 import uvicorn
@@ -28,9 +31,21 @@ from tests.kit import (
     Refund,
     UnlockWork,
 )
+from tests.server.login_provider import LoginProvider
+from transactor.protocol.api import ApproveTransaction, ChangeAsset, JoinCode, Label, LoginInfo
 from transactor.protocol.canonical import Digest, canonical_json
+from transactor.protocol.changes import (
+    AddAgent,
+    ApproveDeal,
+    Change,
+    ChangeUnits,
+    GiveMandate,
+    ReviewDeals,
+    Revoke,
+    confirm_link,
+)
 from transactor.protocol.envelope import Envelope, Suggestion
-from transactor.protocol.ids import AgentId, PrincipalId, ServiceName
+from transactor.protocol.ids import AgentId, PrincipalId, ServiceName, TransactionId
 from transactor.protocol.key_claims import claim_key
 from transactor.protocol.keys import PrivateKey
 from transactor.protocol.statements import COMMITTING_ACTIONS, Action, sign
@@ -39,7 +54,7 @@ from transactor.server.api.callers import Services
 from transactor.server.api.limits import RateLimit
 from transactor.server.exchange import Exchange
 from transactor.server.library import Library
-from transactor.server.logins import Logins
+from transactor.server.logins import LoginPage, Logins
 from transactor.server.operations import catalog, people
 from transactor.server.storage.database import Database
 
@@ -89,31 +104,54 @@ class Person:
 class Principal(Person):
     id: PrincipalId
 
+    def confirm(self, change: Change) -> Answer:
+        """Open the link, log in, read the page and press its first button."""
+        page = self.open(change)
+        if page.is_error:
+            return page
+        return as_json(self.http.post("/confirm", data={"ticket": tickets(page)[0]}))
+
+    def open(self, change: Change) -> Answer:
+        """The page that shows the change, or the problem in JSON."""
+        started = self.http.get(confirm_link("", change))
+        if started.is_error:
+            return as_json(started)
+        page = self.http.get("/confirm/login", params=logged_in(started, self.token(self.login)))
+        return as_json(page) if page.is_error else page
+
     def issue(self, asset: str, quantity: str, request: str = "", **more: Any) -> Answer:
-        body = {
+        units = {
             "request": request or f"issue-{time.monotonic_ns()}",
             "change": "issue",
             "asset": asset,
             "quantity": quantity,
             "account": "main",
         }
-        return self.post("/assets", body | more)
+        units = ChangeAsset.model_validate_json(json.dumps(units | more))
+        return self.confirm(ChangeUnits(units=units))
 
     def give_mandate(self, agent: "Trader", **changes: Any) -> None:
-        mandate = {
+        mandate: dict[str, JsonValue] = {
             "templates": list(ALL_TEMPLATES),
             "limits": [{"currency": "EUR", "per_deal": "1500", "per_period": "3000"}],
             "period": "month",
             "expires_at": "2027-12-26T00:00:00.000000Z",
         }
-        path = f"/agents/{agent.id}/mandate"
-        agent.mandate = Digest(
-            ok(self.send("PUT", path, {"mandate": mandate | changes})).json()["hash"]
-        )
+        given = ok(self.confirm(GiveMandate(agent=agent.id, mandate=mandate | changes))).json()
+        agent.mandate = Digest(given["Mandate"])
+
+    def revoke(self, agent: "Trader", item: Literal["key", "mandate"]) -> Answer:
+        return self.confirm(Revoke(agent=agent.id, item=item))
 
     def approve(self, agent: "Trader", deal: Any) -> Answer:
-        body = {"agent": agent.id, "transaction": deal["id"], "envelope": agent.hash(deal)}
-        return self.post("/approvals", body)
+        wanted = ApproveTransaction(
+            transaction=TransactionId(deal["id"]), agent=agent.id, envelope=agent.hash(deal)
+        )
+        return self.confirm(ApproveDeal(deal=wanted))
+
+    def waiting(self) -> list[str]:
+        """The deals on the page that lists what needs an approval."""
+        return re.findall(r"txn_\w+", ok(self.open(ReviewDeals())).text)
 
 
 @dataclass
@@ -186,43 +224,33 @@ class World:
     clock: Clock
     http: httpx.Client
     provider: OKPKey
-    names: dict[str, int] = field(default_factory=dict[str, int])
+    login_provider: LoginProvider
 
     def token(self, login: str, **changes: Any) -> str:
-        now = int(time.time())
-        claims = {
-            "iss": ISSUER,
-            "aud": AUDIENCE,
-            "sub": login,
-            "exp": now + 300,
-            "auth_time": now,
-        }
-        claims = {k: v for k, v in (claims | changes).items() if v is not None}
-        header = {"alg": "Ed25519", "kid": self.provider.kid}
-        return jwt.encode(header, claims, self.provider, algorithms=["Ed25519"])
+        return make_token(self.provider, login, **changes)
 
     @property
     def operator(self) -> Principal:
         return Principal(self.http, "operator", self.token, OPERATOR_ID)
 
     def principal(self, name: str) -> Principal:
-        body = {"login": name}
-        added = ok(self.operator.post("/principals", body)).json()
-        return Principal(self.http, name, self.token, PrincipalId(added["id"]))
+        return Principal(self.http, name, self.token, people.add_principal(self.exchange, name))
 
-    def join(self, login: str, key: PrivateKey | None = None) -> str:
+    def join(self, login: str, key: PrivateKey | None = None) -> JoinCode:
         body: dict[str, Any] = {}
         if key is not None:
             proof = claim_key(key, EXCHANGE, login, key.public)
             body = {"key": key.public.model_dump(), "proof": proof}
-        return ok(Person(self.http, login, self.token).post("/joins", body)).json()["code"]
+        return JoinCode(
+            ok(Person(self.http, login, self.token).post("/joins", body)).json()["code"]
+        )
 
     def trader(self, name: str, *, owner: Principal | None = None, **mandate: Any) -> Trader:
         owner = owner or self.principal(f"{name}-owner")
         key, login = PrivateKey.generate(), f"{name}-agent"
-        body = {"name": name, "listed": True, "code": self.join(login, key)}
-        added = ok(owner.post("/agents", body)).json()
-        trader = Trader(self.http, login, self.token, AgentId(added["id"]), key, owner)
+        joining = AddAgent(name=Label(name), listed=True, code=self.join(login, key))
+        added = ok(owner.confirm(joining))
+        trader = Trader(self.http, login, self.token, AgentId(added.json()["Agent"]), key, owner)
         owner.give_mandate(trader, **mandate)
         return trader
 
@@ -242,6 +270,32 @@ class World:
         ok(buyer.propose(deal))
         ok(seller.accept(deal))
         return deal
+
+
+def make_token(provider: OKPKey, login: str, **changes: Any) -> str:
+    now = int(time.time())
+    claims = {"iss": ISSUER, "aud": AUDIENCE, "sub": login, "exp": now + 300, "auth_time": now}
+    claims = {k: v for k, v in (claims | changes).items() if v is not None}
+    header = {"alg": "Ed25519", "kid": provider.kid}
+    return jwt.encode(header, claims, provider, algorithms=["Ed25519"])
+
+
+def logged_in(started: httpx.Response, token: str) -> dict[str, str]:
+    """What the login provider sends back after this person has logged in."""
+    asked = parse_qs(urlsplit(started.headers["location"]).query)
+    return {"state": asked["state"][0], "code": f"{token}~{asked['code_challenge'][0]}"}
+
+
+def tickets(page: Answer) -> list[str]:
+    return re.findall(r'name="ticket" value="([^"]+)"', page.text)
+
+
+def as_json(page: Answer) -> Answer:
+    """What a page says, as if it were an answer of the API."""
+    problem = re.search(r'id="problem">([^<]+)<', page.text)
+    facts = re.findall(r"<dt><bdi>(.*?)</bdi></dt><dd><bdi>(.*?)</bdi></dd>", page.text)
+    said: dict[str, str] = {"problem": problem[1]} if problem else dict(facts)
+    return httpx.Response(page.status_code, json=said, request=page.request)
 
 
 def ok(answer: Answer) -> Answer:
@@ -283,8 +337,8 @@ def make_exchange(
 class Running:
     """Serves an app on a free port, in a thread."""
 
-    def __init__(self, app: FastAPI) -> None:
-        self._socket = socket.create_server(("127.0.0.1", 0))
+    def __init__(self, app: FastAPI, listening: socket.socket | None = None) -> None:
+        self._socket = listening or socket.create_server(("127.0.0.1", 0))
         self.url = f"http://127.0.0.1:{self._socket.getsockname()[1]}"
         config = uvicorn.Config(app, log_config=None, access_log=False, lifespan="off")
         self._server = uvicorn.Server(config)
@@ -303,17 +357,30 @@ class Running:
 
 class RunningServer(Running):
     def __init__(self, exchange: Exchange, *, requests_per_second: int = 10_000) -> None:
-        self.provider = OKPKey.generate_key("Ed25519", auto_kid=True)
-        keys = KeySet([self.provider])
+        self.provider = provider = OKPKey.generate_key("Ed25519", auto_kid=True)
+        keys = KeySet([provider])
+        listening = socket.create_server(("127.0.0.1", 0))
+        url = f"http://127.0.0.1:{listening.getsockname()[1]}"
+        self.login_provider = LoginProvider(
+            f"{url}/login", lambda login: make_token(provider, login, auth_time=None)
+        )
         self.app = create_app(
             Services(
                 exchange=exchange,
+                login=LoginInfo(issuer=self.login_provider.url, audience=AUDIENCE),
                 logins=Logins(ISSUER, AUDIENCE, lambda _: keys),
+                login_page=LoginPage(
+                    address="https://login.test/page",
+                    token_url=f"{self.login_provider.url}/token",
+                    client="transactor",
+                    public_url=url,
+                ),
                 rate_limit=RateLimit(requests_per_second),
             ),
             largest_request=100_000,
         )
-        super().__init__(self.app)
+        self.app.include_router(self.login_provider.router)
+        super().__init__(self.app, listening)
 
 
 def set_up(exchange: Exchange) -> None:

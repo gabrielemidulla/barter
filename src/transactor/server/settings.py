@@ -92,6 +92,14 @@ class ServerSettings(Settings):
     login_issuer: str
     login_audience: str
     login_keys_url: str
+    login_page_url: str
+    """Where the browser of an owner goes to log in."""
+    login_token_url: str
+    login_client: str = "transactor"
+    """What the login provider calls the exchange itself."""
+    login_client_secret_file: Path | None = None
+    public_url: str = Field(pattern=r"^https?://[^\s?#]+$")
+    """Where people and agents reach this exchange."""
     requests_per_second: int = Field(default=20, ge=1)
     largest_request: int = Field(default=1_000_000, ge=1000)
 

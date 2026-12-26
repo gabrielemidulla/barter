@@ -1,6 +1,7 @@
 """What a principal does: agents, keys, mandates and approvals."""
 
 import base64
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Literal
 
@@ -8,21 +9,20 @@ from pydantic import JsonValue, ValidationError
 from sqlalchemy import Connection, Row, delete, insert, select
 from sqlalchemy.dialects.postgresql import insert as upsert
 
+from transactor.core.deal import Deal
 from transactor.core.decisions import Problem
 from transactor.core.mandates import Mandate
 from transactor.protocol.api import (
     AgentInfo,
     ApproveTransaction,
-    GiveMandate,
     JoinCode,
     JoinInfo,
     MandateInfo,
-    RegisterAgent,
     ReplaceKey,
     RequestJoin,
-    WaitingApproval,
 )
 from transactor.protocol.canonical import canonical_json
+from transactor.protocol.changes import AddAgent, ReplaceLostKey
 from transactor.protocol.ids import AgentId, KeyId, MandateId, PrincipalId
 from transactor.protocol.key_claims import KeyClaim, check_claim
 from transactor.protocol.keys import InvalidSignatureError, PublicKey, Token
@@ -43,6 +43,7 @@ from transactor.server.storage.tables import (
 type Item = Literal["key", "mandate"]
 
 _JOIN_WITHIN = timedelta(minutes=15)
+_ON_ONE_PAGE = 100
 
 
 def request_join(exchange: Exchange, login: str, wanted: RequestJoin) -> JoinInfo:
@@ -75,7 +76,7 @@ def read_join(exchange: Exchange, code: JoinCode) -> JoinInfo:
     return _join_info(exchange.database.run(lambda connection: _join(connection, exchange, code)))
 
 
-def register_agent(exchange: Exchange, principal: PrincipalId, wanted: RegisterAgent) -> AgentInfo:
+def register_agent(exchange: Exchange, principal: PrincipalId, wanted: AddAgent) -> AgentInfo:
     agent = exchange.new_id(AgentId, "agt")
 
     def work(connection: Connection) -> AgentInfo:
@@ -112,17 +113,21 @@ def replace_key(exchange: Exchange, agent: AgentId, wanted: ReplaceKey) -> KeyId
         old = identity.active_key(connection, agent)
         if old is not None and old == wanted.key:
             return old.id
-        if old is None or wanted.approval is None:
+        if old is None:
             raise refused(Problem.WRONG_SIGNATURE)
         login = _login_of(connection, agent)
-        _check_claim(exchange, login, wanted.key, wanted.approval, signer=old)
+        try:
+            _check_claim(exchange, login, wanted.key, wanted.approval, signer=old)
+        except ProblemError as error:
+            raise refused(Problem.WRONG_SIGNATURE) from error
         return _change_key(connection, exchange, agent, wanted)
 
     return exchange.database.run(work)
 
 
-def replace_lost_key(exchange: Exchange, agent: AgentId, wanted: ReplaceKey) -> KeyId:
+def replace_lost_key(exchange: Exchange, wanted: ReplaceLostKey) -> KeyId:
     """The old key may be in the wrong hands, so everything it signed is cancelled first."""
+    agent = wanted.agent
 
     def check(connection: Connection) -> bool:
         login = _login_of(connection, agent)
@@ -146,7 +151,7 @@ def replace_lost_key(exchange: Exchange, agent: AgentId, wanted: ReplaceKey) -> 
 
 
 def _change_key(
-    connection: Connection, exchange: Exchange, agent: AgentId, wanted: ReplaceKey
+    connection: Connection, exchange: Exchange, agent: AgentId, wanted: ReplaceKey | ReplaceLostKey
 ) -> KeyId:
     login = _login_of(connection, agent)
     _check_claim(exchange, login, wanted.key, wanted.proof, signer=wanted.key)
@@ -157,7 +162,7 @@ def _change_key(
     return wanted.key.id
 
 
-def give_mandate(exchange: Exchange, agent: AgentId, wanted: GiveMandate) -> MandateInfo:
+def give_mandate(exchange: Exchange, agent: AgentId, wanted: dict[str, JsonValue]) -> MandateInfo:
     """Replaces the old mandate. What was already used still counts."""
     finish_revoking(exchange, agent)
 
@@ -165,23 +170,7 @@ def give_mandate(exchange: Exchange, agent: AgentId, wanted: GiveMandate) -> Man
         identity.lock_agents(connection, [agent])
         if identity.revoking(connection, agent):
             raise ProblemError(409, "changed-meanwhile", "Someone else changed this agent. Retry.")
-        row = identity.find_agents(connection, [agent])[agent]
-        ours: dict[str, JsonValue] = {
-            "id": exchange.new_id(MandateId, "mnd"),
-            "agent": agent,
-            "principal": row.principal,
-            "salt": exchange.new_salt(),
-        }
-        if ours.keys() & wanted.mandate.keys():
-            raise invalid("The exchange sets the ID, agent, principal and salt.")
-        try:
-            mandate = Mandate.model_validate_json(canonical_json(wanted.mandate | ours))
-        except ValidationError as error:
-            first = error.errors(include_url=False, include_context=False)[0]
-            where = ".".join(str(part) for part in first["loc"])
-            raise invalid(f"The mandate is not valid at {where}: {first['msg']}") from error
-        except ValueError as error:
-            raise invalid(f"The mandate is not valid: {error}") from error
+        mandate = _new_mandate(connection, exchange, agent, wanted)
         now = exchange.clock()
         identity.retire_mandate(connection, agent)
         identity.add_mandate(connection, mandate, now)
@@ -191,8 +180,43 @@ def give_mandate(exchange: Exchange, agent: AgentId, wanted: GiveMandate) -> Man
     return exchange.database.run(work)
 
 
+def plan_mandate(exchange: Exchange, agent: AgentId, wanted: dict[str, JsonValue]) -> Mandate:
+    """What `give_mandate` would save. Changes nothing."""
+    return exchange.database.run(
+        lambda connection: _new_mandate(connection, exchange, agent, wanted)
+    )
+
+
+def _new_mandate(
+    connection: Connection, exchange: Exchange, agent: AgentId, wanted: dict[str, JsonValue]
+) -> Mandate:
+    row = identity.find_agents(connection, [agent]).get(agent)
+    if row is None:
+        raise not_found()
+    ours: dict[str, JsonValue] = {
+        "id": exchange.new_id(MandateId, "mnd"),
+        "agent": agent,
+        "principal": row.principal,
+        "salt": exchange.new_salt(),
+    }
+    if ours.keys() & wanted.keys():
+        raise invalid("The exchange sets the ID, agent, principal and salt.")
+    try:
+        return Mandate.model_validate_json(canonical_json(wanted | ours))
+    except ValidationError as error:
+        first = error.errors(include_url=False, include_context=False)[0]
+        where = ".".join(str(part) for part in first["loc"])
+        raise invalid(f"The mandate is not valid at {where}: {first['msg']}") from error
+    except ValueError as error:
+        raise invalid(f"The mandate is not valid: {error}") from error
+
+
+def find_mandate(exchange: Exchange, agent: AgentId) -> Mandate | None:
+    return exchange.database.run(lambda connection: identity.active_mandate(connection, agent))
+
+
 def read_mandate(exchange: Exchange, agent: AgentId) -> MandateInfo:
-    mandate = exchange.database.run(lambda connection: identity.active_mandate(connection, agent))
+    mandate = find_mandate(exchange, agent)
     if mandate is None:
         raise not_found()
     return _mandate_info(mandate)
@@ -247,12 +271,39 @@ def approve(exchange: Exchange, principal: PrincipalId, wanted: ApproveTransacti
     exchange.database.run(work)
 
 
-def waiting_approvals(exchange: Exchange, principal: PrincipalId) -> tuple[WaitingApproval, ...]:
-    """Oldest first, at most 100."""
+@dataclass(frozen=True, slots=True)
+class WaitingDeal:
+    """A deal that an agent cannot sign before its owner approves it."""
 
-    def work(connection: Connection) -> tuple[WaitingApproval, ...]:
+    agent: AgentId
+    name: str
+    deal: Deal
+
+
+def approval_of(waiting: WaitingDeal) -> ApproveTransaction:
+    envelope = waiting.deal.envelope
+    return ApproveTransaction(
+        transaction=envelope.transaction, agent=waiting.agent, envelope=envelope.hash()
+    )
+
+
+def waiting_deals(
+    exchange: Exchange, principal: PrincipalId, only: ApproveTransaction | None = None
+) -> tuple[WaitingDeal, ...]:
+    """Oldest first, and not too many for one page."""
+    this_one = (
+        ()
+        if only is None
+        else (
+            approvals.c.transaction == only.transaction,
+            approvals.c.agent == only.agent,
+            approvals.c.envelope == only.envelope,
+        )
+    )
+
+    def work(connection: Connection) -> tuple[WaitingDeal, ...]:
         rows = connection.execute(
-            select(approvals.c.agent, approvals.c.transaction)
+            select(approvals.c.agent, agents.c.name, approvals.c.transaction)
             .join(agents, agents.c.id == approvals.c.agent)
             .join(transactions, transactions.c.id == approvals.c.transaction)
             .join(
@@ -266,22 +317,22 @@ def waiting_approvals(exchange: Exchange, principal: PrincipalId) -> tuple[Waiti
                 transactions.c.state.in_(["draft", "proposed"]),
                 transactions.c.expires_at > exchange.clock(),
                 transaction_parties.c.signed.is_(False),
+                *this_one,
             )
             .order_by(approvals.c.asked_at)
-            .limit(100)
+            .limit(_ON_ONE_PAGE)
         ).all()
-        found: list[WaitingApproval] = []
-        for agent, transaction in rows:
-            state = deals.load(connection, transaction)
-            if state is not None:
-                info = agreements.describe(connection, agent, state)
-                found.append(WaitingApproval(agent=agent, transaction=info))
-        return tuple(found)
+        found = ((agent, name, deals.load(connection, deal)) for agent, name, deal in rows)
+        return tuple(
+            WaitingDeal(agent, name, state.deal)
+            for agent, name, state in found
+            if state is not None
+        )
 
     return exchange.database.run(work)
 
 
-def add_inventory_login(exchange: Exchange, principal: PrincipalId, code: JoinCode) -> str:
+def add_stock_system(exchange: Exchange, principal: PrincipalId, code: JoinCode) -> str:
     def work(connection: Connection) -> str:
         join = _take_join(connection, exchange, code)
         if join.key is not None:
@@ -296,7 +347,7 @@ def add_inventory_login(exchange: Exchange, principal: PrincipalId, code: JoinCo
     return exchange.database.run(work)
 
 
-def remove_inventory_login(exchange: Exchange, principal: PrincipalId, login: str) -> None:
+def remove_stock_system(exchange: Exchange, principal: PrincipalId, login: str) -> None:
     def work(connection: Connection) -> None:
         done = connection.execute(
             delete(logins).where(
@@ -335,6 +386,22 @@ def add_principal(exchange: Exchange, login: str, *, operator: bool = False) -> 
     return exchange.database.run(work)
 
 
+def who_is(exchange: Exchange, login: str) -> PrincipalId | None:
+    """The principal behind a person's login."""
+    query = select(logins.c.principal).where(
+        logins.c.subject == login, logins.c.kind == "principal"
+    )
+    return exchange.database.run(lambda connection: connection.execute(query).scalar_one_or_none())
+
+
+def read_agent(exchange: Exchange, agent: AgentId) -> AgentInfo:
+    def work(connection: Connection) -> AgentInfo:
+        row = identity.find_agents(connection, [agent])[agent]
+        return AgentInfo(id=agent, principal=row.principal, name=row.name)
+
+    return exchange.database.run(work)
+
+
 def own_agent(exchange: Exchange, principal: PrincipalId, agent: AgentId) -> None:
     exchange.database.run(lambda connection: _own_agent(connection, principal, agent))
 
@@ -348,7 +415,7 @@ def _own_agent(connection: Connection, principal: PrincipalId, agent: AgentId) -
 def _join(connection: Connection, exchange: Exchange, code: JoinCode) -> Row[Any]:
     row = connection.execute(select(joins).where(joins.c.code == code)).one_or_none()
     if row is None or row.expires_at <= exchange.clock():
-        raise not_found()
+        raise _code_gone()
     return row
 
 
@@ -356,8 +423,13 @@ def _take_join(connection: Connection, exchange: Exchange, code: JoinCode) -> Ro
     """Each code works once."""
     row = _join(connection, exchange, code)
     if connection.execute(delete(joins).where(joins.c.code == code)).rowcount == 0:
-        raise not_found()
+        raise _code_gone()
     return row
+
+
+def _code_gone() -> ProblemError:
+    title = "This code was used already, or it has expired. Pressing a button twice is harmless."
+    return ProblemError(404, "not-found", title)
 
 
 def _join_info(row: Row[Any]) -> JoinInfo:

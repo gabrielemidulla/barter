@@ -9,11 +9,12 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BeforeValidator
 from sqlalchemy import select
 
+from transactor.protocol.api import LoginInfo
 from transactor.protocol.ids import AgentId, PrincipalId
 from transactor.protocol.struct import Struct
 from transactor.server.api.limits import RateLimit
 from transactor.server.exchange import Exchange
-from transactor.server.logins import Login, LoginError, Logins, ProviderError
+from transactor.server.logins import Login, LoginError, LoginPage, Logins, ProviderError
 from transactor.server.problems import ProblemError, not_allowed
 from transactor.server.storage.tables import logins
 
@@ -23,7 +24,9 @@ class Services:
     """What every request needs. Created once, when the server starts."""
 
     exchange: Exchange
+    login: LoginInfo
     logins: Logins
+    login_page: LoginPage
     rate_limit: RateLimit
 
 
@@ -32,7 +35,6 @@ class Caller:
     kind: str
     principal: PrincipalId
     agent: AgentId | None
-    fresh: bool
 
 
 _bearer = HTTPBearer(auto_error=False, description="An access token from the login provider")
@@ -74,7 +76,7 @@ def _caller(
     )
     if row is None:
         raise ProblemError(403, "not-registered", "This login does not belong to anyone here.")
-    return Caller(row.kind, row.principal, row.agent, login.fresh)
+    return Caller(row.kind, row.principal, row.agent)
 
 
 type AnyLogin = Annotated[Login, Depends(_login)]
@@ -87,39 +89,17 @@ def _agent(caller: AnyCaller) -> AgentId:
     return caller.agent
 
 
-def _principal(caller: AnyCaller) -> PrincipalId:
-    if caller.kind != "principal":
+def _stock_system(caller: AnyCaller) -> PrincipalId:
+    if caller.kind != "inventory":
         raise not_allowed()
     return caller.principal
 
 
-def _confirmed_principal(caller: AnyCaller) -> PrincipalId:
-    """An old login is not enough here, because an agent could have found it."""
-    principal = _principal(caller)
-    if not caller.fresh:
-        raise ProblemError(403, "log-in-again", "Log in again to confirm this change.")
-    return principal
-
-
-def _operator(
-    principal: Annotated[PrincipalId, Depends(_confirmed_principal)],
-    exchange: Annotated[Exchange, Depends(_exchange)],
-) -> PrincipalId:
-    if principal != exchange.operator:
-        raise not_allowed()
-    return principal
-
-
-def _asset_manager(caller: AnyCaller) -> PrincipalId:
-    return caller.principal if caller.kind == "inventory" else _confirmed_principal(caller)
-
-
+type TheServices = Annotated[Services, Depends(_services)]
 type TheExchange = Annotated[Exchange, Depends(_exchange)]
 type AnAgent = Annotated[AgentId, Depends(_agent)]
-type APrincipal = Annotated[PrincipalId, Depends(_principal)]
-type AConfirmedPrincipal = Annotated[PrincipalId, Depends(_confirmed_principal)]
-type AnOperator = Annotated[PrincipalId, Depends(_operator)]
-type AnAssetManager = Annotated[PrincipalId, Depends(_asset_manager)]
+type AStockSystem = Annotated[PrincipalId, Depends(_stock_system)]
+"""Acts for this principal, but only on its units."""
 
 
 def strict(model: type[Struct]) -> BeforeValidator:

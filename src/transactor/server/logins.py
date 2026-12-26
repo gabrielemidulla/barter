@@ -1,12 +1,17 @@
 """Checks access tokens. The login provider creates them; the exchange never sees a password."""
 
+import base64
+import hashlib
 import math
+import secrets
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from contextlib import suppress
+from dataclasses import dataclass, field
 from datetime import timedelta
 from threading import Lock
 from typing import Any
+from urllib.parse import urlencode
 
 import httpx
 from joserfc import jwt
@@ -104,3 +109,67 @@ class PublishedKeys:
 
     def _ask(self) -> KeySet:
         return KeySet.import_key_set(httpx.get(self._url, timeout=5).raise_for_status().json())
+
+
+@dataclass(frozen=True, slots=True)
+class LoginPage:
+    """Sends an owner's browser to the login provider, and learns who came back.
+
+    The access token goes straight from the provider to the exchange. The owner's own machine
+    never holds it, so an agent running there cannot use it.
+    """
+
+    address: str
+    token_url: str
+    client: str
+    public_url: str
+    secret: str | None = field(default=None, repr=False)
+
+    @property
+    def return_to(self) -> str:
+        return f"{self.public_url.rstrip('/')}/confirm/login"
+
+    def link(self, state: str, verifier: str) -> str:
+        challenge = hashlib.sha256(verifier.encode()).digest()
+        return f"{self.address}?" + urlencode(
+            {
+                "response_type": "code",
+                "client_id": self.client,
+                "redirect_uri": self.return_to,
+                "scope": "openid",
+                "state": state,
+                "code_challenge": base64.urlsafe_b64encode(challenge).rstrip(b"=").decode(),
+                "code_challenge_method": "S256",
+                # Ask for the password even if the browser is already logged in.
+                "prompt": "login",
+                "max_age": "0",
+            }
+        )
+
+    def waste(self, code: str) -> None:
+        """Make a code useless. It works once, and the provider sees that the verifier is wrong."""
+        if code:
+            with suppress(LoginError, ProviderError):
+                self.finish(code, secrets.token_urlsafe(48))
+
+    def finish(self, code: str, verifier: str) -> str:
+        """The access token of whoever logged in."""
+        form = {
+            "grant_type": "authorization_code",
+            "client_id": self.client,
+            "redirect_uri": self.return_to,
+            "code": code,
+            "code_verifier": verifier,
+        }
+        if self.secret is not None:
+            form["client_secret"] = self.secret
+        try:
+            answer = httpx.post(self.token_url, data=form, timeout=5)
+            if answer.is_client_error:
+                raise LoginError("the login provider refused the code")
+            token = answer.raise_for_status().json()["access_token"]
+        except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+            raise ProviderError("the login provider does not answer") from error
+        if not isinstance(token, str):
+            raise ProviderError("the login provider sent no token")
+        return token

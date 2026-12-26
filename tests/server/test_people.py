@@ -1,24 +1,46 @@
 """Agents, keys, mandates and logins."""
 
+import time
 from datetime import timedelta
+from typing import Any
 
 import pytest
 
 from tests.kit import EXCHANGE
 from tests.server.kit import ORDER, Answer, Person, Principal, Trader, World, ok, problem
+from transactor.protocol.api import JoinCode, Label
+from transactor.protocol.changes import (
+    AddAgent,
+    AddStockSystem,
+    GiveMandate,
+    RemoveStockSystem,
+    ReplaceLostKey,
+)
+from transactor.protocol.ids import TemplateName
 from transactor.protocol.key_claims import claim_key
 from transactor.protocol.keys import PrivateKey
-from transactor.server.operations import agreements
+from transactor.server.operations import agreements, catalog
 from transactor.server.storage import log
 
 
-def _replacement(trader: Trader, new: PrivateKey, *, approve: bool) -> dict[str, object]:
+def _replacement(
+    trader: Trader, new: PrivateKey, approved_by: PrivateKey | None = None
+) -> dict[str, object]:
     login, key = trader.login, new.public
     return {
         "key": key.model_dump(),
         "proof": claim_key(new, EXCHANGE, login, key),
-        "approval": claim_key(trader.key, EXCHANGE, login, key) if approve else None,
+        "approval": claim_key(approved_by or trader.key, EXCHANGE, login, key),
     }
+
+
+def _lost(trader: Trader, new: PrivateKey, signer: PrivateKey | None = None) -> ReplaceLostKey:
+    proof = claim_key(signer or new, EXCHANGE, trader.login, new.public)
+    return ReplaceLostKey(agent=trader.id, key=new.public, proof=proof)
+
+
+def _add(name: str, code: JoinCode) -> AddAgent:
+    return AddAgent(name=Label(name), code=code)
 
 
 def test_a_key_can_only_be_registered_by_whoever_holds_it(world: World, atlas: Trader) -> None:
@@ -32,44 +54,42 @@ def test_a_key_can_only_be_registered_by_whoever_holds_it(world: World, atlas: T
     assert problem(join(mine, other)) == "invalid"
     assert problem(join(mine, mine, login="someone-else")) == "invalid"
     assert problem(eve.post("/joins", {"key": mine.public.model_dump()})) == "invalid"
-    code = ok(join(atlas.key, atlas.key)).json()["code"]
-    assert problem(atlas.owner.post("/agents", {"name": "eve", "code": code})) == "key-in-use"
+    code = JoinCode(ok(join(atlas.key, atlas.key)).json()["code"])
+    assert problem(atlas.owner.confirm(_add("eve", code))) == "key-in-use"
 
 
 def test_a_code_joins_one_login_once(world: World, atlas: Trader) -> None:
     owner, key = atlas.owner, PrivateKey.generate()
     old, code = world.join("new", key), world.join("new", key)
-    seen = owner.get(f"/joins/{code}")
-    assert seen["key"] == key.public.id
-    body = {"name": "second", "code": code}
-    assert problem(owner.post("/agents", body | {"code": old})) == "not-found"
-    assert problem(owner.post("/inventory-logins", {"code": code})) == "invalid"
-    ok(owner.post("/agents", body))
-    assert problem(owner.post("/agents", body)) == "not-found"
+    page = ok(owner.open(_add("second", code))).text
+    assert key.public.id in page
+    assert code in page
+    assert problem(owner.confirm(_add("second", old))) == "not-found"
+    assert problem(owner.confirm(AddStockSystem(code=code))) == "invalid"
+    ok(owner.confirm(_add("second", code)))
+    assert problem(owner.confirm(_add("second", code))) == "not-found"
     again = Person(world.http, "new", world.token).post("/joins", {})
     assert problem(again) == "exists-already"
 
     stock = world.join("stock")
-    assert problem(owner.post("/agents", {"name": "x", "code": stock})) == "invalid"
+    assert problem(owner.confirm(_add("x", stock))) == "invalid"
     world.clock.advance(timedelta(minutes=15))
-    assert problem(owner.post("/inventory-logins", {"code": stock})) == "not-found"
+    assert problem(owner.confirm(AddStockSystem(code=stock))) == "not-found"
 
 
 def test_a_routine_key_change_keeps_open_deals(world: World, atlas: Trader, nova: Trader) -> None:
     deal = world.accepted(atlas, nova)
     new = PrivateKey.generate()
-    alone = _replacement(nova, new, approve=False)
+    alone = _replacement(nova, new, approved_by=new)
     assert problem(nova.send("PUT", "/me/key", alone)) == "wrong-signature"
-    ok(nova.send("PUT", "/me/key", _replacement(nova, new, approve=True)))
+    ok(nova.send("PUT", "/me/key", _replacement(nova, new)))
     second = atlas.order(nova, quantity="1")
     ok(atlas.propose(second))
     assert problem(nova.accept(second)) == "wrong-signature"
     old, nova.key = nova.key, new
     ok(nova.accept(second))
     assert ok(atlas.commit(deal)).json()["state"] == "committing"
-    assert (
-        problem(nova.send("PUT", "/me/key", _replacement(nova, old, approve=True))) == "key-in-use"
-    )
+    assert problem(nova.send("PUT", "/me/key", _replacement(nova, old))) == "key-in-use"
 
 
 def test_a_revoked_key_stops_everything_until_the_principal_adds_one(
@@ -77,18 +97,17 @@ def test_a_revoked_key_stops_everything_until_the_principal_adds_one(
 ) -> None:
     signed, offered = world.accepted(atlas, nova), atlas.order(nova, quantity="1")
     ok(atlas.propose(offered))
-    ok(nova.owner.send("DELETE", f"/agents/{nova.id}/key"))
+    ok(nova.owner.revoke(nova, "key"))
     seen = atlas.get(f"/transactions/{signed['id']}")
     assert (seen["state"], seen["reason"]) == ("cancelled", "key-revoked")
     assert atlas.state(offered) == "proposed"
     assert problem(nova.accept(offered)) == "wrong-signature"
 
     new = PrivateKey.generate()
-    body = _replacement(nova, new, approve=True)
+    body = _replacement(nova, new)
     assert problem(nova.send("PUT", "/me/key", body)) == "wrong-signature"
-    path = f"/agents/{nova.id}/key"
-    assert problem(atlas.owner.send("PUT", path, body)) == "not-found"
-    ok(nova.owner.send("PUT", path, body))
+    assert problem(atlas.owner.confirm(_lost(nova, new))) == "not-found"
+    ok(nova.owner.confirm(_lost(nova, new)))
     nova.key = new
     ok(nova.accept(offered))
 
@@ -108,20 +127,22 @@ def test_a_new_mandate_replaces_the_old_one_but_not_what_was_used(
 
 
 def test_the_exchange_fills_in_whose_mandate_it_is(atlas: Trader, nova: Trader) -> None:
-    path = f"/agents/{atlas.id}/mandate"
+    def give(owner: Principal, mandate: dict[str, Any]) -> Answer:
+        return owner.confirm(GiveMandate(agent=atlas.id, mandate=mandate))
+
     mandate = atlas.get("/me/mandate")["mandate"]
-    assert problem(atlas.owner.send("PUT", path, {"mandate": mandate})) == "invalid"
-    assert problem(atlas.owner.send("PUT", path, {"mandate": {}})) == "invalid"
+    assert problem(give(atlas.owner, mandate)) == "invalid"
+    assert problem(give(atlas.owner, {})) == "invalid"
     mine = {k: v for k, v in mandate.items() if k not in {"id", "agent", "principal", "salt"}}
-    assert problem(nova.owner.send("PUT", path, {"mandate": mine})) == "not-found"
-    ok(atlas.owner.send("PUT", path, {"mandate": mine}))
+    assert problem(give(nova.owner, mine)) == "not-found"
+    ok(give(atlas.owner, mine))
 
 
 def test_a_revoked_mandate_cancels_what_was_signed(
     world: World, atlas: Trader, nova: Trader
 ) -> None:
     deal = world.accepted(atlas, nova)
-    ok(atlas.owner.send("DELETE", f"/agents/{atlas.id}/mandate"))
+    ok(atlas.owner.revoke(atlas, "mandate"))
     assert nova.get(f"/transactions/{deal['id']}")["reason"] == "mandate-revoked"
     assert problem(atlas.propose(atlas.order(nova))) == "mandate-does-not-allow-it"
     assert problem(atlas.send("GET", "/me/mandate")) == "not-found"
@@ -138,31 +159,34 @@ def test_sensitive_changes_need_a_recent_login(world: World, atlas: Trader) -> N
         atlas.owner.id,
     )
     for person in (stale, unknown):
-        assert person.get("/approvals") == []
         assert problem(person.issue("sensor", "1")) == "log-in-again"
-        assert problem(person.send("DELETE", f"/agents/{atlas.id}/key")) == "log-in-again"
+        assert problem(person.revoke(atlas, "key")) == "log-in-again"
 
 
 def test_each_login_can_do_only_its_own_job(world: World, atlas: Trader, nova: Trader) -> None:
-    body = {"code": world.join("stock-system")}
-    assert ok(nova.owner.post("/inventory-logins", body)).json() == {"login": "stock-system"}
-    system = Principal(
-        world.http, "stock-system", lambda login: world.token(login, auth_time=None), nova.owner.id
-    )
-    ok(system.issue("sensor", "5"))
-    assert nova.balance("sensor") == ("105", "0")
-    assert problem(system.send("DELETE", f"/agents/{nova.id}/key")) == "not-allowed"
-    assert problem(system.send("GET", "/transactions")) == "not-allowed"
-    assert problem(atlas.send("DELETE", f"/agents/{atlas.id}/mandate")) == "not-allowed"
-    assert problem(atlas.owner.send("GET", "/transactions")) == "not-allowed"
-    assert problem(atlas.owner.post("/principals", {"login": "x"})) == "not-allowed"
-    disable = {"name": "purchase-order", "version": 1}
-    assert problem(atlas.owner.post("/templates/disable", disable)) == "not-allowed"
+    code = world.join("stock-system")
+    assert ok(nova.owner.confirm(AddStockSystem(code=code))).json() == {"Login": "stock-system"}
+    system = Person(world.http, "stock-system", world.token)
 
-    path, body = "/inventory-logins/remove", {"login": "stock-system"}
-    assert problem(atlas.owner.post(path, body)) == "not-found"
-    ok(nova.owner.post(path, body))
-    assert problem(system.issue("sensor", "5")) == "not-registered"
+    def issue(person: Person) -> Answer:
+        units = {"change": "issue", "asset": "sensor", "quantity": "5", "account": "main"}
+        return person.post("/assets", units | {"request": f"r{time.monotonic_ns()}"})
+
+    ok(issue(system))
+    assert nova.balance("sensor") == ("105", "0")
+    assert problem(system.send("GET", "/transactions")) == "not-allowed"
+    # Not even with a new login: an agent on the owner's machine could have asked for it.
+    for person in (nova.owner, nova):
+        assert problem(issue(person)) == "not-allowed"
+    assert problem(atlas.owner.send("GET", "/transactions")) == "not-allowed"
+    for login in ("stock-system", atlas.login):
+        other = Principal(world.http, login, world.token, atlas.owner.id)
+        assert problem(other.revoke(atlas, "mandate")) == "not-registered"
+
+    remove = RemoveStockSystem(login=Label("stock-system"))
+    assert problem(atlas.owner.confirm(remove)) == "not-found"
+    ok(nova.owner.confirm(remove))
+    assert problem(issue(system)) == "not-registered"
 
 
 def test_an_issuer_controls_only_its_own_units(world: World, atlas: Trader, nova: Trader) -> None:
@@ -183,15 +207,15 @@ def test_an_issuer_controls_only_its_own_units(world: World, atlas: Trader, nova
 def test_a_disabled_template_refuses_new_deals(world: World, atlas: Trader, nova: Trader) -> None:
     open_, done = world.accepted(atlas, nova), world.accepted(atlas, nova, quantity="1")
     ok(atlas.commit(done))
-    body = {"name": "purchase-order", "version": 1}
-    assert ok(world.operator.post("/templates/disable", body)).json() == {"cancelled": 1}
+    name = TemplateName("purchase-order")
+    assert catalog.disable(world.exchange, name, 1) == 1
     assert atlas.get(f"/transactions/{open_['id']}")["reason"] == "template-disabled"
     assert atlas.state(done) == "committing"
     others = {"seller": nova.id}
     assert problem(atlas.draft("purchase-order", ORDER, others=others)) == "invalid"
     assert "purchase-order" not in {t["name"] for t in atlas.get("/templates")}
-    missing = {"name": "purchase-order", "version": 9}
-    assert problem(world.operator.post("/templates/disable", missing)) == "not-found"
+    with pytest.raises(catalog.CatalogError):
+        catalog.disable(world.exchange, name, 9)
 
 
 def test_catalog_shows_what_an_agent_needs(world: World, atlas: Trader, nova: Trader) -> None:
@@ -242,16 +266,12 @@ def test_replacing_a_lost_key_cancels_what_the_old_one_signed(
     world: World, atlas: Trader, nova: Trader
 ) -> None:
     deal = world.accepted(atlas, nova)
-    new, path = PrivateKey.generate(), f"/agents/{nova.id}/key"
-    wrong = _replacement(nova, new, approve=False) | {
-        "proof": claim_key(nova.key, EXCHANGE, nova.login, new.public)
-    }
-    assert problem(nova.owner.send("PUT", path, wrong)) == "invalid"
+    new = PrivateKey.generate()
+    assert problem(nova.owner.confirm(_lost(nova, new, signer=nova.key))) == "invalid"
     assert atlas.state(deal) == "accepted"
-    body = _replacement(nova, new, approve=False)
-    ok(nova.owner.send("PUT", path, body))
+    ok(nova.owner.confirm(_lost(nova, new)))
     assert atlas.get(f"/transactions/{deal['id']}")["reason"] == "key-revoked"
-    ok(nova.owner.send("PUT", path, body))
+    ok(nova.owner.confirm(_lost(nova, new)))
 
 
 def test_a_server_that_stops_while_revoking_leaves_nothing_valid(
@@ -260,8 +280,7 @@ def test_a_server_that_stops_while_revoking_leaves_nothing_valid(
     late, waiting = world.accepted(atlas, nova), world.accepted(atlas, nova, quantity="1")
     with monkeypatch.context() as patch:
         patch.setattr(agreements, "cancel_each", _stop)
-        answer = nova.owner.send("DELETE", f"/agents/{nova.id}/mandate")
-        assert answer.status_code == 500
+        assert nova.owner.revoke(nova, "mandate").status_code == 500
     assert ok(atlas.commit(late)).json()["state"] == "cancelled"
     nova.owner.give_mandate(nova)
     assert ok(atlas.send("GET", f"/transactions/{waiting['id']}")).json()["state"] == "cancelled"

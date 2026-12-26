@@ -1,0 +1,148 @@
+"""Talks to the exchange over HTTP."""
+
+import time
+from collections.abc import Mapping, Sequence
+from typing import Any, Literal, Protocol
+
+import httpx
+from pydantic import TypeAdapter, ValidationError
+
+from transactor.connector.problems import DishonestError, ExchangeError, UnreachableError
+from transactor.protocol.api import (
+    AgentInfo,
+    BalanceInfo,
+    CreateTransaction,
+    ExchangeInfo,
+    JoinInfo,
+    KeyInfo,
+    MandateInfo,
+    ProblemReport,
+    ReceiptInfo,
+    ReplaceKey,
+    RequestJoin,
+    SignTransaction,
+    StateName,
+    TemplateInfo,
+    TransactionInfo,
+    TransactionList,
+)
+from transactor.protocol.ids import TransactionId
+from transactor.protocol.struct import Struct
+
+_PAUSES = (0.2, 1.0, 3.0)
+_TRY_AGAIN = {429, 502, 503, 504}
+_NOT_LOGGED_IN = 401
+
+
+class Tokens(Protocol):
+    def token(self, *, not_this: str | None = None) -> str: ...
+
+
+class Client:
+    """Repeats a request that may not have arrived.
+
+    That is safe, because the exchange recognises everything it has seen: drafts by their
+    request ID and signatures by their content.
+    """
+
+    def __init__(self, http: httpx.Client, url: str, tokens: Tokens | None = None) -> None:
+        self._http = http
+        self._url = url
+        self._tokens = tokens
+
+    def exchange(self) -> ExchangeInfo:
+        return self._ask("GET", "/exchange", ExchangeInfo)
+
+    def me(self) -> AgentInfo:
+        return self._ask("GET", "/me", AgentInfo)
+
+    def mandate(self) -> MandateInfo:
+        return self._ask("GET", "/me/mandate", MandateInfo)
+
+    def join(self, wanted: RequestJoin) -> JoinInfo:
+        return self._ask("POST", "/joins", JoinInfo, wanted)
+
+    def replace_key(self, wanted: ReplaceKey) -> KeyInfo:
+        return self._ask("PUT", "/me/key", KeyInfo, wanted)
+
+    def templates(self) -> tuple[TemplateInfo, ...]:
+        return self._ask("GET", "/templates", tuple[TemplateInfo, ...])
+
+    def agents(self) -> tuple[AgentInfo, ...]:
+        return self._ask("GET", "/agents", tuple[AgentInfo, ...])
+
+    def balances(self) -> tuple[BalanceInfo, ...]:
+        return self._ask("GET", "/balances", tuple[BalanceInfo, ...])
+
+    def create(self, wanted: CreateTransaction) -> TransactionInfo:
+        return self._ask("POST", "/transactions", TransactionInfo, wanted)
+
+    def find(
+        self, scope: Literal["mine", "public"], states: Sequence[StateName], after: int, limit: int
+    ) -> TransactionList:
+        params = {"scope": scope, "state": list(states), "after": after, "limit": limit}
+        return self._ask("GET", "/transactions", TransactionList, params=params)
+
+    def read(self, transaction: TransactionId) -> TransactionInfo:
+        return self._ask("GET", f"/transactions/{transaction}", TransactionInfo)
+
+    def sign(self, transaction: TransactionId, signed: SignTransaction) -> TransactionInfo:
+        path = f"/transactions/{transaction}/statements"
+        return self._ask("POST", path, TransactionInfo, signed)
+
+    def discard(self, transaction: TransactionId) -> TransactionInfo:
+        return self._ask("POST", f"/transactions/{transaction}/discard", TransactionInfo)
+
+    def receipt(self, transaction: TransactionId) -> ReceiptInfo:
+        return self._ask("GET", f"/transactions/{transaction}/receipt", ReceiptInfo)
+
+    def _ask[T](
+        self,
+        method: str,
+        path: str,
+        kind: type[T],
+        body: Struct | None = None,
+        params: Mapping[str, Any] | None = None,
+    ) -> T:
+        content = None if body is None else body.model_dump_json().encode()
+        answer = self._send(method, path, content, params)
+        if answer.is_success:
+            try:
+                return TypeAdapter(kind).validate_json(answer.content)
+            except ValidationError as error:
+                raise DishonestError(
+                    "The exchange sent something this connector cannot read. "
+                    "One of them may need an update."
+                ) from error
+        try:
+            report = ProblemReport.model_validate_json(answer.content)
+        except ValidationError as error:
+            raise UnreachableError("The exchange cannot be reached. Try again later.") from error
+        raise ExchangeError(report.problem, report.title)
+
+    def _send(
+        self, method: str, path: str, content: bytes | None, params: Mapping[str, Any] | None
+    ) -> httpx.Response:
+        refused: str | None = None
+        for pause in (*_PAUSES, None):
+            headers = {"Content-Type": "application/json"} if content is not None else {}
+            token = None if self._tokens is None else self._tokens.token(not_this=refused)
+            if token is not None:
+                headers["Authorization"] = f"Bearer {token}"
+            try:
+                answer = self._http.request(
+                    method, self._url + path, content=content, params=params, headers=headers
+                )
+            except httpx.HTTPError as error:
+                if pause is None:
+                    title = "The exchange cannot be reached. It is safe to try again later."
+                    raise UnreachableError(title) from error
+            else:
+                renew = answer.status_code == _NOT_LOGGED_IN and token and refused is None
+                if renew and pause is not None:
+                    refused = token
+                    continue
+                if pause is None or answer.status_code not in _TRY_AGAIN:
+                    return answer
+            time.sleep(pause)
+        raise AssertionError("the last round always returns or raises")

@@ -13,10 +13,11 @@ from hypothesis.errors import Unsatisfiable
 from schemathesis import GenerationMode
 from schemathesis.core import NotSet
 
-from tests.server.kit import World
+from tests.server.kit import World, ok
+from transactor.protocol.changes import AddStockSystem
 
 UNCHECKED = (HealthCheck.too_slow, HealthCheck.filter_too_much, HealthCheck.data_too_large)
-SECTIONS = ("Joining", "Transactions", "Catalog", "Operator", "Principals", "Agents", "Assets")
+SECTIONS = ("Transactions", "Catalog", "Agents", "Assets")
 
 
 @pytest.mark.parametrize("mode", [GenerationMode.POSITIVE, GenerationMode.NEGATIVE])
@@ -25,11 +26,10 @@ def test_no_request_crashes_the_server(world: World, section: str, mode: Generat
     atlas, nova = world.buyer(), world.seller()
     deal = world.accepted(atlas, nova)
     known = {"transaction": deal["id"], "agent": atlas.id}
-    login = {
-        "Transactions": atlas.login,
-        "Agents": atlas.login,
-        "Operator": "operator",
-    }.get(section, atlas.owner.login)
+    login = atlas.login
+    if section == "Assets":
+        login = "stock-system"
+        ok(nova.owner.confirm(AddStockSystem(code=world.join(login))))
     schema: Any = schemathesis.openapi.from_dict(world.http.get("/openapi.json").json())
     tried = 0
     for found in schema.get_all_operations():
@@ -47,7 +47,7 @@ def test_no_request_crashes_the_server(world: World, section: str, mode: Generat
 def _send_many(
     world: World, operation: Any, mode: GenerationMode, known: Mapping[str, str], login: str
 ) -> None:
-    path: str = operation.path.replace("{item}", "key")
+    path: str = operation.path
     for name, value in known.items():
         path = path.replace(f"{{{name}}}", value)
     method: str = operation.method.upper()

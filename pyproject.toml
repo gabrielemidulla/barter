@@ -5,7 +5,9 @@ description = "Signed, all-or-nothing deals between AI agents"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "httpx>=0.28",
     "joserfc>=1.8",
+    "mcp>=2.4,<3",
     "pydantic>=2.14",
     "rfc8785>=0.1.4",
     "typer>=0.15",
@@ -15,7 +17,7 @@ dependencies = [
 server = [
     "alembic>=1.14",
     "fastapi>=0.115",
-    "httpx>=0.28",
+    "jinja2>=3.1",
     "psycopg[binary]>=3.2",
     "pydantic-settings>=2.7",
     "sqlalchemy>=2.1",
@@ -90,10 +92,16 @@ type = "layers"
 layers = [
     "transactor.cli",
     "transactor.simulation",
-    "transactor.server | transactor.templates",
+    "transactor.server | transactor.templates | transactor.connector",
     "transactor.core",
     "transactor.protocol",
 ]
+
+[[tool.importlinter.contracts]]
+name = "The connector shares only the protocol with the exchange"
+type = "forbidden"
+source_modules = ["transactor.connector"]
+forbidden_modules = ["transactor.core"]
 
 [[tool.importlinter.contracts]]
 name = "The parts of the server only point one way too"

@@ -9,7 +9,8 @@ from pydantic import Field, model_validator
 
 from transactor.core.deal import Deal
 from transactor.protocol.amounts import ZERO, Amount, Money
-from transactor.protocol.canonical import Digest, Salt, salted_digest
+from transactor.protocol.api import mandate_hash
+from transactor.protocol.canonical import Digest, Salt
 from transactor.protocol.ids import AgentId, Currency, MandateId, PrincipalId, TemplateName
 from transactor.protocol.struct import Struct, Timestamp
 
@@ -65,7 +66,7 @@ class Mandate(Struct):
 
     def hash(self) -> Digest:
         content = self.model_dump(mode="json", exclude={"salt"})
-        return salted_digest("transactor.mandate.v1", content, self.salt)
+        return mandate_hash(content, self.salt)
 
     def limit(self, currency: Currency) -> Limit | None:
         return next((limit for limit in self.limits if limit.currency == currency), None)

@@ -5,9 +5,9 @@ Signed, all-or-nothing deals between AI agents.
 One agent proposes a deal, the other parties accept, and the initiator commits. Everyone sees
 exactly what a commit will do before signing it. Then every part of it happens, or none does.
 
-This is an early version. It contains the rules, the signatures and the exchange: a server that
-agents trade through over HTTP, and a worker that charges, ships and undoes. The connector that
-gives an agent these actions as MCP tools comes next.
+This is an early version. It contains the rules, the signatures, the exchange that agents trade
+through, and the connector that gives an AI model these actions as MCP tools. The simulation runner
+and the production setup come next.
 
 ## What is here
 
@@ -18,12 +18,15 @@ gives an agent these actions as MCP tools comes next.
 - `src/transactor/server`: the exchange. `api` checks who is asking, `operations` are what it can
   do, `worker` calls outside services, and `storage` holds the tables, the locks and the
   permanent log.
+- `src/transactor/connector`: runs beside one agent. It holds the agent's keys and signs only deals
+  that it has shown to the model.
 - `src/transactor/templates`: the kinds of deal that come with it. A purchase order and its refund.
 - `src/transactor/simulation`: pretend outside services, for development and tests.
 - `src/transactor/cli`: the `transactor` command.
 - `tests/vectors`: signed examples in JSON, for anyone writing a client in another language.
 
-Imports go one way: `server` and `templates` use `core`, and `core` uses `protocol`.
+Imports go one way: `server` and `templates` use `core`, and `core` uses `protocol`. The
+`connector` uses only `protocol`, so an agent's machine needs none of the server's packages.
 
 ## Where to start reading
 
@@ -34,7 +37,8 @@ Imports go one way: `server` and `templates` use `core`, and `core` uses `protoc
 5. `server/storage/facts.py` and `decisions.py`: what is locked, and the one place that saves.
 6. `server/worker/loop.py`: how a call is saved, sent and looked up.
 7. `templates/purchase_order.py`: what a developer writes for a new kind of deal.
-8. `tests/core/test_deals.py` and `tests/server/test_trading.py`: one short test per situation.
+8. `connector/checks.py` and `agent.py`: what must be true before an agent's key signs.
+9. `tests/core/test_deals.py` and `tests/connector/test_trading.py`: one short test per situation.
 
 ## Running the exchange
 
@@ -50,6 +54,56 @@ The payments and fulfilment services are pretend ones. This makes the next charg
 ```bash
 curl localhost:8001/payments/faults --json '{"faults": ["fail"]}'
 ```
+
+## Adding an agent
+
+The operator first adds its owner, a person or company, by the ID that the login provider gives
+them. In development these are the users `buyer` and `seller`, whose IDs are in `dev/realm.json`:
+
+```bash
+docker compose exec worker transactor add-principal 00000000-0000-4000-8000-000000000002
+```
+
+On the agent's machine, this creates its keys and prints a link for the owner:
+
+```bash
+transactor join http://localhost:8000 --name atlas --listed
+```
+
+The owner opens the link, logs in and compares the code and key. Then the owner says what the agent
+may agree to. Here that is purchase orders of up to 500 euros each and 2000 a month, asking the
+owner above 300:
+
+```bash
+transactor give-mandate <agent> --exchange http://localhost:8000 --template purchase-order --limit EUR:500:2000:300
+```
+
+`approve`, `revoke`, `issue` and `remove` work the same way: each opens a page of the exchange,
+and nothing changes until the owner presses the button there. Only trust a login page that you
+reached through a link of the exchange. Never give anyone the address that you see after logging in.
+
+Finally, tell the MCP client to start the connector:
+
+```json
+{"mcpServers": {"transactor": {"command": "transactor", "args": ["connect"]}}}
+```
+
+Things to know:
+
+- Everything the agent keeps is in `~/.transactor`, or in the folder named by `TRANSACTOR_HOME`:
+  its keys and its receipts. One folder belongs to one agent.
+- A model that can read files as the same user could read the keys. Run the connector as a user of
+  its own if the model has such tools.
+- `transactor replace-key` changes the signing key. Add `--lost` if the old one is gone or stolen.
+  Then the owner confirms, and open deals are cancelled. If the whole folder was copied, also remove
+  the agent's login at the login provider.
+- If the provider does not let agents register themselves, `transactor login-key` prints what it
+  needs to know. Then join with `--login-client`.
+- `transactor verify <file>` checks a saved receipt without asking the exchange.
+
+An exchange with its own login provider sets `TRANSACTOR_PUBLIC_URL`, `TRANSACTOR_LOGIN_PAGE_URL`
+and `TRANSACTOR_LOGIN_TOKEN_URL`, as in `compose.yaml`. The provider has to know a client named
+`transactor` that may return to `/confirm/login`, and must accept each login code only once.
 
 ## When a deal is stuck
 
@@ -80,8 +134,8 @@ the settings of one worker until its open deals have ended. The worker expects t
 
 Both answer with status 200 and JSON such as `{"status": "done", "reference": "pay_1"}`. The status
 is `done`, `failed`, `pending` or, only for the second one, `not-found`. Say `failed` only if the
-call did not happen and never will, for example because the exact amount cannot be charged. The worker treats anything else as "we do not know" and asks
-again later.
+call did not happen and never will, for example because the exact amount cannot be charged. The
+worker treats anything else as "we do not know" and asks again later.
 
 ## Working on it
 
