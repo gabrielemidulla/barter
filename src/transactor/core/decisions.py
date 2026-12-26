@@ -1,0 +1,45 @@
+"""What the core can answer. The server saves a Decision in one database write."""
+
+from dataclasses import dataclass
+from enum import StrEnum
+
+from transactor.core.ledger import Change
+from transactor.core.states import Cancelled
+
+
+class Problem(StrEnum):
+    """Why something was refused or cancelled. It never says whose condition failed, or why."""
+
+    NOT_A_PARTY = "not-a-party"
+    NOT_YOUR_TURN = "not-your-turn"
+    WRONG_SIGNATURE = "wrong-signature"
+    KEY_REVOKED = "key-revoked"
+    EXPIRED = "expired"
+    TEMPLATE_DISABLED = "template-disabled"
+    MANDATE = "mandate-does-not-allow-it"
+    CONDITION = "condition-not-met"
+    LINK = "linked-deal-does-not-allow-it"
+    NOT_ENOUGH = "not-enough-units"
+    NOT_ALLOWED = "not-allowed"
+    TOO_EARLY = "too-early"
+
+
+@dataclass(frozen=True, slots=True)
+class Decision[S]:
+    state: S
+    ledger: tuple[Change, ...] = ()
+    start_worker: bool = False
+    replaced: Cancelled | None = None
+    """The older offer that this one cancels."""
+
+
+@dataclass(frozen=True, slots=True)
+class Refused:
+    """The request failed and the deal stays as it was."""
+
+    problem: Problem
+
+
+@dataclass(frozen=True, slots=True)
+class WaitsForApproval:
+    """The principal must approve this exact envelope, then the agent repeats its request."""

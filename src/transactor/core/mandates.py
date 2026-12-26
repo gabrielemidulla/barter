@@ -1,0 +1,116 @@
+"""What a principal allows its agent to agree to."""
+
+from collections.abc import Mapping
+from datetime import UTC, datetime, timedelta
+from enum import StrEnum
+from typing import Self
+
+from pydantic import Field, model_validator
+
+from transactor.core.deal import Deal
+from transactor.protocol.amounts import ZERO, Amount, Money
+from transactor.protocol.canonical import Digest, Salt, salted_digest
+from transactor.protocol.ids import AgentId, Currency, MandateId, PrincipalId, TemplateName
+from transactor.protocol.struct import Struct, Timestamp
+
+
+class Period(StrEnum):
+    DAY = "day"
+    WEEK = "week"
+    MONTH = "month"
+
+    def start(self, time: datetime) -> datetime:
+        """The start of the period this time falls in, in UTC. Weeks start on Monday."""
+        day = time.astimezone(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
+        match self:
+            case Period.DAY:
+                return day
+            case Period.WEEK:
+                return day - timedelta(days=day.weekday())
+            case Period.MONTH:
+                return day.replace(day=1)
+
+
+class Limit(Struct):
+    currency: Currency
+    per_deal: Amount
+    per_period: Amount
+    approval_above: Amount | None = None
+    """A person must approve a deal that commits more than this."""
+
+
+class Mandate(Struct):
+    id: MandateId
+    principal: PrincipalId
+    agent: AgentId
+    templates: tuple[TemplateName, ...]
+    counterparties: tuple[PrincipalId, ...] | None = None
+    """None allows anyone."""
+    limits: tuple[Limit, ...]
+    period: Period
+    expires_at: Timestamp
+    salt: Salt = Field(description="Shared only with the mandate's own side")
+
+    @model_validator(mode="after")
+    def _check(self) -> Self:
+        if len({limit.currency for limit in self.limits}) != len(self.limits):
+            raise ValueError("each currency can have only one limit")
+        return self
+
+    def hash(self) -> Digest:
+        content = self.model_dump(mode="json", exclude={"salt"})
+        return salted_digest("transactor.mandate.v1", content, self.salt)
+
+    def limit(self, currency: Currency) -> Limit | None:
+        return next((limit for limit in self.limits if limit.currency == currency), None)
+
+
+def allows(mandate: Mandate, deal: Deal, used: Mapping[Currency, Amount], now: datetime) -> bool:
+    """Whether the mandate covers this deal.
+
+    `used` is what the agent has already signed in the same period, without this deal.
+    """
+    signer = deal.envelope.party(mandate.agent)
+    if signer is None or signer.principal != mandate.principal or now >= mandate.expires_at:
+        return False
+    if deal.envelope.template.name not in mandate.templates:
+        return False
+    others = _counterparties(deal) - {mandate.principal}
+    if mandate.counterparties is not None and not others <= set(mandate.counterparties):
+        return False
+    for currency, amount in _totals(deal.plan.committed_by(mandate.agent)).items():
+        limit = mandate.limit(currency)
+        if limit is None or amount > limit.per_deal:
+            return False
+        if used.get(currency, ZERO) + amount > limit.per_period:
+            return False
+    return True
+
+
+def needs_approval(mandate: Mandate, deal: Deal) -> bool:
+    for currency, amount in _totals(deal.plan.committed_by(mandate.agent)).items():
+        limit = mandate.limit(currency)
+        if limit and limit.approval_above is not None and amount > limit.approval_above:
+            return True
+    return False
+
+
+def _counterparties(deal: Deal) -> frozenset[PrincipalId]:
+    """Everyone who signs, and everyone who receives units.
+
+    Units already in escrow are left out: who can receive those was agreed earlier.
+    """
+    receivers: set[PrincipalId] = set()
+    for hold in deal.plan.holds:
+        if isinstance(hold.source.owner, PrincipalId):
+            receivers.update(rule.to for rule in hold.escrow)
+            if isinstance(hold.target.owner, PrincipalId):
+                receivers.add(hold.target.owner)
+    return deal.envelope.principals | receivers
+
+
+def _totals(amounts: tuple[Money, ...]) -> dict[Currency, Amount]:
+    totals: dict[Currency, Amount] = {}
+    for money in amounts:
+        totals[money.currency] = totals.get(money.currency, ZERO) + money.amount
+    return totals

@@ -1,0 +1,88 @@
+{
+  "rule": "sha256(kind + newline + canonical JSON, RFC 8785)",
+  "examples": [
+    {
+      "kind": "example",
+      "value": {},
+      "canonical": "{}",
+      "sha256": "d446355f8e151f4d89bba783e6f316b256156bdee8e312184e86efc975e7134f"
+    },
+    {
+      "kind": "example",
+      "value": {
+        "b": 1,
+        "a": [
+          true,
+          null,
+          "x"
+        ]
+      },
+      "canonical": "{\"a\":[true,null,\"x\"],\"b\":1}",
+      "sha256": "d466c17c1942b318b9a331916bcefb7eb7dcddcc7dd7a45ce76cafb41e0cc5b9"
+    },
+    {
+      "kind": "example",
+      "value": {
+        "text": "Größe, 尺寸, 📦, \"quotes\" and \n lines"
+      },
+      "canonical": "{\"text\":\"Größe, 尺寸, 📦, \\\"quotes\\\" and \\n lines\"}",
+      "sha256": "4d1fe7cd09a67f434f2fb8044fba55b040cd7ee9540516a9af730ebd2a87fd8f"
+    },
+    {
+      "kind": "example",
+      "value": {
+        "amount": "1350.25",
+        "currency": "EUR"
+      },
+      "canonical": "{\"amount\":\"1350.25\",\"currency\":\"EUR\"}",
+      "sha256": "4e9e22163dec37da6af9f6eb98bc925ff613a5c9bed0e5106624582c9d44004c"
+    }
+  ],
+  "envelope": {
+    "value": {
+      "format": "transactor.envelope.v1",
+      "exchange": "exc_example",
+      "transaction": "txn_example",
+      "template": {
+        "name": "purchase-order",
+        "version": 1,
+        "hash": "6520ae2ca5dad8be6007dc8db859c388ee0048f58810b9887f1c5a7f16859c5b"
+      },
+      "parties": [
+        {
+          "role": "buyer",
+          "agent": "agt_atlas",
+          "principal": "prn_atlas"
+        },
+        {
+          "role": "seller",
+          "agent": "agt_nova",
+          "principal": "prn_nova"
+        }
+      ],
+      "content": "5b4b21e5059a2d133f2108877815e8870ad4d94579161296ccc734cf6c43c21b",
+      "expires_at": "2026-12-27T09:00:00.000000Z",
+      "link": null
+    },
+    "kind": "transactor.envelope.v1",
+    "sha256": "62049c54cfcaa2567184e489294697d31995da71617257b08eb07868d73f3e69"
+  },
+  "content": {
+    "value": {
+      "terms": {
+        "item": "sensor",
+        "quantity": "50",
+        "unit_price": {
+          "amount": "27",
+          "currency": "EUR"
+        }
+      },
+      "preview": {
+        "note": "Größe, 尺寸 and 📦 must survive"
+      },
+      "salt": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
+    },
+    "kind": "transactor.content.v1",
+    "sha256": "5b4b21e5059a2d133f2108877815e8870ad4d94579161296ccc734cf6c43c21b"
+  }
+}
