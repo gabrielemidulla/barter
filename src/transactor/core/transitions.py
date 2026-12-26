@@ -99,7 +99,8 @@ def commit(
     try:
         facts.ledger.apply(holds)
     except NotEnoughError:
-        return Decision(Cancelled(deal, signatures, Problem.NOT_ENOUGH, facts.now))
+        # The same reason as for a condition, or it would show whose side fell short.
+        return Decision(Cancelled(deal, signatures, Problem.CONDITION, facts.now))
 
     if deal.plan.calls:
         return Decision(Committing(deal, signatures), ledger=holds, start_worker=True)

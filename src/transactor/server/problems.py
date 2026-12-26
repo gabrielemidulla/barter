@@ -1,0 +1,47 @@
+"""Errors that a client can cause. Anything else is our own mistake."""
+
+from transactor.core.decisions import Problem
+
+
+class ProblemError(Exception):
+    """The request failed and nothing was changed."""
+
+    def __init__(self, status: int, problem: str, title: str) -> None:
+        super().__init__(title)
+        self.status = status
+        self.problem = problem
+        self.title = title
+
+
+def not_found() -> ProblemError:
+    """Also for things the caller may not see, so it cannot tell whether they exist."""
+    return ProblemError(404, "not-found", "There is nothing here that you can see.")
+
+
+def not_allowed() -> ProblemError:
+    return ProblemError(403, "not-allowed", "Your login cannot do this.")
+
+
+def invalid(title: str) -> ProblemError:
+    return ProblemError(422, "invalid", title)
+
+
+def refused(problem: Problem) -> ProblemError:
+    return ProblemError(409, problem, _TITLES[problem])
+
+
+_TITLES = {
+    Problem.NOT_A_PARTY: "You are not a party to this deal.",
+    Problem.NOT_YOUR_TURN: "Another party has to take this step.",
+    Problem.WRONG_STATE: "The deal is no longer in a state that allows this step.",
+    Problem.WRONG_SIGNATURE: "The signature is not from your active key, or is about another deal.",
+    Problem.KEY_REVOKED: "A party's key was revoked.",
+    Problem.EXPIRED: "The deadline has passed.",
+    Problem.TEMPLATE_DISABLED: "This kind of deal was disabled.",
+    Problem.MANDATE: "Your mandate does not allow this deal.",
+    Problem.CONDITION: "A condition of the deal is not met.",
+    Problem.LINK: "The linked deal does not allow this.",
+    Problem.NOT_ENOUGH: "There are not enough free units.",
+    Problem.NOT_ALLOWED: "This is not allowed.",
+    Problem.TOO_EARLY: "It is too early for this.",
+}

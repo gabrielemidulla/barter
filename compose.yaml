@@ -1,0 +1,84 @@
+# Development only: the passwords are public and the data can be thrown away.
+#   docker compose up --build
+# The API is at http://localhost:8000/docs and the login page at http://localhost:8765.
+name: transactor
+
+x-settings: &settings
+  TRANSACTOR_DATABASE_URL: postgresql+psycopg://transactor_api:dev@postgres/transactor
+  TRANSACTOR_EXCHANGE_ID: exc_dev
+  TRANSACTOR_OPERATOR: prn_operator
+  TRANSACTOR_RECEIPT_KEY_FILE: /keys/receipts.json
+  TRANSACTOR_LOGIN_ISSUER: http://localhost:8765/realms/transactor
+  TRANSACTOR_LOGIN_AUDIENCE: transactor
+  TRANSACTOR_LOGIN_KEYS_URL: http://auth:8080/realms/transactor/protocol/openid-connect/certs
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: transactor
+      POSTGRES_PASSWORD: dev
+    volumes:
+      - database:/var/lib/postgresql
+      - ./dev/accounts.sql:/docker-entrypoint-initdb.d/accounts.sql:ro
+    ports: ["127.0.0.1:5433:5432"]
+    healthcheck:
+      # Without -h it would report ready while the first start is still creating accounts.
+      test: pg_isready -h 127.0.0.1 -U transactor
+      interval: 2s
+      retries: 30
+
+  migrate:
+    build: .
+    image: transactor:dev
+    command: [migrate]
+    environment:
+      TRANSACTOR_DATABASE_URL: postgresql+psycopg://transactor:dev@postgres/transactor
+      TRANSACTOR_API_ACCOUNT: transactor_api
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Creates what a new exchange needs, and changes nothing on later starts.
+  prepare:
+    image: transactor:dev
+    user: root
+    entrypoint: [sh, -ec]
+    command:
+      - |
+        [ -f /keys/receipts.json ] || transactor create-key /keys/receipts.json
+        chown 10001 /keys/receipts.json
+        transactor publish
+        transactor add-principal --operator 00000000-0000-4000-8000-000000000001
+    environment: *settings
+    volumes: ["keys:/keys"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  api:
+    image: transactor:dev
+    environment: *settings
+    volumes: ["keys:/keys:ro"]
+    ports: ["127.0.0.1:8000:8000"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      prepare: { condition: service_completed_successfully }
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+
+  auth:
+    image: quay.io/keycloak/keycloak:26.4
+    command: [start-dev, --import-realm]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: dev
+      KC_HOSTNAME: http://localhost:8765
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+    volumes: ["./dev/realm.json:/opt/keycloak/data/import/realm.json:ro"]
+    ports: ["127.0.0.1:8765:8080"]
+
+volumes:
+  database:
+  keys:

@@ -250,7 +250,7 @@ def test_too_little_budget_is_found_at_commit(
     exchange.agree(deal, poor, nova)
     state = ok(exchange.commit(deal, poor))
     assert isinstance(state, Cancelled)
-    assert state.reason == Problem.NOT_ENOUGH
+    assert state.reason == Problem.CONDITION
 
 
 # Mandates
@@ -478,7 +478,7 @@ def test_the_buyer_alone_confirms_delivery(exchange: Exchange, atlas: Agent, nov
     ok(exchange.propose(twice, atlas))
     state = ok(exchange.commit(twice, atlas))
     assert isinstance(state, Cancelled)
-    assert state.reason == Problem.NOT_ENOUGH
+    assert state.reason == Problem.CONDITION
 
 
 def test_the_buyer_reclaims_only_after_the_deadline(

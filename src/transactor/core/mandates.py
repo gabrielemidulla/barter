@@ -30,6 +30,12 @@ class Period(StrEnum):
             case Period.MONTH:
                 return day.replace(day=1)
 
+    def end(self, time: datetime) -> datetime:
+        """When the next period starts."""
+        # No month is longer than 31 days, so this always lands in the next period.
+        longest = {Period.DAY: 1, Period.WEEK: 7, Period.MONTH: 31}[self]
+        return self.start(self.start(time) + timedelta(days=longest))
+
 
 class Limit(Struct):
     currency: Currency

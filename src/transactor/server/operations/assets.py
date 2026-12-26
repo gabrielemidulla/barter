@@ -1,0 +1,90 @@
+"""Issue and remove units, and read balances."""
+
+from sqlalchemy import Connection, select
+
+from transactor.core.decisions import Problem
+from transactor.core.ledger import (
+    AccountId,
+    AssetId,
+    Change,
+    Issue,
+    LedgerError,
+    NotEnoughError,
+    Remove,
+)
+from transactor.protocol.amounts import ZERO, Amount
+from transactor.protocol.api import BalanceInfo, ChangeAsset, RequestId
+from transactor.protocol.canonical import digest
+from transactor.protocol.ids import PrincipalId
+from transactor.server.exchange import Exchange
+from transactor.server.problems import invalid, refused
+from transactor.server.storage import ledger, log, requests
+from transactor.server.storage.tables import balances, principals
+
+
+def change(exchange: Exchange, issuer: PrincipalId, wanted: ChangeAsset) -> RequestId:
+    """The same request ID changes the balance only once."""
+    owner = wanted.owner or issuer
+    asset = AssetId(issuer=issuer, name=wanted.asset)
+    if issuer not in (owner, exchange.operator):
+        # Otherwise anyone could fill someone else's list of balances.
+        raise invalid("You can only issue units to yourself. Use a deal to give them away.")
+    account = AccountId(owner=owner, name=wanted.account)
+    kind = Issue if wanted.change == "issue" else Remove
+    item: Change = kind(asset, account, wanted.quantity)
+
+    def work(connection: Connection) -> RequestId:
+        body = digest("transactor.request.v1", wanted)
+        marker = f"asset:{exchange.random(8).hex()}"
+        if requests.claim(connection, issuer, wanted.request, body, marker) != marker:
+            return wanted.request
+        if connection.execute(select(principals).where(principals.c.id == owner)).first() is None:
+            raise invalid("There is no such principal.")
+        before = ledger.load(connection, [(account, asset)], lock=True)
+        before = ledger.lock_issued(connection, asset, before)
+        try:
+            after = before.apply([item])
+        except NotEnoughError as error:
+            raise refused(Problem.NOT_ENOUGH) from error
+        except LedgerError as error:
+            raise invalid(f"This change is not possible: {error}.") from error
+        try:
+            Amount.parse(str(after.issued[asset]))
+        except ValueError as error:
+            raise invalid("There would be too many units of this asset.") from error
+        ledger.save(connection, before, after)
+        ledger.save_issued(connection, asset, after)
+
+        now, salt = exchange.clock(), exchange.new_salt()
+        head = log.append(
+            connection,
+            log.lock_head(connection),
+            now,
+            "asset-changed",
+            {"issuer": issuer, "movements": ledger.hash_changes((item,), salt)},
+        )
+        ledger.save_movements(connection, head.position, now, (item,), salt)
+        return wanted.request
+
+    return exchange.database.run(work)
+
+
+def read_balances(exchange: Exchange, principal: PrincipalId) -> tuple[BalanceInfo, ...]:
+    def work(connection: Connection) -> tuple[BalanceInfo, ...]:
+        rows = connection.execute(
+            select(balances)
+            .where(balances.c.owner == str(principal), balances.c.total > ZERO)
+            .order_by(balances.c.issuer, balances.c.asset, balances.c.account)
+        )
+        return tuple(
+            BalanceInfo(
+                account=row.account,
+                issuer=row.issuer,
+                asset=row.asset,
+                total=row.total,
+                held=row.held,
+            )
+            for row in rows
+        )
+
+    return exchange.database.run(work)

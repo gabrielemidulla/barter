@@ -12,6 +12,7 @@ class Problem(StrEnum):
 
     NOT_A_PARTY = "not-a-party"
     NOT_YOUR_TURN = "not-your-turn"
+    WRONG_STATE = "wrong-state"
     WRONG_SIGNATURE = "wrong-signature"
     KEY_REVOKED = "key-revoked"
     EXPIRED = "expired"

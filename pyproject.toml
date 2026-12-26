@@ -8,18 +8,38 @@ dependencies = [
     "joserfc>=1.8",
     "pydantic>=2.14",
     "rfc8785>=0.1.4",
+    "typer>=0.15",
 ]
+
+[project.optional-dependencies]
+server = [
+    "alembic>=1.14",
+    "fastapi>=0.115",
+    "httpx>=0.28",
+    "psycopg[binary]>=3.2",
+    "pydantic-settings>=2.7",
+    "sqlalchemy>=2.1",
+    "structlog>=25.1",
+    "uvicorn>=0.32",
+]
+
+[project.scripts]
+transactor = "transactor.cli:app"
 
 [dependency-groups]
 dev = [
     "cryptography>=51.0.1",
+    "httpx>=0.29.0",
     "hypothesis",
     "import-linter",
     "pyright",
     "pytest",
     "pytest-cov",
+    "pytest-timeout",
     "pytest-xdist>=3.9.0",
     "ruff",
+    "schemathesis>=4.36.5",
+    "testcontainers>=4.16.0",
 ]
 
 [build-system]
@@ -30,7 +50,7 @@ build-backend = "hatchling.build"
 packages = ["src/transactor"]
 
 [tool.pyright]
-include = ["src", "tests"]
+include = ["src", "tests", "benchmarks"]
 typeCheckingMode = "strict"
 pythonVersion = "3.12"
 
@@ -46,16 +66,26 @@ ignore = ["PLR0913"]
 max-returns = 10  # A list of plain checks reads better than one long condition.
 
 [tool.ruff.lint.per-file-ignores]
+"src/transactor/server/storage/columns.py" = ["ARG002"]  # SQLAlchemy sets these signatures.
 "tests/**" = ["S101", "PLR2004"]
+"benchmarks/**" = ["T201"]
+"tests/server/test_races.py" = ["B023"]  # Every function runs before its loop moves on.
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "--strict-markers --strict-config"
+timeout = 60
 
 [tool.importlinter]
 root_package = "transactor"
 
 [[tool.importlinter.contracts]]
-name = "Core may use protocol, and never the other way round"
+name = "Imports only point one way"
 type = "layers"
-layers = ["transactor.core", "transactor.protocol"]
+layers = ["transactor.cli", "transactor.server", "transactor.core", "transactor.protocol"]
+
+[[tool.importlinter.contracts]]
+name = "The parts of the server only point one way too"
+type = "layers"
+layers = ["api", "operations", "storage"]
+containers = ["transactor.server"]

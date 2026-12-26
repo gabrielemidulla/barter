@@ -1,0 +1,286 @@
+"""Every table. Only migrations change them in a running database."""
+
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    Column,
+    ForeignKey,
+    ForeignKeyConstraint,
+    Identity,
+    Index,
+    Integer,
+    MetaData,
+    String,
+    Table,
+    false,
+    true,
+)
+
+from transactor.core.mandates import Mandate
+from transactor.core.states import Direction, StepResult
+from transactor.protocol.api import JoinCode, RequestId
+from transactor.protocol.canonical import Digest, Salt
+from transactor.protocol.envelope import Content, Envelope, LinkKind, Suggestion
+from transactor.protocol.ids import (
+    AccountName,
+    AgentId,
+    AssetName,
+    Currency,
+    KeyId,
+    MandateId,
+    PrincipalId,
+    RoleName,
+    TemplateName,
+    TransactionId,
+)
+from transactor.protocol.keys import PublicKey, Token
+from transactor.protocol.receipts import RecordedSignature
+from transactor.server.storage.columns import Document, Exact, Moment, TextOf
+from transactor.server.storage.rules import DealRules
+
+metadata = MetaData(
+    naming_convention={
+        "pk": "pk_%(table_name)s",
+        "fk": "fk_%(table_name)s_%(column_0_name)s",
+        "ix": "ix_%(table_name)s_%(column_0_name)s",
+        "uq": "uq_%(table_name)s_%(column_0_name)s",
+        "ck": "ck_%(table_name)s_%(constraint_name)s",
+    }
+)
+
+# Identity
+
+principals = Table(
+    "principals",
+    metadata,
+    Column("id", TextOf(PrincipalId), primary_key=True),
+    Column("created_at", Moment, nullable=False),
+)
+
+agents = Table(
+    "agents",
+    metadata,
+    Column("id", TextOf(AgentId), primary_key=True),
+    Column("principal", TextOf(PrincipalId), ForeignKey("principals.id"), nullable=False),
+    Column("name", String, nullable=False),
+    Column("listed", Boolean, nullable=False),
+    # Why its open deals are being cancelled, until all of them are.
+    Column("revoking", String),
+    Column("created_at", Moment, nullable=False),
+)
+
+logins = Table(
+    "logins",
+    metadata,
+    Column("subject", String, primary_key=True),
+    Column("kind", String, nullable=False),
+    Column("principal", TextOf(PrincipalId), ForeignKey("principals.id"), nullable=False),
+    Column("agent", TextOf(AgentId), ForeignKey("agents.id")),
+    CheckConstraint("kind IN ('principal', 'agent', 'inventory')", name="kind"),
+    CheckConstraint("(kind = 'agent') = (agent IS NOT NULL)", name="agent"),
+)
+
+joins = Table(
+    "joins",
+    metadata,
+    # One for each login, so nobody can fill the table.
+    Column("login", String, primary_key=True),
+    Column("code", TextOf(JoinCode), nullable=False, unique=True),
+    Column("key", Document[PublicKey](PublicKey)),
+    Column("expires_at", Moment, nullable=False),
+)
+
+keys = Table(
+    "keys",
+    metadata,
+    # The primary key makes a signing key belong to one agent forever.
+    Column("id", TextOf(KeyId), primary_key=True),
+    Column("agent", TextOf(AgentId), ForeignKey("agents.id"), nullable=False),
+    Column("key", Document[PublicKey](PublicKey), nullable=False),
+    Column("active", Boolean, nullable=False),
+    Column("created_at", Moment, nullable=False),
+)
+Index("one_active_key", keys.c.agent, unique=True, postgresql_where=keys.c.active)
+
+mandates = Table(
+    "mandates",
+    metadata,
+    Column("id", TextOf(MandateId), primary_key=True),
+    Column("agent", TextOf(AgentId), ForeignKey("agents.id"), nullable=False),
+    Column("mandate", Document[Mandate](Mandate), nullable=False),
+    Column("active", Boolean, nullable=False),
+    Column("created_at", Moment, nullable=False),
+)
+Index("one_active_mandate", mandates.c.agent, unique=True, postgresql_where=mandates.c.active)
+
+approvals = Table(
+    "approvals",
+    metadata,
+    Column("agent", TextOf(AgentId), ForeignKey("agents.id"), primary_key=True),
+    Column("envelope", TextOf(Digest), primary_key=True),
+    Column("transaction", TextOf(TransactionId), ForeignKey("transactions.id"), nullable=False),
+    Column("asked_at", Moment, nullable=False),
+    Column("approved_at", Moment),
+)
+
+# Deals
+
+templates = Table(
+    "templates",
+    metadata,
+    Column("name", TextOf(TemplateName), primary_key=True),
+    Column("version", Integer, primary_key=True),
+    Column("hash", TextOf(Digest), nullable=False),
+    Column("enabled", Boolean, nullable=False, server_default=true()),
+    Column("published_at", Moment, nullable=False),
+)
+
+transactions = Table(
+    "transactions",
+    metadata,
+    Column("id", TextOf(TransactionId), primary_key=True),
+    Column("position", BigInteger, Identity(), nullable=False, unique=True),
+    Column("state", String, nullable=False),
+    Column("envelope", Document[Envelope](Envelope), nullable=False),
+    Column("rules", Document[DealRules](DealRules), nullable=False),
+    Column("public", Boolean, nullable=False),
+    Column("template_name", TextOf(TemplateName), nullable=False),
+    Column("template_version", Integer, nullable=False),
+    Column("link_kind", Document[LinkKind](LinkKind)),
+    Column("link_to", TextOf(TransactionId), ForeignKey("transactions.id")),
+    Column("expires_at", Moment, nullable=False),
+    Column("proposed", Boolean, nullable=False, server_default=false()),
+    Column(
+        "signatures",
+        Document[tuple[RecordedSignature, ...]](tuple[RecordedSignature, ...]),
+        nullable=False,
+    ),
+    Column("direction", Document[Direction](Direction)),
+    Column("started_at", Moment),
+    Column("settle_from", Moment),
+    Column("reason", String),
+    Column("ended_at", Moment),
+    ForeignKeyConstraint(
+        ["template_name", "template_version"], ["templates.name", "templates.version"]
+    ),
+)
+Index("transactions_by_link", transactions.c.link_to)
+Index(
+    "open_transactions",
+    transactions.c.expires_at,
+    postgresql_where=transactions.c.state.in_(["draft", "proposed", "accepted"]),
+)
+
+transaction_parties = Table(
+    "transaction_parties",
+    metadata,
+    Column("transaction", TextOf(TransactionId), ForeignKey("transactions.id"), primary_key=True),
+    Column("agent", TextOf(AgentId), ForeignKey("agents.id"), primary_key=True),
+    Column("role", TextOf(RoleName), nullable=False),
+    Column("initiator", Boolean, nullable=False),
+    Column("signed", Boolean, nullable=False, server_default=false()),
+)
+Index("transactions_by_agent", transaction_parties.c.agent)
+
+contents = Table(
+    "contents",
+    metadata,
+    Column("transaction", TextOf(TransactionId), ForeignKey("transactions.id"), primary_key=True),
+    Column("content", Document[Content](Content), nullable=False),
+    Column("results", Document[tuple[StepResult, ...]](tuple[StepResult, ...]), nullable=False),
+    Column("results_salt", TextOf(Salt), nullable=False),
+    Column("suggestion", Document[Suggestion](Suggestion)),
+)
+
+commitments = Table(
+    "commitments",
+    metadata,
+    Column("transaction", TextOf(TransactionId), ForeignKey("transactions.id"), primary_key=True),
+    Column("agent", TextOf(AgentId), ForeignKey("agents.id"), primary_key=True),
+    Column("currency", TextOf(Currency), primary_key=True),
+    Column("amount", Exact, nullable=False),
+    Column("signed_at", Moment, nullable=False),
+    # False once the deal is cancelled or rolled back.
+    Column("counts", Boolean, nullable=False),
+)
+Index("used_limits", commitments.c.agent, commitments.c.signed_at)
+
+receipts = Table(
+    "receipts",
+    metadata,
+    Column("transaction", TextOf(TransactionId), ForeignKey("transactions.id"), primary_key=True),
+    Column("token", TextOf(Token), nullable=False),
+    # Kept with each receipt, because the exchange can change its key.
+    Column("key", Document[PublicKey](PublicKey), nullable=False),
+)
+
+jobs = Table(
+    "jobs",
+    metadata,
+    Column("transaction", TextOf(TransactionId), ForeignKey("transactions.id"), primary_key=True),
+    Column("due_at", Moment, nullable=False),
+)
+
+# Ledger
+
+balances = Table(
+    "balances",
+    metadata,
+    Column("owner", String(collation="C"), primary_key=True),
+    Column("account", TextOf(AccountName), primary_key=True),
+    Column("issuer", TextOf(PrincipalId), primary_key=True),
+    Column("asset", TextOf(AssetName), primary_key=True),
+    Column("total", Exact, nullable=False),
+    Column("held", Exact, nullable=False),
+    CheckConstraint("held >= 0 AND held <= total", name="held"),
+)
+
+assets = Table(
+    "assets",
+    metadata,
+    Column("issuer", TextOf(PrincipalId), primary_key=True),
+    Column("asset", TextOf(AssetName), primary_key=True),
+    Column("issued", Exact, nullable=False),
+    CheckConstraint("issued >= 0", name="issued"),
+)
+
+movements = Table(
+    "movements",
+    metadata,
+    Column("position", BigInteger, Identity(), primary_key=True),
+    Column("log_position", BigInteger, ForeignKey("log.position"), nullable=False),
+    Column("at", Moment, nullable=False),
+    Column("changes", String, nullable=False),
+    Column("salt", TextOf(Salt), nullable=False),
+)
+
+# The permanent log
+
+log = Table(
+    "log",
+    metadata,
+    Column("position", BigInteger, primary_key=True, autoincrement=False),
+    Column("entry", String, nullable=False),
+    Column("hash", TextOf(Digest), nullable=False, unique=True),
+)
+
+log_head = Table(
+    "log_head",
+    metadata,
+    # One row. Locking it puts log entries in order.
+    Column("one", Boolean, primary_key=True, server_default=true()),
+    Column("position", BigInteger, nullable=False),
+    Column("hash", TextOf(Digest), nullable=False),
+    CheckConstraint("one", name="one"),
+)
+
+requests = Table(
+    "requests",
+    metadata,
+    # Whoever sent it, so two clients can pick the same request ID.
+    Column("sender", String, primary_key=True),
+    Column("request", TextOf(RequestId), primary_key=True),
+    Column("body", TextOf(Digest), nullable=False),
+    Column("result", String, nullable=False),
+)

@@ -280,6 +280,8 @@ def _original[T: Terms](request: DraftRequest[T]) -> Original | None:
         raise error
     if not is_party and not (request.linked.deal.public and kind is LinkKind.FOLLOWS):
         raise error
+    if kind is LinkKind.REVERSES and request.linked.deal.reversed_by != request.template.name:
+        raise error
     results = request.linked.results if isinstance(request.linked, Committed) else None
     if results is None and kind is not LinkKind.REPLACES:
         raise error

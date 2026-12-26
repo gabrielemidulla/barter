@@ -3,7 +3,7 @@
 import re
 from typing import Any, ClassVar, Self
 
-from pydantic import GetCoreSchemaHandler
+from pydantic import GetCoreSchemaHandler, GetJsonSchemaHandler
 from pydantic_core import CoreSchema, core_schema
 
 
@@ -28,3 +28,10 @@ class Text(str):
         return core_schema.no_info_after_validator_function(
             cls, core_schema.str_schema(strict=True)
         )
+
+    @classmethod
+    def __get_pydantic_json_schema__(
+        cls, schema: CoreSchema, handler: GetJsonSchemaHandler
+    ) -> dict[str, Any]:
+        del schema, handler
+        return {"type": "string", "pattern": f"^(?:{cls.pattern.pattern})$"}
