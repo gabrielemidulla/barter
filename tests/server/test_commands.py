@@ -1,0 +1,207 @@
+"""The `transactor` command against a real database, and real worker processes that are killed."""
+
+import json
+import os
+import random
+import signal
+import subprocess
+import sys
+import time
+from collections import Counter
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from sqlalchemy import make_url, text
+from typer.testing import CliRunner, Result
+
+from tests.server.kit import (
+    EXCHANGE,
+    FULFILMENT,
+    OPERATOR_ID,
+    PAYMENTS,
+    Clock,
+    Running,
+    RunningServer,
+    World,
+    make_exchange,
+    ok,
+    set_up,
+)
+from transactor.cli import app
+from transactor.server.library import Library
+from transactor.server.storage.database import Database
+from transactor.simulation.services import FakeService, Fault, create_app
+from transactor.templates.purchase_order import PurchaseOrder, Refund
+
+
+@dataclass
+class Setup:
+    world: World
+    payments: FakeService
+    fulfilment: FakeService
+    environment: dict[str, str]
+
+    def run(self, *arguments: str) -> Result:
+        return CliRunner().invoke(app, list(arguments), env=self.environment)
+
+    def start_worker(self) -> "subprocess.Popen[bytes]":
+        command = [sys.executable, "-c", "from transactor.cli import app; app()", "worker"]
+        return subprocess.Popen(  # noqa: S603
+            command, env=os.environ | self.environment, stdout=subprocess.DEVNULL
+        )
+
+    def let_time_pass(self) -> None:
+        """As if the time that a dead worker had for its job is over."""
+        self.world.exchange.database.run(
+            lambda connection: connection.execute(
+                text("UPDATE jobs SET due_at = due_at - interval '1 hour'")
+            )
+        )
+
+    def committing(self) -> int:
+        query = text("SELECT count(*) FROM transactions WHERE state = 'committing'")
+        return self.world.exchange.database.run(
+            lambda connection: connection.execute(query).scalar_one()
+        )
+
+
+@pytest.fixture
+def setup(database: Database, tmp_path: Path) -> Iterator[Setup]:
+    """Everything runs on real time here, because the worker is a process of its own."""
+    services = {PAYMENTS: FakeService("payments"), FULFILMENT: FakeService("fulfilment")}
+    clock = Clock(datetime.now(UTC))
+    with Running(create_app(services)) as outside:
+        addresses = {name: f"{outside.url}/{name}" for name in services}
+        exchange = make_exchange(database, clock)
+        library = Library([PurchaseOrder(), Refund()], addresses)
+        object.__setattr__(exchange, "library", library)
+        set_up(exchange)
+        key = tmp_path / "key.json"
+        key.write_text(exchange.key.to_json())
+        url = make_url(database.engine.url).render_as_string(hide_password=False)
+        environment = {
+            "TRANSACTOR_DATABASE_URL": url,
+            "TRANSACTOR_EXCHANGE_ID": EXCHANGE,
+            "TRANSACTOR_OPERATOR": OPERATOR_ID,
+            "TRANSACTOR_RECEIPT_KEY_FILE": str(key),
+            "TRANSACTOR_TEMPLATES": json.dumps(["purchase-order", "refund"]),
+            "TRANSACTOR_SERVICES": json.dumps(
+                {
+                    name: {
+                        "address": address,
+                        "longest_call_seconds": 1,
+                        "can_look_up": True,
+                        "recognises_repeats": True,
+                    }
+                    for name, address in addresses.items()
+                }
+            ),
+        }
+        with (
+            RunningServer(exchange) as server,
+            httpx.Client(base_url=server.url, timeout=30) as http,
+        ):
+            world = World(exchange, clock, http, server.provider)
+            yield Setup(world, services[PAYMENTS], services[FULFILMENT], environment)
+
+
+def _wait_until(done: Any, seconds: float = 20) -> None:
+    deadline = time.monotonic() + seconds
+    while not done():
+        assert time.monotonic() < deadline, "it took too long"
+        time.sleep(0.01)
+
+
+def test_killed_processes_lose_and_repeat_nothing(setup: Setup) -> None:
+    luck = random.Random(7)  # noqa: S311
+    atlas, nova = setup.world.buyer(budget="50000"), setup.world.seller()
+    deals = [setup.world.accepted(atlas, nova, quantity="1") for _ in range(16)]
+    setup.payments.faults.extend(luck.choice([Fault.LOSE_ANSWER, Fault.TAKE_TIME]) for _ in deals)
+    setup.fulfilment.faults.extend([Fault.FAIL, Fault.LOSE_ANSWER, Fault.LOSE_CALL] * 2)
+    for deal in deals:
+        ok(atlas.commit(deal))
+
+    for _ in range(4):
+        before = len(setup.payments.happened)
+        process = setup.start_worker()
+        _wait_until(lambda before=before: len(setup.payments.happened) > before + 1)
+        time.sleep(luck.random() / 20)
+        process.kill()
+        process.wait()
+        setup.let_time_pass()
+    assert setup.committing() > 0
+
+    process = setup.start_worker()
+    _wait_until(lambda: setup.committing() == 0)
+    process.send_signal(signal.SIGTERM)
+    assert process.wait(10) == 0
+
+    states = Counter(atlas.state(deal) for deal in deals)
+    assert states == {"committed": 14, "rolled-back": 2}
+    calls = [*setup.payments.happened, *setup.fulfilment.happened]
+    assert len({call.key for call in calls}) == len(calls)
+    kinds = Counter(("undo " if call.undo else "") + call.operation for call in calls)
+    assert kinds == {"charge": 16, "undo charge": 2, "ship": 14}
+    assert atlas.balance("budget-eur", "spent") == (str(14 * 27), "0")
+    assert "are in order" in setup.run("check-log").output
+
+
+def test_an_operator_solves_a_stuck_deal(setup: Setup) -> None:
+    atlas, nova = setup.world.buyer(), setup.world.seller()
+    deal = setup.world.accepted(atlas, nova, quantity="1")
+    ok(atlas.commit(deal))
+    setup.environment["TRANSACTOR_SERVICES"] = setup.environment["TRANSACTOR_SERVICES"].replace(
+        '"can_look_up": true', '"can_look_up": false'
+    )
+    setup.payments.faults.append(Fault.LOSE_ANSWER)
+    process = setup.start_worker()
+    _wait_until(lambda: atlas.state(deal) == "stuck")
+
+    assert deal["id"] in setup.run("show").output
+    shown = setup.run("show", deal["id"]).output
+    assert "step 1: payments charge: sent, result not known" in shown
+    assert "step 2: fulfilment ship: not sent" in shown
+    assert f"transactor settle {deal['id']} 1 --done or --failed" in shown
+
+    time.sleep(1)
+    unclear = setup.run("settle", deal["id"], "1", "--done")
+    assert unclear.exit_code == 2
+    wrong = setup.run("settle", deal["id"], "2", "--failed")
+    assert (wrong.exit_code, "Not possible" in wrong.output) == (1, True)
+    settled = setup.run("settle", deal["id"], "1", "--done", "--reference", "pay_9")
+    assert settled.exit_code == 0, settled.output
+    _wait_until(lambda: atlas.state(deal) == "committed")
+    process.terminate()
+    assert process.wait(10) == 0
+    shown = setup.run("show", deal["id"]).output
+    assert "step 1: payments charge: done, reference pay_9, according to an operator" in shown
+
+
+def test_other_commands_explain_what_is_wrong(setup: Setup) -> None:
+    atlas, nova = setup.world.buyer(), setup.world.seller()
+    deal = setup.world.accepted(atlas, nova)
+    assert "Not possible" in setup.run("show", "txn_nothing").output
+    assert "Not possible" in setup.run("show", "nonsense").output
+    assert "not stuck" in setup.run("ask-again", deal["id"]).output
+    assert "never published" in setup.run("disable-template", "purchase-order", "9").output
+    assert "1 open deals" in setup.run("disable-template", "purchase-order", "1").output
+    assert atlas.state(deal) == "cancelled"
+    assert "Reason: template-disabled" in setup.run("show", deal["id"]).output
+
+
+def test_a_missing_setting_does_not_print_the_others(setup: Setup) -> None:
+    setup.environment.pop("TRANSACTOR_OPERATOR")
+    answer = setup.run("show")
+    assert "operator" in answer.output
+    assert "api:api" not in answer.output
+
+
+def test_what_a_service_can_do_must_be_said(setup: Setup) -> None:
+    unclear = setup.environment["TRANSACTOR_SERVICES"].replace('"recognises_repeats": true', "")
+    setup.environment["TRANSACTOR_SERVICES"] = unclear.replace(", }", "}")
+    assert "recognises_repeats" in setup.run("show").output

@@ -1,25 +1,22 @@
-"""Starts the API with real settings."""
+"""Starts the API and the worker with real settings."""
 
-import structlog
+import signal
+import threading
+
 import uvicorn
 
 from transactor.server.api.app import create_app
 from transactor.server.api.callers import Services
 from transactor.server.api.limits import RateLimit
+from transactor.server.logging import write_logs_as_json
 from transactor.server.logins import Logins, PublishedKeys
-from transactor.server.settings import ServerSettings
+from transactor.server.operations.catalog import check_installed
+from transactor.server.settings import ServerSettings, WorkerSettings
+from transactor.server.worker.loop import Worker
 
 
 def serve(host: str, port: int) -> None:
-    structlog.configure(
-        processors=[
-            structlog.contextvars.merge_contextvars,
-            structlog.processors.add_log_level,
-            structlog.processors.TimeStamper(fmt="iso", utc=True),
-            structlog.processors.dict_tracebacks,
-            structlog.processors.JSONRenderer(),
-        ]
-    )
+    write_logs_as_json()
     settings = ServerSettings.load()
     exchange = settings.exchange()
     services = Services(
@@ -32,5 +29,24 @@ def serve(host: str, port: int) -> None:
     app = create_app(services, largest_request=settings.largest_request)
     try:
         uvicorn.run(app, host=host, port=port, access_log=False)
+    finally:
+        exchange.database.close()
+
+
+def work() -> None:
+    """Run the worker until someone stops the process. It finishes its current steps first."""
+    write_logs_as_json()
+    settings = WorkerSettings.load()
+    exchange = settings.exchange()
+    check_installed(exchange)
+    stop = threading.Event()
+
+    def tell_to_stop(*_: object) -> None:
+        stop.set()
+
+    for kind in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(kind, tell_to_stop)
+    try:
+        Worker(exchange, settings.adapters(), threads=settings.worker_threads).run(stop)
     finally:
         exchange.database.close()

@@ -9,22 +9,25 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from pydantic import JsonValue
-from sqlalchemy import Connection, insert, text
+from sqlalchemy import Connection, insert
 
 from transactor.core.decisions import Decision
+from transactor.core.effects import planned_call
 from transactor.core.ledger import Change, Ledger
 from transactor.core.receipts import receipt_for
 from transactor.core.states import (
     Cancelled,
     Committed,
+    Committing,
     Draft,
     RolledBack,
+    Stuck,
     Transaction,
 )
 from transactor.protocol.canonical import Salt, digest
 from transactor.protocol.keys import PrivateKey
 from transactor.protocol.receipts import issue
-from transactor.server.storage import deals, ledger, log
+from transactor.server.storage import deals, jobs, ledger, log
 from transactor.server.storage.tables import receipts
 
 
@@ -48,11 +51,12 @@ class Recorder:
             deals.save(connection, decision.replaced)
         deals.save(connection, decision.state)
         transaction = decision.state.deal.envelope.transaction
-        if decision.start_worker:
-            deals.add_job(connection, transaction, now)
-            connection.execute(text("SELECT pg_notify('jobs', '')"))
+        if decision.start_worker and isinstance(decision.state, Committing):
+            jobs.add(connection, transaction, planned_call(decision.state).service, now)
+        elif isinstance(decision.state, Stuck):
+            jobs.pause(connection, transaction)
         elif isinstance(decision.state, Committed | RolledBack):
-            deals.remove_job(connection, transaction)
+            jobs.remove(connection, transaction)
 
         # From here on everyone else waits for the log, so nothing slow may follow.
         head = log.lock_head(connection)
@@ -92,6 +96,12 @@ class Recorder:
             body["signatures"] = list(new)
         if isinstance(state, Cancelled):
             body["reason"] = str(state.reason)
+        if isinstance(state, Committing | Stuck | Committed | RolledBack) and state.deal.plan.calls:
+            # The service's own references are readable, so they stay out of the log.
+            body["steps"] = [
+                r.model_dump(mode="json", exclude={"reference"}) for r in state.results
+            ]
+            body["started"] = isinstance(state, Committing) and state.started_at is not None
         salt = self.new_salt()
         if changes:
             body["movements"] = ledger.hash_changes(changes, salt)

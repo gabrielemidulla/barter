@@ -18,6 +18,8 @@ ENTRY_POINT = "transactor.templates"
 class Installed:
     template: Template[Any]
     hash: Digest
+    missing: tuple[ServiceName, ...] = ()
+    """Services it calls that this exchange is not connected to."""
 
 
 class Library:
@@ -29,14 +31,18 @@ class Library:
             key = (template.name, template.version)
             if key in self._installed:
                 raise ValueError(f"two templates are called {key[0]} version {key[1]}")
+            missing = tuple(name for name in template.services if name not in addresses)
             hashed = template_hash(template, source_of(template), addresses)
-            self._installed[key] = Installed(template, hashed)
+            self._installed[key] = Installed(template, hashed, missing)
 
     @classmethod
-    def from_plugins(cls, addresses: Mapping[ServiceName, str]) -> Self:
+    def from_plugins(cls, names: Iterable[str], addresses: Mapping[ServiceName, str]) -> Self:
         """Each package announces its template classes through a Python entry point."""
-        found = (point.load() for point in entry_points(group=ENTRY_POINT))
-        return cls([kind() for kind in found], addresses)
+        points = entry_points(group=ENTRY_POINT)
+        installed = {point.name: point for point in points}
+        if missing := set(names) - installed.keys():
+            raise ValueError(f"these templates are not installed: {', '.join(sorted(missing))}")
+        return cls([installed[name].load()() for name in names], addresses)
 
     def get(self, name: TemplateName, version: int) -> Installed | None:
         return self._installed.get((name, version))

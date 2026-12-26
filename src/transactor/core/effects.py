@@ -21,6 +21,14 @@ from transactor.core.states import (
 )
 from transactor.core.transitions import transfers
 from transactor.protocol.canonical import Digest, digest
+from transactor.protocol.envelope import Envelope
+
+_LONGEST_REFERENCE = 500
+
+
+def is_reference(text: str) -> bool:
+    """People read it on a screen and services get it back, so only plain text will do."""
+    return 0 < len(text.strip()) <= len(text) <= _LONGEST_REFERENCE and text.isprintable()
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,6 +81,10 @@ class Step:
     call: int
     undo: bool
 
+    def __str__(self) -> str:
+        """How an operator names it, such as `2` or `1-undo`."""
+        return f"{self.call + 1}-undo" if self.undo else str(self.call + 1)
+
 
 type Progress = Decision[Committing | Stuck | Committed | RolledBack]
 
@@ -88,10 +100,8 @@ def planned_call(state: Committing | Stuck) -> PlannedCall:
     return state.deal.plan.calls[current_step(state).call]
 
 
-def repeat_key(state: Committing | Stuck) -> Digest:
+def repeat_key(envelope: Envelope, step: Step) -> Digest:
     """Lets a service recognise the same call sent twice. It survives a restore."""
-    step = current_step(state)
-    envelope = state.deal.envelope
     return digest(
         "transactor.repeat-key.v1",
         {
@@ -133,6 +143,17 @@ def after_answer(
             return Next.LOOK_UP if in_time and service.can_look_up else stuck
         case NotFound():
             return Next.SEND_AGAIN if in_time and service.recognises_repeats else stuck
+
+
+def ask_again(state: Stuck, now: datetime) -> Decision[Committing]:
+    """The service works again, so it may know by now. The step gets a new waiting time.
+
+    It counts as sent, so the worker looks it up before anything else.
+    """
+    return Decision(
+        Committing(state.deal, state.signatures, state.direction, state.results, started_at=now),
+        start_worker=True,
+    )
 
 
 def settle(

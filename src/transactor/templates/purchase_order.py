@@ -1,0 +1,172 @@
+"""Buy something in stock, and give all or part of it back.
+
+The order and its refund share this file, so the hash of each covers both.
+"""
+
+from collections.abc import Mapping, Sequence
+from datetime import timedelta
+
+from transactor.core.template import (
+    Account,
+    Asset,
+    AtLeast,
+    Call,
+    Effect,
+    Hold,
+    Request,
+    Template,
+    TemplateError,
+    Terms,
+)
+from transactor.protocol.amounts import Amount, Money
+from transactor.protocol.canonical import canonical_json
+from transactor.protocol.envelope import LinkKind
+from transactor.protocol.ids import (
+    AccountName,
+    AssetName,
+    Currency,
+    Name,
+    RoleName,
+    ServiceName,
+    TemplateName,
+)
+
+BUYER, SELLER = RoleName("buyer"), RoleName("seller")
+SPENT, SOLD = AccountName("spent"), AccountName("sold")
+PAYMENTS, FULFILMENT = ServiceName("payments"), ServiceName("fulfilment")
+CHARGE, REFUND, SHIP = Name("charge"), Name("refund"), Name("ship")
+HOUR = timedelta(hours=1)
+
+
+def budget(currency: Currency) -> Asset:
+    """What a buyer allows itself to spend. One for each currency, so they never mix."""
+    return Asset(BUYER, AssetName(f"budget-{currency.lower()}"))
+
+
+class OrderTerms(Terms):
+    item: AssetName
+    """What the seller calls it in its stock."""
+    quantity: Amount
+    unit_price: Money
+
+    @property
+    def total(self) -> Money:
+        return self.unit_price.times(self.quantity)
+
+
+class PurchaseOrder(Template[OrderTerms]):
+    name = TemplateName("purchase-order")
+    version = 1
+    initiator = BUYER
+    others = (SELLER,)
+    services = (PAYMENTS, FULFILMENT)
+    expires_after = timedelta(hours=24)
+    expires_at_most = timedelta(days=7)
+    reversed_by = TemplateName("refund")
+    refund_period = timedelta(days=30)
+
+    @property
+    def terms(self) -> type[OrderTerms]:
+        return OrderTerms
+
+    def commitments(self, request: Request[OrderTerms]) -> Mapping[RoleName, Sequence[Money]]:
+        total = request.terms.total
+        return {BUYER: [total], SELLER: [total]}
+
+    def conditions(self, request: Request[OrderTerms]) -> Sequence[AtLeast]:
+        return [AtLeast(SELLER, Asset(SELLER, request.terms.item), request.terms.quantity)]
+
+    def effects(self, request: Request[OrderTerms]) -> Sequence[Effect]:
+        terms, total = request.terms, request.terms.total
+        buyer, seller = request.parties[BUYER].principal, request.parties[SELLER].principal
+        stock = Asset(SELLER, terms.item)
+        return [
+            Hold(budget(total.currency), total.amount, Account(BUYER), to=Account(BUYER, SPENT)),
+            Hold(stock, terms.quantity, Account(SELLER), to=Account(SELLER, SOLD)),
+            Call(
+                service=PAYMENTS,
+                operation=CHARGE,
+                request={
+                    "from": buyer,
+                    "to": seller,
+                    "amount": str(total.amount),
+                    "currency": total.currency,
+                },
+                moves=[total],
+                wait_at_most=HOUR,
+            ),
+            Call(
+                service=FULFILMENT,
+                operation=SHIP,
+                request={
+                    "from": seller,
+                    "to": buyer,
+                    "item": terms.item,
+                    "quantity": str(terms.quantity),
+                },
+                moves=[],
+                wait_at_most=HOUR,
+                final=True,
+            ),
+        ]
+
+
+class RefundTerms(Terms):
+    """The item and the currency are those of the order. Either amount can be zero."""
+
+    quantity: Amount
+    amount: Amount
+
+
+class Refund(Template[RefundTerms]):
+    """The seller proposes it, because the seller gives the money back."""
+
+    name = TemplateName("refund")
+    version = 1
+    continues = LinkKind.REVERSES
+    initiator = SELLER
+    others = (BUYER,)
+    services = (PAYMENTS,)
+    expires_after = timedelta(hours=24)
+    expires_at_most = timedelta(days=7)
+
+    @property
+    def terms(self) -> type[RefundTerms]:
+        return RefundTerms
+
+    def effects(self, request: Request[RefundTerms]) -> Sequence[Effect]:
+        if request.original is None:
+            raise TemplateError("a refund needs the order it is for")
+        terms = request.terms
+        order = OrderTerms.model_validate_json(canonical_json(dict(request.original.terms)))
+        money = Money(amount=terms.amount, currency=order.unit_price.currency)
+        stock = Asset(SELLER, order.item)
+
+        effects: list[Effect] = []
+        if terms.quantity:
+            effects.append(Hold(stock, terms.quantity, Account(SELLER, SOLD), to=Account(SELLER)))
+        if terms.amount:
+            payment = request.original.results[0].reference
+            if payment is None:
+                raise TemplateError("the payment has no reference, so it must be refunded by hand")
+            effects.insert(
+                0,
+                Hold(budget(money.currency), money.amount, Account(BUYER, SPENT), Account(BUYER)),
+            )
+            effects.append(
+                Call(
+                    service=PAYMENTS,
+                    operation=REFUND,
+                    request={
+                        "payment": payment,
+                        "amount": str(money.amount),
+                        "currency": money.currency,
+                    },
+                    moves=[money],
+                    wait_at_most=HOUR,
+                    final=True,
+                )
+            )
+        if not effects:
+            raise TemplateError("a refund must give something back")
+        return effects

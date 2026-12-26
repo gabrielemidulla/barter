@@ -23,6 +23,11 @@ def publish(exchange: Exchange) -> list[str]:
         now = exchange.clock()
         for installed in exchange.library:
             template = installed.template
+            if installed.missing:
+                raise CatalogError(
+                    f"{template.name} calls services that are not in the settings: "
+                    f"{', '.join(installed.missing)}"
+                )
             published = connection.execute(
                 select(templates.c.hash).where(
                     templates.c.name == template.name, templates.c.version == template.version
@@ -51,8 +56,8 @@ def publish(exchange: Exchange) -> list[str]:
                 new.append(f"{template.name} version {template.version}")
             elif published != installed.hash:
                 raise CatalogError(
-                    f"{template.name} version {template.version} was changed after it was "
-                    "published. Give it a new version."
+                    f"{template.name} version {template.version}, or the address of a service it "
+                    "calls, was changed after it was published. Give it a new version."
                 )
         return new
 
@@ -67,8 +72,8 @@ def check_installed(exchange: Exchange) -> None:
             installed = exchange.library.get(row.name, row.version)
             if installed is not None and installed.hash != row.hash:
                 raise CatalogError(
-                    f"the installed code of {row.name} version {row.version} is not what was "
-                    "published"
+                    f"{row.name} version {row.version}, or the address of a service it calls, is "
+                    "not what was published"
                 )
 
     exchange.database.run(work)

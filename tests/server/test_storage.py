@@ -9,7 +9,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import ProgrammingError
 
 from tests.kit import PurchaseOrder
-from tests.server.kit import Clock, Trader, World, make_exchange, ok
+from tests.server.kit import ADDRESSES, PAYMENTS, Clock, Trader, World, make_exchange, ok
 from transactor.protocol.ids import ServiceName
 from transactor.server.library import Library
 from transactor.server.operations import catalog, people
@@ -69,12 +69,28 @@ def test_a_published_template_cannot_change(database: Database) -> None:
     assert len(catalog.publish(exchange)) == 6
     assert catalog.publish(exchange) == []
     # Another address counts as a change, because it decides where the calls go.
-    moved = Library([PurchaseOrder()], {ServiceName("payments"): "https://elsewhere.test"})
+    moved = Library([PurchaseOrder()], ADDRESSES | {PAYMENTS: "https://elsewhere.test"})
     changed = replace(exchange, library=moved)
     with pytest.raises(catalog.CatalogError):
         catalog.publish(changed)
     with pytest.raises(catalog.CatalogError):
         catalog.check_installed(changed)
+    # An address that the template never calls does not matter.
+    more = Library([PurchaseOrder()], ADDRESSES | {ServiceName("mail"): "https://mail.test"})
+    catalog.check_installed(replace(exchange, library=more))
+
+
+def test_a_template_needs_its_services(database: Database) -> None:
+    exchange = replace(make_exchange(database, Clock()), library=Library([PurchaseOrder()], {}))
+    with pytest.raises(catalog.CatalogError, match="payments, fulfilment"):
+        catalog.publish(exchange)
+
+
+def test_built_in_templates_are_found_as_plugins() -> None:
+    library = Library.from_plugins(["purchase-order", "refund"], ADDRESSES)
+    assert [installed.template.name for installed in library] == ["purchase-order", "refund"]
+    with pytest.raises(ValueError, match="barter"):
+        Library.from_plugins(["barter"], ADDRESSES)
 
 
 def test_ledger_movements_add_up(world: World, atlas: Trader, nova: Trader, owner_url: str) -> None:
@@ -91,3 +107,10 @@ def test_ledger_movements_add_up(world: World, atlas: Trader, nova: Trader, owne
     )
     owner.close()
     assert wrong == []
+
+
+def test_a_database_error_does_not_show_what_was_saved(database: Database) -> None:
+    query = text("SELECT CAST(:value AS integer) FROM nowhere")
+    with pytest.raises(ProgrammingError) as error:
+        database.run(lambda connection: connection.execute(query, {"value": "a secret"}))
+    assert "a secret" not in str(error.value)

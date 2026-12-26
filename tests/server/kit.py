@@ -7,10 +7,11 @@ from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Self
 
 import httpx
 import uvicorn
+from fastapi import FastAPI
 from joserfc import jwt
 from joserfc.jwk import KeySet, OKPKey
 from pydantic import JsonValue
@@ -29,7 +30,7 @@ from tests.kit import (
 )
 from transactor.protocol.canonical import Digest, canonical_json
 from transactor.protocol.envelope import Envelope, Suggestion
-from transactor.protocol.ids import AgentId, PrincipalId
+from transactor.protocol.ids import AgentId, PrincipalId, ServiceName
 from transactor.protocol.key_claims import claim_key
 from transactor.protocol.keys import PrivateKey
 from transactor.protocol.statements import COMMITTING_ACTIONS, Action, sign
@@ -42,6 +43,8 @@ from transactor.server.logins import Logins
 from transactor.server.operations import catalog, people
 from transactor.server.storage.database import Database
 
+PAYMENTS, FULFILMENT = ServiceName("payments"), ServiceName("fulfilment")
+ADDRESSES = {PAYMENTS: "https://pay.test", FULFILMENT: "https://ship.test"}
 ISSUER, AUDIENCE = "https://login.test", "transactor"
 ORDER: dict[str, JsonValue] = {
     "item": "sensor",
@@ -263,19 +266,42 @@ def together(*actions: Callable[[], Answer]) -> list[Answer]:
         return list(pool.map(run, actions))
 
 
-def make_exchange(database: Database, clock: Clock) -> Exchange:
+def make_exchange(
+    database: Database, clock: Clock, addresses: Mapping[ServiceName, str] | None = None
+) -> Exchange:
     templates = (PurchaseOrder(), Refund(), PaidWork(), UnlockWork(), Listing(), CloseListing())
     return Exchange(
         id=EXCHANGE,
         operator=OPERATOR_ID,
         key=PrivateKey.generate(),
         database=database,
-        library=Library(templates, {}),
+        library=Library(templates, addresses or ADDRESSES),
         clock=clock,
     )
 
 
-class RunningServer:
+class Running:
+    """Serves an app on a free port, in a thread."""
+
+    def __init__(self, app: FastAPI) -> None:
+        self._socket = socket.create_server(("127.0.0.1", 0))
+        self.url = f"http://127.0.0.1:{self._socket.getsockname()[1]}"
+        config = uvicorn.Config(app, log_config=None, access_log=False, lifespan="off")
+        self._server = uvicorn.Server(config)
+        self._thread = threading.Thread(target=self._server.run, args=([self._socket],))
+
+    def __enter__(self) -> Self:
+        self._thread.start()
+        while not self._server.started:
+            time.sleep(0.005)
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._server.should_exit = True
+        self._thread.join()
+
+
+class RunningServer(Running):
     def __init__(self, exchange: Exchange, *, requests_per_second: int = 10_000) -> None:
         self.provider = OKPKey.generate_key("Ed25519", auto_kid=True)
         keys = KeySet([self.provider])
@@ -287,21 +313,7 @@ class RunningServer:
             ),
             largest_request=100_000,
         )
-        self._socket = socket.create_server(("127.0.0.1", 0))
-        self.url = f"http://127.0.0.1:{self._socket.getsockname()[1]}"
-        config = uvicorn.Config(self.app, log_config=None, access_log=False, lifespan="off")
-        self._server = uvicorn.Server(config)
-        self._thread = threading.Thread(target=self._server.run, args=([self._socket],))
-
-    def __enter__(self) -> "RunningServer":
-        self._thread.start()
-        while not self._server.started:
-            time.sleep(0.005)
-        return self
-
-    def __exit__(self, *_: object) -> None:
-        self._server.should_exit = True
-        self._thread.join()
+        super().__init__(self.app)
 
 
 def set_up(exchange: Exchange) -> None:

@@ -31,6 +31,7 @@ from transactor.protocol.ids import (
     MandateId,
     PrincipalId,
     RoleName,
+    ServiceName,
     TemplateName,
     TransactionId,
 )
@@ -219,7 +220,13 @@ jobs = Table(
     "jobs",
     metadata,
     Column("transaction", TextOf(TransactionId), ForeignKey("transactions.id"), primary_key=True),
-    Column("due_at", Moment, nullable=False),
+    # The outside service that the next step needs.
+    Column("service", TextOf(ServiceName), nullable=False),
+    # A worker that takes the job moves this into the future. If the worker dies, the job is
+    # simply due again. Empty while the deal is stuck.
+    Column("due_at", Moment),
+    # Goes up whenever the job changes hands, so a worker that froze can no longer save.
+    Column("number", BigInteger, nullable=False, server_default="0"),
 )
 
 # Ledger

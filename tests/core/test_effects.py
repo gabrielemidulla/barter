@@ -77,7 +77,9 @@ def test_a_failed_shipment_refunds_the_charge(started: Committing) -> None:
     assert undoing.direction is Direction.UNDOING
     assert undoing.started_at is None
     assert fx.current_step(undoing) == fx.Step(call=0, undo=True)
-    assert fx.repeat_key(undoing) != fx.repeat_key(started)
+    assert fx.repeat_key(undoing.deal.envelope, fx.current_step(undoing)) != fx.repeat_key(
+        started.deal.envelope, fx.current_step(started)
+    )
     assert isinstance(_after(_start(undoing), fx.Done("ref_1")), RolledBack)
 
 
@@ -102,7 +104,9 @@ def test_an_operator_settles_the_effect_and_the_worker_continues(started: Commit
 
 
 def test_the_repeat_key_does_not_depend_on_when_the_step_was_sent(started: Committing) -> None:
-    assert fx.repeat_key(replace(started, started_at=None)) == fx.repeat_key(started)
+    assert fx.repeat_key(
+        started.deal.envelope, fx.current_step(replace(started, started_at=None))
+    ) == fx.repeat_key(started.deal.envelope, fx.current_step(started))
 
 
 def test_an_operator_waits_until_no_call_can_be_on_its_way(started: Committing) -> None:

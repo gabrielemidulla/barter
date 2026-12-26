@@ -1,22 +1,30 @@
 """Settings, read from environment variables. Secrets are read from files."""
 
+from datetime import timedelta
 from pathlib import Path
 from typing import Self
 
-from pydantic import Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from transactor.core.effects import Service
 from transactor.protocol.ids import ExchangeId, PrincipalId, ServiceName
 from transactor.protocol.keys import PrivateKey
 from transactor.server.exchange import Exchange
 from transactor.server.library import Library
 from transactor.server.storage.database import Database
+from transactor.server.worker.adapters import Adapter, HttpAdapter
 
 _SECRETS = Path("/run/secrets")
 
 
 class DatabaseSettings(BaseSettings):
-    model_config = SettingsConfigDict(env_prefix="TRANSACTOR_", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="TRANSACTOR_",
+        extra="ignore",
+        # Or a mistake in one setting would print the others, and with them the passwords.
+        hide_input_in_errors=True,
+    )
 
     database_url: SecretStr = Field(description="Such as postgresql+psycopg://user@host/name")
     database_password_file: Path | None = None
@@ -28,6 +36,9 @@ class DatabaseSettings(BaseSettings):
         return cls(_secrets_dir=folder)  # pyright: ignore[reportCallIssue]
 
     def database(self) -> Database:
+        return self._connect()
+
+    def _connect(self) -> Database:
         file = self.database_password_file
         password = None if file is None else file.read_text().strip()
         return Database(
@@ -42,11 +53,28 @@ class MigrationSettings(DatabaseSettings):
     """The database account of the API and the worker. It cannot change log entries."""
 
 
+class ServiceSettings(BaseModel):
+    """An outside service that effects may call. Nothing else can be reached."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+
+    address: str = Field(pattern=r"^https?://[^\s?#]+$")
+    token_file: Path | None = None
+    # No defaults, because a wrong guess could charge someone twice.
+    can_look_up: bool
+    recognises_repeats: bool
+    longest_call_seconds: int = Field(default=30, ge=1, le=600)
+
+
 class Settings(DatabaseSettings):
     exchange_id: ExchangeId
     operator: PrincipalId
     receipt_key_file: Path
-    service_addresses: dict[ServiceName, str] = Field(default_factory=dict[ServiceName, str])
+    templates: tuple[str, ...] = ()
+    """Which installed templates to offer, by the name of their Python entry point."""
+    services: dict[ServiceName, ServiceSettings] = Field(
+        default_factory=dict[ServiceName, ServiceSettings]
+    )
 
     def exchange(self) -> Exchange:
         return Exchange(
@@ -54,7 +82,9 @@ class Settings(DatabaseSettings):
             operator=self.operator,
             key=PrivateKey.from_json(self.receipt_key_file.read_text()),
             database=self.database(),
-            library=Library.from_plugins(self.service_addresses),
+            library=Library.from_plugins(
+                self.templates, {name: service.address for name, service in self.services.items()}
+            ),
         )
 
 
@@ -64,3 +94,27 @@ class ServerSettings(Settings):
     login_keys_url: str
     requests_per_second: int = Field(default=20, ge=1)
     largest_request: int = Field(default=1_000_000, ge=1000)
+
+
+class WorkerSettings(Settings):
+    worker_threads: int = Field(default=8, ge=1, le=100)
+    """How many deals one worker process can move forward at the same time."""
+
+    def database(self) -> Database:
+        """Every thread needs a connection, and so do the listener and the cleaner."""
+        needed = max(self.database_connections, self.worker_threads + 4)
+        return self.model_copy(update={"database_connections": needed})._connect()
+
+    def adapters(self) -> dict[ServiceName, Adapter]:
+        return {
+            name: HttpAdapter(
+                service.address,
+                Service(
+                    can_look_up=service.can_look_up,
+                    recognises_repeats=service.recognises_repeats,
+                    longest_call=timedelta(seconds=service.longest_call_seconds),
+                ),
+                None if service.token_file is None else service.token_file.read_text().strip(),
+            )
+            for name, service in self.services.items()
+        }

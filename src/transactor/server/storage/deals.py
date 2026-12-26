@@ -8,7 +8,6 @@ from sqlalchemy import (
     Connection,
     Row,
     and_,
-    delete,
     exists,
     func,
     insert,
@@ -42,7 +41,6 @@ from transactor.server.storage.rules import DealRules
 from transactor.server.storage.tables import (
     commitments,
     contents,
-    jobs,
     transaction_parties,
     transactions,
 )
@@ -274,6 +272,24 @@ def open_after_deadline(connection: Connection, now: datetime) -> list[Transacti
     return list(connection.execute(query).scalars())
 
 
+def with_state(
+    connection: Connection, state: StateName, limit: int
+) -> list[tuple[TransactionId, datetime | None]]:
+    """The oldest deals in this state, and from when they can be settled."""
+    rows = connection.execute(
+        select(transactions.c.id, transactions.c.settle_from)
+        .where(transactions.c.state == state)
+        .order_by(transactions.c.position)
+        .limit(limit)
+    )
+    return [(row.id, row.settle_from) for row in rows]
+
+
+def count_states(connection: Connection) -> dict[StateName, int]:
+    query = select(transactions.c.state, func.count()).group_by(transactions.c.state)
+    return {row[0]: row[1] for row in connection.execute(query)}
+
+
 def count_open(connection: Connection, agent: AgentId) -> int:
     """Only those the agent started itself. Others cannot use up its allowance."""
     query = (
@@ -325,16 +341,6 @@ def find(
         query = query.where(transactions.c.state.in_(states))
     rows = connection.execute(query.order_by(transactions.c.position).limit(limit))
     return [(row.position, _state(row)) for row in rows]
-
-
-def add_job(connection: Connection, transaction: TransactionId, now: datetime) -> None:
-    connection.execute(
-        upsert(jobs).values(transaction=transaction, due_at=now).on_conflict_do_nothing()
-    )
-
-
-def remove_job(connection: Connection, transaction: TransactionId) -> None:
-    connection.execute(delete(jobs).where(jobs.c.transaction == transaction))
 
 
 def _everything() -> Any:

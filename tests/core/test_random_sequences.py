@@ -181,7 +181,10 @@ class Deals(RuleBasedStateMachine):
         if state is None:
             return
         paid = state.deal.plan.committed_by(self.party(state, 0).id)[0].amount.value
-        terms = giving_back(str(quantity), str(int(paid) * percent // 100))
+        amount = int(paid) * percent // 100
+        if not quantity and not amount:
+            return
+        terms = giving_back(str(quantity), str(amount))
         link = (LinkKind.REVERSES, state.deal.envelope.transaction)
         seller, buyer = self.party(state, 1), self.party(state, 0)
         self.advance(self.exchange.draft(Refund(), terms, seller, buyer, link=link), steps)
@@ -280,7 +283,7 @@ class Deals(RuleBasedStateMachine):
         state = self.exchange.deals[transaction]
         if not isinstance(state, Committing):
             return
-        key = fx.repeat_key(state)
+        key = fx.repeat_key(state.deal.envelope, fx.current_step(state))
         result = fx.start_step(state, self.exchange.now)
         if isinstance(result, Decision):
             self.exchange.save(result)
@@ -332,7 +335,7 @@ class Deals(RuleBasedStateMachine):
             return
         self.exchange.now = max(self.exchange.now, state.settle_from)
         self.late_requests_arrive()
-        key = fx.repeat_key(state)
+        key = fx.repeat_key(state.deal.envelope, fx.current_step(state))
         if fx.current_step(state).undo and not self.service.results.get(key):
             # The operator refunds it by hand.
             self.service.results[key] = True
@@ -341,6 +344,12 @@ class Deals(RuleBasedStateMachine):
         result = fx.settle(state, done=done, now=self.exchange.now)
         assert not isinstance(result, Refused)
         self.exchange.save(result)
+
+    @precondition(exists(Stuck))
+    @rule(draw=draws)
+    def operator_asks_again(self, draw: int) -> None:
+        if state := self.pick(draw, Stuck):
+            self.exchange.save(fx.ask_again(state, self.exchange.now))
 
     # The promises
 
@@ -415,7 +424,7 @@ class Deals(RuleBasedStateMachine):
             if not done or not done[-1].done or len(done) <= call:
                 return Digest("0" * 64)
             committing = replace(committing, results=done, direction=fx.Direction.UNDOING)
-        return fx.repeat_key(committing)
+        return fx.repeat_key(committing.deal.envelope, fx.current_step(committing))
 
     def _refunds_never_exceed_the_original(self) -> None:
         for original in self.exchange.deals.values():

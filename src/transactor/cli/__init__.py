@@ -1,5 +1,7 @@
 """The `transactor` command. Each command loads its code only when it runs."""
 
+from collections.abc import Generator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated
 
@@ -80,3 +82,104 @@ def serve(
     from transactor.server.start import serve as run  # noqa: PLC0415
 
     run(host, port)
+
+
+@app.command()
+def worker() -> None:
+    """Carry out what commits do at outside services, and cancel deals that expire."""
+    from transactor.server.start import work  # noqa: PLC0415
+
+    work()
+
+
+@app.command()
+def show(transaction: Annotated[str | None, typer.Argument()] = None) -> None:
+    """Show which deals need you, or everything about one deal."""
+    from transactor.protocol.ids import TransactionId  # noqa: PLC0415
+    from transactor.server.operations import overview  # noqa: PLC0415
+    from transactor.server.settings import Settings  # noqa: PLC0415
+
+    with _explain_problems():
+        exchange = Settings.load().exchange()
+        if transaction is None:
+            typer.echo(overview.summary(exchange))
+        else:
+            typer.echo(overview.details(exchange, TransactionId(transaction)))
+
+
+@app.command()
+def settle(
+    transaction: str,
+    step: str,
+    done: Annotated[bool, typer.Option("--done/--failed", help="What really happened.")],
+    reference: Annotated[
+        str | None, typer.Option(help="What the service calls it, such as a payment ID.")
+    ] = None,
+    no_reference: Annotated[
+        bool, typer.Option("--no-reference", help="There is none, so it can't be refunded here.")
+    ] = False,
+) -> None:
+    """Record what became of a step that the exchange could not find out itself."""
+    from transactor.protocol.ids import TransactionId  # noqa: PLC0415
+    from transactor.server.operations import effects  # noqa: PLC0415
+    from transactor.server.settings import Settings  # noqa: PLC0415
+
+    if done and not step.endswith("-undo") and (reference is None) != no_reference:
+        raise typer.BadParameter("Give either --reference or --no-reference.")
+    if not done and (reference is not None or no_reference):
+        raise typer.BadParameter("A step that failed has no reference.")
+    with _explain_problems():
+        exchange = Settings.load().exchange()
+        effects.settle(exchange, TransactionId(transaction), step, done=done, reference=reference)
+    typer.echo("Recorded. The worker continues from here.")
+
+
+@app.command()
+def ask_again(transaction: str) -> None:
+    """Let the worker ask a service once more about the step that is stuck."""
+    from transactor.protocol.ids import TransactionId  # noqa: PLC0415
+    from transactor.server.operations import effects  # noqa: PLC0415
+    from transactor.server.settings import Settings  # noqa: PLC0415
+
+    with _explain_problems():
+        effects.ask_again(Settings.load().exchange(), TransactionId(transaction))
+    typer.echo("The worker will ask again.")
+
+
+@app.command()
+def disable_template(name: str, version: int) -> None:
+    """Refuse new deals of one template version and cancel its open ones."""
+    from transactor.protocol.ids import TemplateName  # noqa: PLC0415
+    from transactor.server.operations import catalog  # noqa: PLC0415
+    from transactor.server.settings import Settings  # noqa: PLC0415
+
+    with _explain_problems():
+        cancelled = catalog.disable(Settings.load().exchange(), TemplateName(name), version)
+    typer.echo(f"Disabled. {cancelled} open deals were cancelled.")
+
+
+@app.command()
+def fake_services(
+    host: Annotated[str, typer.Option()] = "127.0.0.1", port: Annotated[int, typer.Option()] = 8001
+) -> None:
+    """Pretend to be payments and fulfilment. For development only."""
+    import uvicorn  # noqa: PLC0415
+
+    from transactor.protocol.ids import ServiceName  # noqa: PLC0415
+    from transactor.simulation.services import FakeService, create_app  # noqa: PLC0415
+
+    names = (ServiceName("payments"), ServiceName("fulfilment"))
+    uvicorn.run(create_app({name: FakeService(name) for name in names}), host=host, port=port)
+
+
+@contextmanager
+def _explain_problems() -> Generator[None]:
+    """One plain sentence instead of a traceback, for mistakes an operator can make."""
+    from transactor.server.operations.catalog import CatalogError  # noqa: PLC0415
+    from transactor.server.problems import ProblemError  # noqa: PLC0415
+
+    try:
+        yield
+    except (ProblemError, CatalogError, ValueError) as error:
+        typer.echo(f"Not possible: {error}", err=True)
+        raise typer.Exit(1) from error

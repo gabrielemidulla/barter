@@ -11,6 +11,12 @@ x-settings: &settings
   TRANSACTOR_LOGIN_ISSUER: http://localhost:8765/realms/transactor
   TRANSACTOR_LOGIN_AUDIENCE: transactor
   TRANSACTOR_LOGIN_KEYS_URL: http://auth:8080/realms/transactor/protocol/openid-connect/certs
+  TRANSACTOR_TEMPLATES: '["purchase-order", "refund"]'
+  TRANSACTOR_SERVICES: >-
+    {"payments": {"address": "http://fake-services:8001/payments", "longest_call_seconds": 5,
+      "can_look_up": true, "recognises_repeats": true},
+     "fulfilment": {"address": "http://fake-services:8001/fulfilment", "longest_call_seconds": 5,
+      "can_look_up": true, "recognises_repeats": true}}
 
 services:
   postgres:
@@ -67,6 +73,29 @@ services:
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/health')"]
       interval: 5s
+
+  worker:
+    image: transactor:dev
+    command: [worker]
+    environment: *settings
+    volumes: ["keys:/keys:ro"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Time to finish the current step, so no call is cut off.
+    stop_grace_period: 45s
+    depends_on:
+      prepare: { condition: service_completed_successfully }
+
+  # Pretend payments and fulfilment. Make the next call fail with:
+  #   curl localhost:8001/payments/faults --json '{"faults": ["fail"]}'
+  # Other faults: lose-call, lose-answer, take-time. It forgets everything on a restart.
+  fake-services:
+    image: transactor:dev
+    command: [fake-services, --host, 0.0.0.0]
+    ports: ["127.0.0.1:8001:8001"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
 
   auth:
     image: quay.io/keycloak/keycloak:26.4

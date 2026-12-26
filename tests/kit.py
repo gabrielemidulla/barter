@@ -4,7 +4,7 @@ The Exchange does what the real server will do, without a database: load the fac
 core, save the decision.
 """
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 
@@ -31,8 +31,6 @@ from transactor.core.template import (
     OPERATOR,
     Account,
     Asset,
-    AtLeast,
-    Call,
     DraftRequest,
     Effect,
     Escrow,
@@ -48,16 +46,13 @@ from transactor.protocol.amounts import ZERO, Amount, Money
 from transactor.protocol.canonical import Digest, Salt, digest
 from transactor.protocol.envelope import Link, LinkKind, Party, Suggestion
 from transactor.protocol.ids import (
-    AccountName,
     AgentId,
     AssetName,
     Currency,
     ExchangeId,
     MandateId,
-    Name,
     PrincipalId,
     RoleName,
-    ServiceName,
     TemplateName,
     TransactionId,
 )
@@ -65,115 +60,27 @@ from transactor.protocol.keys import PrivateKey
 from transactor.protocol.receipts import SignedReceipt, issue
 from transactor.protocol.statements import Action, SignedStatement, sign
 from transactor.protocol.struct import Timestamp
+from transactor.templates.purchase_order import (
+    BUYER,
+    SELLER,
+    SOLD,
+    SPENT,
+    OrderTerms,
+    PurchaseOrder,
+    Refund,
+    RefundTerms,
+)
 
-BUYER, SELLER = RoleName("buyer"), RoleName("seller")
+__all__ = ["BUYER", "SELLER", "SOLD", "SPENT", "OrderTerms", "PurchaseOrder", "Refund"]
+
 EUR = Currency("EUR")
 SENSOR, CREDITS, BUDGET = AssetName("sensor"), AssetName("credits"), AssetName("budget-eur")
-SPENT, SOLD = AccountName("spent"), AccountName("sold")
 NOW = datetime(2026, 12, 26, 9, 0, tzinfo=UTC)
 EXCHANGE = ExchangeId("exc_test")
 OPERATOR_ID = PrincipalId("prn_operator")
 SALT = Salt("5a" * 32)
 LONGEST_CALL = timedelta(minutes=1)
 SERVICE = fx.Service(can_look_up=True, recognises_repeats=True, longest_call=LONGEST_CALL)
-
-
-class OrderTerms(Terms):
-    item: AssetName
-    quantity: Amount
-    unit_price: Money
-
-    @property
-    def total(self) -> Money:
-        return self.unit_price.times(self.quantity)
-
-
-class PurchaseOrder(Template[OrderTerms]):
-    name = TemplateName("purchase-order")
-    version = 1
-    initiator = BUYER
-    others = (SELLER,)
-    expires_after = timedelta(hours=24)
-    expires_at_most = timedelta(days=7)
-    reversed_by = TemplateName("refund")
-    refund_period = timedelta(days=30)
-
-    @property
-    def terms(self) -> type[OrderTerms]:
-        return OrderTerms
-
-    def commitments(self, request: Request[OrderTerms]) -> Mapping[RoleName, Sequence[Money]]:
-        total = request.terms.total
-        return {BUYER: [total], SELLER: [total]}
-
-    def conditions(self, request: Request[OrderTerms]) -> Sequence[AtLeast]:
-        return [AtLeast(SELLER, Asset(SELLER, request.terms.item), request.terms.quantity)]
-
-    def effects(self, request: Request[OrderTerms]) -> Sequence[Effect]:
-        terms = request.terms
-        budget, stock = Asset(BUYER, BUDGET), Asset(SELLER, terms.item)
-        return [
-            Hold(budget, terms.total.amount, Account(BUYER), to=Account(BUYER, SPENT)),
-            Hold(stock, terms.quantity, Account(SELLER), to=Account(SELLER, SOLD)),
-            Call(
-                service=ServiceName("payments"),
-                operation=Name("charge"),
-                request={"amount": str(terms.total.amount), "currency": terms.total.currency},
-                moves=[terms.total],
-                wait_at_most=timedelta(hours=1),
-            ),
-            Call(
-                service=ServiceName("fulfilment"),
-                operation=Name("ship"),
-                request={"item": terms.item, "quantity": str(terms.quantity)},
-                moves=[],
-                wait_at_most=timedelta(hours=1),
-                final=True,
-            ),
-        ]
-
-
-class ReturnTerms(Terms):
-    item: AssetName
-    quantity: Amount
-    money: Money
-
-
-class Refund(Template[ReturnTerms]):
-    continues = LinkKind.REVERSES
-    name = TemplateName("refund")
-    version = 1
-    initiator = SELLER
-    others = (BUYER,)
-    expires_after = timedelta(hours=24)
-    expires_at_most = timedelta(days=7)
-
-    @property
-    def terms(self) -> type[ReturnTerms]:
-        return ReturnTerms
-
-    def effects(self, request: Request[ReturnTerms]) -> Sequence[Effect]:
-        terms = request.terms
-        assert request.original is not None
-        payment = request.original.results[0].reference
-        budget, stock = Asset(BUYER, BUDGET), Asset(SELLER, terms.item)
-        holds: list[Effect] = []
-        if terms.money.amount:
-            holds.append(Hold(budget, terms.money.amount, Account(BUYER, SPENT), Account(BUYER)))
-        if terms.quantity:
-            holds.append(Hold(stock, terms.quantity, Account(SELLER, SOLD), Account(SELLER)))
-        if terms.money.amount:
-            holds.append(
-                Call(
-                    service=ServiceName("payments"),
-                    operation=Name("refund"),
-                    request={"payment": payment, "amount": str(terms.money.amount)},
-                    moves=[terms.money],
-                    wait_at_most=timedelta(hours=1),
-                    final=True,
-                )
-            )
-        return holds
 
 
 class WorkTerms(Terms):
@@ -521,7 +428,5 @@ def order(quantity: str = "50", price: str = "27") -> OrderTerms:
     )
 
 
-def giving_back(quantity: str, money: str) -> ReturnTerms:
-    return ReturnTerms(
-        item=SENSOR, quantity=Amount(quantity), money=Money(amount=Amount(money), currency=EUR)
-    )
+def giving_back(quantity: str, money: str) -> RefundTerms:
+    return RefundTerms(quantity=Amount(quantity), amount=Amount(money))

@@ -26,6 +26,10 @@ server = [
 [project.scripts]
 transactor = "transactor.cli:app"
 
+[project.entry-points."transactor.templates"]
+purchase-order = "transactor.templates.purchase_order:PurchaseOrder"
+refund = "transactor.templates.purchase_order:Refund"
+
 [dependency-groups]
 dev = [
     "cryptography>=51.0.1",
@@ -75,6 +79,7 @@ max-returns = 10  # A list of plain checks reads better than one long condition.
 testpaths = ["tests"]
 addopts = "--strict-markers --strict-config"
 timeout = 60
+filterwarnings = ["error::pytest.PytestUnhandledThreadExceptionWarning"]
 
 [tool.importlinter]
 root_package = "transactor"
@@ -82,10 +87,16 @@ root_package = "transactor"
 [[tool.importlinter.contracts]]
 name = "Imports only point one way"
 type = "layers"
-layers = ["transactor.cli", "transactor.server", "transactor.core", "transactor.protocol"]
+layers = [
+    "transactor.cli",
+    "transactor.simulation",
+    "transactor.server | transactor.templates",
+    "transactor.core",
+    "transactor.protocol",
+]
 
 [[tool.importlinter.contracts]]
 name = "The parts of the server only point one way too"
 type = "layers"
-layers = ["api", "operations", "storage"]
+layers = ["api | worker", "operations", "storage"]
 containers = ["transactor.server"]

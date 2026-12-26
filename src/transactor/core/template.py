@@ -138,6 +138,7 @@ class Request[T: Terms]:
     """What a template works from."""
 
     terms: T
+    parties: Mapping[RoleName, Party]
     original: Original | None = None
 
 
@@ -146,6 +147,8 @@ class Template[T: Terms](ABC):
     version: ClassVar[int]
     initiator: ClassVar[RoleName]
     others: ClassVar[tuple[RoleName, ...]] = ()
+    services: ClassVar[tuple[ServiceName, ...]] = ()
+    """Every outside service that a call can go to."""
     expires_after: ClassVar[timedelta]
     expires_at_most: ClassVar[timedelta]
     public: ClassVar[bool] = False
@@ -177,7 +180,7 @@ class Template[T: Terms](ABC):
 def template_hash[T: Terms](
     template: Template[T], source: str, addresses: Mapping[ServiceName, str]
 ) -> Digest:
-    """Fixes the declaration, the code and the addresses its calls go to."""
+    """Fixes the declaration, the code and the addresses its own calls go to."""
     period = template.refund_period
     declaration: dict[str, JsonValue] = {
         "name": template.name,
@@ -190,7 +193,7 @@ def template_hash[T: Terms](
         "reversed_by": template.reversed_by,
         "refund_period": None if period is None else _seconds(period),
         "source": source,
-        "addresses": {str(name): address for name, address in addresses.items()},
+        "addresses": {str(name): addresses.get(name) for name in template.services},
     }
     return digest("transactor.template.v1", declaration)
 
@@ -304,7 +307,7 @@ class _Planner[T: Terms]:
 
     def plan(self) -> Plan:
         template = self._request.template
-        view = Request(self._request.terms, self._original)
+        view = Request(self._request.terms, self._parties, self._original)
         effects = template.effects(view)
         holds = tuple(self._hold(item) for item in effects if isinstance(item, Hold))
         calls = tuple(self._call(item) for item in effects if isinstance(item, Call))
@@ -406,6 +409,8 @@ class _Planner[T: Terms]:
         )
 
     def _call(self, call: Call) -> PlannedCall:
+        if call.service not in self._request.template.services:
+            raise TemplateError(f"the template does not declare the service {call.service}")
         return PlannedCall(
             service=call.service,
             operation=call.operation,
