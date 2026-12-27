@@ -46,7 +46,7 @@ from transactor.protocol.keys import PrivateKey
 from transactor.server.template_library import Library
 from transactor.simulation import fake_services
 from transactor.simulation.fake_services import FakeService, Fault
-from transactor.simulation.rehearsal.memory_exchange import (
+from transactor.simulation.template_check.memory_exchange import (
     NOW,
     SALT,
     SERVICE,

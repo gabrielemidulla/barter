@@ -1,7 +1,7 @@
 # Connecting a service
 
-Describe it in `TRANSACTOR_SERVICES`, as in `compose.yaml`: its address, whether
-it recognises a repeated call, whether it can look one up, the longest a call
+Describe it under `services` in `exchange.yaml`: its address, whether it
+recognises a repeated call, whether it can look one up, the longest a call
 may take, and a file with its access token. If you say that it recognises
 repeats and it does not, someone can pay twice.
 

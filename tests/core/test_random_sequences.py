@@ -63,7 +63,7 @@ from transactor.protocol.canonical import Digest
 from transactor.protocol.envelope import LinkKind
 from transactor.protocol.ids import TransactionId
 from transactor.protocol.receipts import Outcome
-from transactor.simulation.rehearsal import memory_exchange
+from transactor.simulation.template_check import memory_exchange
 
 ALLOWED: dict[type, set[type]] = {
     Draft: {Proposed, Accepted, Cancelled},

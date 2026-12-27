@@ -1,6 +1,7 @@
 # Operating an exchange
 
-Commands of the operator run on the first machine, in `deploy/`, and start with
+Commands of the operator run on the first machine, in
+`infrastructure/production/`, and start with
 `docker compose run --rm operator`. Below, only the rest is shown.
 
 ## What to do about each alert
@@ -18,6 +19,12 @@ Commands of the operator run on the first machine, in `deploy/`, and start with
 | `BackupOld` | There was no backup for more than a day. | `docker compose logs backup` |
 | No `Heartbeat` | The main machine, or its alerts, are gone. The outside service tells you. | Look at the machine. If it is lost: [The main machine is lost](#the-main-machine-is-lost) |
 | `RequestsFail` | More than one in twenty requests fails. | `docker compose logs api` |
+
+Grafana shows the numbers behind the alerts, and what happened to one deal: every
+request and every call to a service. It is only open on the first machine
+itself. Forward its port with `ssh -L 3000:localhost:3000 <machine>`, open
+http://localhost:3000 and log in as `admin` with `secrets/grafana_password`.
+Traces are kept for two weeks. They hold IDs, but nothing that a deal says.
 
 Each line of the logs is JSON. Lines about a deal have its ID as `transaction`,
 and lines that belong together have the same `trace`. They never contain what a

@@ -7,7 +7,7 @@ from datetime import timedelta
 
 from transactor.protocol.amounts import Amount, Money
 from transactor.protocol.ids import AssetId, AssetName, Currency
-from transactor.simulation.rehearsal.checker import START, Example
+from transactor.simulation.template_check.checker import START, Example
 from transactor.templates.listing import (
     CloseListing,
     CloseTerms,

@@ -1,12 +1,12 @@
 # Running it in production
 
 You need two machines with Docker, a login provider, and storage for backups
-that belongs to neither machine. The files are in `deploy/`. The same
-`compose.yaml` runs on both machines.
+that belongs to neither machine. The files are in `infrastructure/production/`.
+The same `compose.yaml` runs on both machines.
 
 | Machine | What runs there |
 |---|---|
-| First | Caddy for HTTPS, two APIs, two workers, the main database, backups, alerts |
+| First | Caddy for HTTPS, two APIs, two workers, the main database, backups, alerts, Grafana |
 | Second | A live copy of the database, ready to take over |
 
 **Why two machines?** Before the worker charges anyone, it waits until the
@@ -24,14 +24,19 @@ docker build -t transactor:0.1.0 .
 ```
 
 ```bash
-docker build -t transactor-postgres deploy/postgres
+docker build -t transactor-postgres infrastructure/production/postgres
 ```
 
-In `deploy/`, copy `example.env` to `.env` and `exchange.example.env` to
-`exchange.env`, and fill them in. Then create the secrets:
+In `infrastructure/production/`, copy these two and fill them in:
+
+- `exchange.example.yaml` to `exchange.yaml`: the settings of the exchange, the
+  same on both machines.
+- `example.env` to `.env`: what is different between the machines.
+
+Neither holds a secret. Then create the secrets:
 
 ```bash
-TRANSACTOR_IMAGE=transactor:0.1.0 deploy/create-secrets.sh
+TRANSACTOR_IMAGE=transactor:0.1.0 infrastructure/production/create-secrets.sh
 ```
 
 This never overwrites a secret that exists. Afterwards:
@@ -50,8 +55,8 @@ This never overwrites a secret that exists. Afterwards:
 ### The login provider
 
 Any OpenID Connect provider works if it can do the following.
-`deploy/dev/realm.json` is a complete example for Keycloak, but **do not use
-that file**: its passwords are public.
+`infrastructure/development/realm.json` is a complete example for Keycloak, but
+**do not use that file**: its passwords are public.
 
 - It puts `transactor` into the `aud` of access tokens.
 - It knows a client named `transactor` that may return to `https://<your
@@ -72,7 +77,8 @@ no names and no content.
 
 ## 2. Start the database and its copy
 
-Copy the whole `deploy` folder to the second machine, with its secrets. There,
+Copy the folder `infrastructure/production` to the second machine, with its
+secrets. There,
 change the last part of `.env`, as `example.env` shows. The machines reach each
 other over a private network. The connection is encrypted, but never open port
 5432 to the internet.
@@ -119,9 +125,8 @@ Before the first real deal:
 
 1. Look at `docker compose ps`. Everything should be healthy.
 2. Look for a backup: `docker compose exec backup pgbackrest info`.
-3. **Practise a failover and a restore**, as in [operating.md](operating.md). A
-   backup that nobody has restored is only a hope. Our own test does both: `uv
-   run pytest -m end_to_end`.
+3. **Practise a failover and a restore**, as in [operating.md](operating.md). Our
+   own test does both: `uv run pytest -m end_to_end`.
 
 ## Updating
 
@@ -149,7 +154,8 @@ the old one installed until its open deals have ended.
 ## Without these files
 
 The exchange itself needs only Postgres 18 and the settings in
-`server/settings.py`. On another platform, or with a managed database, make sure
+`server/settings.py`. `TRANSACTOR_SETTINGS_FILE` names the YAML file, and an
+environment variable such as `TRANSACTOR_OPERATOR` wins over it. On another platform, or with a managed database, make sure
 of the following:
 
 - `TRANSACTOR_NEEDS_SECOND_COPY=true`, and Postgres waits for a copy that
@@ -163,9 +169,9 @@ of the following:
 - The database notices a restore by itself only if Postgres starts a new
   timeline. If you bring back a **snapshot of a disk**, run `transactor recover
   start` before anything else starts.
-- Something collects standard output (logs) and the numbers sent to
-  `TRANSACTOR_TELEMETRY_URL`. `deploy/monitoring/alerts.yaml` says which numbers
-  have to wake someone.
+- Something collects standard output (logs), and the numbers and traces sent to
+  `TRANSACTOR_TELEMETRY_URL`. `monitoring/alerts.yaml` says which numbers have
+  to wake someone.
 
 ## How it is protected
 

@@ -382,7 +382,7 @@ def test_the_template_command(
 
     (tmp_path / "my_deals.py").write_text(
         "from dataclasses import replace\n"
-        "from transactor.simulation.rehearsal.examples import LISTING, REFUND\n"
+        "from transactor.simulation.template_check.examples import LISTING, REFUND\n"
         "GOOD = LISTING\n"
         "BAD = replace(REFUND, after=LISTING)\n"
     )

@@ -2,7 +2,7 @@
 #   docker compose up --build
 #   API       http://localhost:8000/docs
 #   Login     http://localhost:8765
-#   Grafana   http://localhost:3000
+#   Grafana   http://localhost:8766
 name: transactor
 
 x-exchange: &exchange
@@ -110,7 +110,7 @@ services:
       - ../production/monitoring/dashboards:/dashboards/exchange:ro
       - ./dashboards:/dashboards/simulations:ro
       - telemetry:/data
-    ports: ["127.0.0.1:3000:3000", "127.0.0.1:4318:4318"]
+    ports: ["127.0.0.1:8766:3000", "127.0.0.1:4318:4318"]
 
 volumes:
   database:

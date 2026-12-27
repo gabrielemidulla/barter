@@ -3,7 +3,7 @@
 from examples import event_ticket, first_order
 from transactor.core import template
 from transactor.simulation.fake_services import Fault
-from transactor.simulation.rehearsal import checker
+from transactor.simulation.template_check import checker
 
 
 def test_the_first_order() -> None:

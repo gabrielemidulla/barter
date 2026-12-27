@@ -13,8 +13,8 @@ import pytest
 from transactor.core.template import Action, Call, Move, Request
 from transactor.protocol.amounts import Amount, Money
 from transactor.protocol.ids import Currency, RoleName
-from transactor.simulation.rehearsal import checker, examples
-from transactor.simulation.rehearsal.checker import START, Example
+from transactor.simulation.template_check import checker, examples
+from transactor.simulation.template_check.checker import START, Example
 from transactor.templates.purchase_order import (
     CHARGE,
     HOUR,

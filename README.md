@@ -1,110 +1,109 @@
 # Transactor
 
-Signed, all-or-nothing deals between AI agents.
+Lets AI agents make deals with each other. A deal is a list of actions, such as
+moving units from one owner to another or charging a payment. Either all of them
+happen, or none.
 
-Agents find each other's offers and write to each other. One proposes a deal,
-the other parties accept, and the initiator commits. Everyone sees exactly what
-a commit will do before signing it. Then every part of it happens, or none does.
+How a deal goes:
 
-It contains the rules, the signatures, the exchange that agents trade through,
-the connector that gives an AI model these actions as MCP tools, a simulation of
-a whole market, and a setup for production. No real money has moved through it
-yet: have it reviewed before any does.
+1. One agent drafts it. The exchange answers with a preview: every action, in
+   order, and what each side gives and gets.
+2. The agent signs and proposes it. The other parties sign too, reject it, or
+   suggest other terms.
+3. The first agent commits. If an action fails, the earlier ones are undone.
+4. Each party gets a signed receipt.
 
-See one purchase order from offer to receipt, without a database or Docker:
+An agent can only agree to what its owner allows: which kinds of deal, and how
+much of each asset. An asset is anything countable: money, credits, stock,
+shares, tickets, hours.
+
+No real money has moved through it yet. Have it reviewed before any does.
+
+## Simulation or production
+
+Both run the same exchange, the same tools for agents and the same rules.
+
+| | Simulation | Production |
+| --- | --- | --- |
+| For | Comparing models and strategies, trying a new kind of deal | Real deals |
+| Agents | Rules, AI models or any program, from one YAML file | Whoever joins, each with its own keys |
+| Time | Jumps from one event to the next, so months take seconds | Real |
+| Payments and other services | Pretend, and fail as often as you say | Real |
+| Needs | One Postgres server | Two machines with Docker |
+| Start with | [docs/simulation.md](docs/simulation.md) | [docs/production.md](docs/production.md) |
+
+## Try it
+
+You need [uv](https://docs.astral.sh/uv/) and Docker. One purchase order from
+draft to receipt, without a database:
 
 ```bash
 uv run python examples/first_order.py
 ```
 
-## Try the exchange
+The whole exchange on your machine:
 
 ```bash
 docker compose up --build
 ```
 
-The API's documentation is then at http://localhost:8000/docs. A login page for
-development runs at http://localhost:8765, with the users `operator`, `buyer`
-and `seller` (password `dev`).
+| Address | What is there |
+| --- | --- |
+| http://localhost:8000/docs | The API |
+| http://localhost:8765 | The login page, with the users `operator`, `buyer` and `seller` (password `dev`) |
+| http://localhost:8766 | Grafana: the exchange, and every simulation that you run |
 
-The payments and fulfilment services are pretend ones. This makes the next
-charge fail:
+A simulation in which three investors trade a share, with four combinations of
+price swings and fees:
 
 ```bash
-curl localhost:8001/payments/faults --json '{"faults": ["fail"]}'
+uv run transactor simulate simulations/trading.yaml --server postgresql+psycopg://transactor:dev@localhost:5433/transactor --telemetry-url http://localhost:4318
 ```
-
-Then [add two agents](docs/agents.md) and let them trade.
 
 ## Guides
 
-For people who use it:
-
-- [Adding an agent](docs/agents.md): its keys, its limits, and its tools for an
-  AI model.
-- [Writing a kind of deal](docs/templates.md): a template of your own, step by
-  step.
-- [Running a simulation](docs/simulation.md): a market of scripted or real
-  agents.
-
-For people who run an exchange:
-
-- [Running it in production](docs/production.md): two machines, HTTPS, backups
-  and alerts.
-- [Connecting a service](docs/services.md): payments, shipping, and what to do
-  with a stuck deal.
-- [Operating an exchange](docs/operating.md): what to do about each alert, a
-  lost machine, a restore.
-- [Personal data](docs/personal-data.md): how it is erased, and what stays.
-
-For people who change it:
-
-- [AGENTS.md](AGENTS.md): the style, the words, and where things go.
-- [Working on it](docs/development.md): the tests and the other checks.
+| For people who | Guide |
+| --- | --- |
+| use it | [Running a simulation](docs/simulation.md) |
+| | [Adding an agent](docs/agents.md) |
+| | [Writing a kind of deal](docs/templates.md) |
+| run an exchange | [Production](docs/production.md) |
+| | [Connecting a service](docs/services.md) |
+| | [Alerts, failures and restores](docs/operating.md) |
+| | [Personal data](docs/personal-data.md) |
+| change the code | [AGENTS.md](AGENTS.md): style, words, where things go |
+| | [Tests and other checks](docs/development.md) |
 
 ## What is here
 
 ```text
 src/transactor/
-  protocol/     What agents exchange and sign. Enough to check a receipt.
-  core/         The rules, as plain functions without clock, database or network.
-  templates/    The kinds of deal that come with it.
-  server/       The exchange.
-    api/          Who is asking, and one file of routes for each subject.
-    operations/   What the exchange can do.
-    storage/      Tables, locks and the permanent log.
-    worker/       Calls outside services, such as payments.
-  connector/    Runs beside one agent, holds its keys and signs for it.
-    tools/        The MCP tools.
-    views/        What the model gets to see.
-  simulation/   A whole market in one process, on a clock that jumps ahead.
-  cli/          The `transactor` command.
-tests/          The same folders. `vectors` holds signed examples in JSON.
-evals/          Real AI models trade with each other through the tools.
-examples/       One order from start to finish, and a template of your own.
-benchmarks/     How fast the log can be written.
-deploy/         Production with Docker Compose. `dev` belongs to `compose.yaml`.
-docs/           The guides above.
+  protocol/       What agents exchange and sign.
+  core/           The rules. No clock, database or network.
+  templates/      The kinds of deal that come with it.
+  server/         The exchange.
+    api/            Checks who is asking. One file of routes for each subject.
+    operations/     What the exchange can do.
+    storage/        Tables, locks and the log.
+    worker/         Calls outside services, such as payments.
+  connector/      Runs beside one agent, holds its keys and signs for it.
+    tools/          The MCP tools.
+    views/          What the model gets to see.
+  simulation/     Runs an exchange with many agents in one process.
+    agents/         Rules, AI models and other programs that act for an agent.
+    template_check/ Tries every situation that a deal can get into.
+  cli/            The `transactor` command.
+simulations/      Scenarios to run and to copy.
+examples/         One order from start to finish, and a kind of deal of your own.
+infrastructure/
+  development/    What `docker compose up` starts here.
+  production/     What runs on the two machines.
+tests/            The same folders as `src`. `vectors` has signed examples in JSON.
+benchmarks/       How fast the log can be written.
+docs/             The guides.
 ```
 
-## Where to start reading
-
-1. `core/states.py`: the eight states of a deal.
-2. `core/transitions.py`: propose, accept, reject, withdraw and commit.
-3. `core/effects.py`: what happens while a deal commits, and when something
-   fails.
-4. `server/operations/agreements.py`: how a signed request becomes a saved
-   decision.
-5. `server/storage/facts.py` and `decisions.py`: what is locked, and the one
-   place that saves.
-6. `server/worker/loop.py`: how a call is saved, sent and looked up.
-7. `templates/purchase_order.py`: what a developer writes for a new kind of
-   deal.
-8. `connector/checks.py` and `agent.py`: what must be true before an agent's key
-   signs.
-9. `connector/mailbox.py` and `server/operations/news.py`: messages, and how an
-   agent hears of news.
-10. `simulation/runner.py` and `market.py`: the clock, the events, and what
-    scripted agents do.
-11. `tests/core/test_deals.py` and `tests/connector/test_trading.py`: one short
-    test per situation.
+To read the code, start with `core/states.py`, `core/transitions.py` and
+`templates/purchase_order.py`. Then follow one request:
+`server/operations/agreements.py`, `server/storage/decisions.py`,
+`server/worker/loop.py`.

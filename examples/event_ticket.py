@@ -34,7 +34,7 @@ from transactor.protocol.ids import (
     ServiceName,
     TemplateName,
 )
-from transactor.simulation.rehearsal.checker import Example
+from transactor.simulation.template_check.checker import Example
 
 VISITOR, ORGANISER = RoleName("visitor"), RoleName("organiser")
 PAYMENTS, BOX_OFFICE = ServiceName("payments"), ServiceName("box-office")

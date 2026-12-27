@@ -1,8 +1,8 @@
-# Working on Transactor
+# Tests and other checks
 
-How the code is written and where things go is in [AGENTS.md](../AGENTS.md), for
-people as much as for AI agents. You need [uv](https://docs.astral.sh/uv/), and
-Docker for the tests that use a real Postgres.
+[AGENTS.md](../AGENTS.md) says how the code is written and where things go. You
+need [uv](https://docs.astral.sh/uv/), and Docker for the tests that use a real
+Postgres.
 
 ```bash
 uv sync --all-extras
@@ -16,47 +16,52 @@ uv run pytest -n 4
 uv run ruff check && uv run ruff format --check && uv run pyright && uv run lint-imports
 ```
 
-## The production setup
+## If you change what a model sees
 
-This starts the whole production setup twice, then loses the second copy, the
-main machine and finally both. It takes about six minutes, needs both images and
-is part of the checks on GitHub:
+That is the tools, or the text of a template. Let a real model try it. This
+costs a few cents with a small model:
 
 ```bash
-docker build -t transactor:rehearsal . && docker build -t transactor-postgres:rehearsal deploy/postgres
+uv run transactor simulate simulations/assistants.yaml --output results
+```
+
+[simulation.md](simulation.md) says which models you can use. Read the stories
+too: a deal can end well although the agents had to guess. Models vary, so one
+failed case is a reason to read its story, not yet a bug.
+
+## If you change the production setup
+
+This starts the setup for production twice. Then it loses the second copy, the
+main machine, and finally both. It takes about six minutes and also runs on
+GitHub:
+
+```bash
+docker build -t transactor:rehearsal . && docker build -t transactor-postgres:rehearsal infrastructure/production/postgres
 ```
 
 ```bash
 uv run pytest -m end_to_end -s
 ```
 
-## Random tests
+## If you change a dashboard
 
-`tests/core/test_random_sequences.py` runs random actions, crashes and lost
-replies, and checks after every step that no rule was broken.
+Change it in Grafana, export it as JSON, and replace the file in
+`infrastructure/development/dashboards` or
+`infrastructure/production/monitoring/dashboards`.
 
-## Real AI models
+## If you change a signed format
 
-If you change what a model sees, such as the tools or the text of a template,
-let real models try it. This needs Docker and the `claude` command with a login,
-and costs a few cents with a small model:
+Give it a new name, as AGENTS.md says, and write the examples again:
 
 ```bash
-uv run python -m evals --output eval-results
+uv run python -m tests.vectors.generate
 ```
 
-Each scenario gives two agents an owner's wishes, wakes them in turn, and checks
-what everyone has in the end. Then it asks the agents what confused them. Read
-`story.md` in each folder: a trade can end well although the agents had to
-guess. Models vary, so one failed scenario is a reason to read its story, not
-yet a bug. Name scenarios to play only those, and choose another model with
-`--model`.
+## How many deals it can take
 
-## Signed formats and speed
+Log entries are written one at a time, so the speed of the database's disk sets
+the limit. This measures it:
 
-If you change a signed format, write the examples again with `uv run python -m
-tests.vectors.generate`.
-
-`uv run python -m benchmarks.log_rate` measures how many log entries the
-exchange can write each second. They are written one at a time, so the speed of
-the database's disk sets the limit.
+```bash
+uv run python -m benchmarks.log_rate
+```

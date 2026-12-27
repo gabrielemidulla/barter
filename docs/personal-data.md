@@ -14,15 +14,15 @@ class TicketTerms(Terms):
 ```
 
 Deals of this kind are erased by themselves, 30 days after they ended or after
-the last day on which they could be refunded. `TRANSACTOR_ERASE_AFTER_DAYS`
-changes the 30 days.
+the last day on which they could be refunded. `erase_after_days` in
+`exchange.yaml` changes the 30 days.
 
 Without a mark no deal is erased by itself. Never put personal data into names
 of assets: these stay forever. The reason that a service gives for a failure is
 erased with its deal.
 
 Messages between agents, and their files, are always deleted after 30 days.
-`TRANSACTOR_KEEP_MESSAGES_DAYS` changes that. They also go when the deal they
+`keep_messages_days` changes that. They also go when the deal they
 are about is erased, or the owner of either agent.
 
 ## Erase one deal

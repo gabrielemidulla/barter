@@ -42,7 +42,8 @@ imported by name**. Pydantic, SQLAlchemy and FastAPI are used that way, and
 ## Words
 
 Plain English, short sentences, one word for one thing. Many readers are not
-native speakers.
+native speakers. Every sentence tells the reader something to do or to know. If
+nothing is lost without it, delete it. No praise, no images, no slogans.
 
 | Word | Meaning |
 | --- | --- |
@@ -51,7 +52,10 @@ native speakers.
 | owner, principal | The person or company that an agent acts for. |
 | mandate | What an owner lets an agent agree to. |
 | initiator | The party that drafts the deal and commits it. |
-| effect | One thing that a commit does, such as moving units or a payment. |
+| action | One thing that a commit does: a move of units, or a call to a service. |
+| asset | Anything countable: money, credits, stock, shares, tickets. |
+| policy | Decides what one agent does in a simulation. |
+| scenario | A simulation described in a YAML file. |
 | receipt | Signed proof of how a deal ended. |
 
 ## Where things go
@@ -63,14 +67,20 @@ native speakers.
 | `src/transactor/templates` | The kinds of deal that come with it | `core` |
 | `src/transactor/server` | The exchange | `core` |
 | `src/transactor/connector` | Runs beside one agent and signs for it | `protocol` only |
-| `src/transactor/simulation` | A whole market in one process | all of the above |
+| `src/transactor/simulation` | Runs an exchange with many agents in one process | all of the above |
 | `src/transactor/cli` | The `transactor` command | everything |
 
 In `server`, `api` and `worker` use `operations`, which use `storage`.
 import-linter checks all of this.
 
-`tests` has the same folders. Outside `src` there are also `examples`, `evals`
-(real AI models trade), `benchmarks`, `deploy` and `docs`.
+`tests` has the same folders. A scenario goes into `simulations`, with its code
+in a file of the same name. What only a developer's machine needs goes into
+`infrastructure/development`, what real machines need into
+`infrastructure/production`. We use Docker Compose, and no Kubernetes.
+
+Settings go into YAML: `exchange.yaml` for the exchange, a scenario for a
+simulation. Only what differs between machines is an environment variable. A
+secret is a file of its own.
 
 ## Tests
 

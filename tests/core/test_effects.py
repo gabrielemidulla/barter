@@ -25,7 +25,7 @@ from transactor.core.states import (
     Stuck,
 )
 from transactor.protocol.canonical import Digest
-from transactor.simulation.rehearsal import memory_exchange
+from transactor.simulation.template_check import memory_exchange
 
 FULL = SERVICE
 LATER = NOW + LONGEST_CALL

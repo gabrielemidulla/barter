@@ -26,8 +26,8 @@ from transactor.protocol.ids import (
 )
 from transactor.protocol.keys import PrivateKey
 from transactor.simulation.fake_services import FakeService, Fault
-from transactor.simulation.rehearsal import memory_exchange
-from transactor.simulation.rehearsal.memory_exchange import (
+from transactor.simulation.template_check import memory_exchange
+from transactor.simulation.template_check.memory_exchange import (
     NOW,
     SALT,
     Agent,

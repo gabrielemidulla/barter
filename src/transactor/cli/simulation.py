@@ -137,7 +137,7 @@ def try_template(
                 " one in the module."
             )
         ),
-    ] = "transactor.simulation.rehearsal.examples",
+    ] = "transactor.simulation.template_check.examples",
 ) -> None:
     """Let every step of a template fail, get lost or stay unclear.
 
@@ -146,7 +146,7 @@ def try_template(
     import sys
 
     with errors.needs("simulation"):
-        from transactor.simulation.rehearsal import checker
+        from transactor.simulation.template_check import checker
 
     sys.path.insert(0, str(Path.cwd()))
     try:

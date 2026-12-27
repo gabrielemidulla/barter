@@ -42,35 +42,40 @@ Use `Amount` and `Money` for quantities, never `float`. Mark personal data with
 | `reversed_by`, `refund_period` | Which template gives it back, and for how long. |
 | `continues` | Set in the other template: `REVERSES` for a refund, `FOLLOWS` for a next step. |
 
-## 3. The effects
+## 3. The actions
 
-`effects` returns what a commit does, in this order:
+`actions` returns what a commit does, in this order:
 
-1. **`Hold`** moves units inside the exchange: stock, seats, credits, a budget.
-   They are reserved at the commit and move only if everything works.
+1. **`Move`** moves units of any asset between accounts on the exchange: stock,
+   seats, credits, shares. They are reserved at the commit and move only if
+   everything else works.
 2. **`Call`** asks an outside service to do something. If a later one fails, the
    earlier ones are undone in reverse order.
 3. A call that cannot be undone, such as shipping, is `final` and has to be the
    last.
 
-The preview that everyone signs is made from this list. So it must depend only
-on the request: no clock, no random numbers, no network. The tests draft each
+An `Asset` is named by the role that issues it. If the terms say which asset it
+is, use its `AssetId`, as `templates/trade.py` does.
+
+Everyone signs a preview that is made from this list. So it must depend only on
+the request: no clock, no random numbers, no network. The tests draft each
 example many times to find that out.
 
-Always say in `moves` which money a call moves. Mandates and refund limits work
-with these amounts. For a call that moves none, write `moves=[]` and name it in
-the example's `moves_nothing`.
+Always say in `amounts` which money or units a call moves. Limits and refunds
+work with these amounts. For a call that moves none, write `amounts=[]` and name
+it in the example's `moves_nothing`.
 
-If someone has to finish something before being paid, use `Escrow`, as in
-`templates/paid_work.py`. Give escrow a way back too, such as after a deadline,
-or the units can never leave.
+If someone has to finish something before being paid, move the units into
+`Escrow`, as in `templates/paid_work.py`. Give them a way back too, such as
+after a deadline, or they can never leave.
 
-## 4. Commitments and conditions
+## 4. Limits and conditions
 
-`commitments` says how much each role spends or promises. The exchange compares
-it with the limits in each owner's mandate. `conditions` says what must be free
-when someone signs, so that an agent hears early that the event is sold out.
-Only the commit itself reserves anything.
+What a role gives away with a `Move` counts against its owner's limits by
+itself. `commitments` adds the rest, such as money that a payment service moves.
+
+`conditions` says what must be free when someone signs, so that an agent hears
+early that the event is sold out. Only the commit itself reserves anything.
 
 ## 5. Test it
 
@@ -100,7 +105,7 @@ RUN python -m ensurepip && python -m pip install --no-deps /tmp/my_package.whl
 USER transactor
 ```
 
-Add `event-ticket` to `TRANSACTOR_TEMPLATES` and its services to
-`TRANSACTOR_SERVICES`, then run `publish`. A template runs with the rights of
+Add `event-ticket` to `templates` and its services to `services` in
+`exchange.yaml`, then run `publish`. A template runs with the rights of
 the exchange, so read the code of any that you did not write. To stop one, use
 `disable-template`: this also cancels its open deals.
