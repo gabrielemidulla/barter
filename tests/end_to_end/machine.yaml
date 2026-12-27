@@ -9,7 +9,7 @@ services:
   backup:
     volumes: ["backups:/backups"]
 networks:
-  helpers: { external: true, name: transactor-e2e-helpers }
-  between: { external: true, name: transactor-e2e-between }
+  helpers: { external: true, name: barter-e2e-helpers }
+  between: { external: true, name: barter-e2e-between }
 volumes:
-  backups: { external: true, name: transactor-e2e-backups }
+  backups: { external: true, name: barter-e2e-backups }

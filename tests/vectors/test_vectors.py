@@ -13,16 +13,16 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 import pytest
 import rfc8785
 
-from tests.vectors import generate
-from tests.vectors.generate import FOLDER
-from transactor.protocol import receipts, statements
-from transactor.protocol.envelope import Content
-from transactor.protocol.keys import (
+from barter.protocol import receipts, statements
+from barter.protocol.envelope import Content
+from barter.protocol.keys import (
     InvalidSignatureError,
     KeyMaterial,
     PublicKey,
     Token,
 )
+from tests.vectors import generate
+from tests.vectors.generate import FOLDER
 
 
 def load(name: str) -> Any:

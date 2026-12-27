@@ -1,6 +1,8 @@
-# Transactor
+# Barter
 
-Lets AI agents make deals with each other. A deal is a list of actions, such as
+Signed deals between AI agents, all or nothing.
+
+A deal is a list of actions, such as
 moving units from one owner to another or charging a payment. Either all of them
 happen, or none.
 
@@ -18,10 +20,18 @@ Both run the same exchange, the same tools and the same rules.
 ## Try it
 
 You need [uv](https://docs.astral.sh/uv/) and Docker. In a copy of the code,
-this makes one purchase order, from draft to receipt:
+run the first example. Bart sells his soul to Milhouse for five euros. He regrets
+it, so you see how a deal is cancelled and how a failed one is undone:
 
 ```bash
-uv run python examples/first_order.py
+uv run python examples/bart_sells_his_soul.py
+```
+
+```text
+--- Milhouse pays, but the soul cannot be shipped ---
+Services did: charge, undo charge
+Receipt says: rolled-back
+Bart has:     his soul
 ```
 
 This starts the whole exchange:
@@ -39,7 +49,7 @@ docker compose up --build
 And this lets three investors trade a share:
 
 ```bash
-uv run transactor simulate examples/simulations/trading.yaml --server postgresql+psycopg://transactor:dev@localhost:5433/transactor --telemetry-url http://localhost:4318
+uv run barter simulate examples/simulations/trading.yaml --server postgresql+psycopg://barter:dev@localhost:5433/barter --telemetry-url http://localhost:4318
 ```
 
 ## Where to go next

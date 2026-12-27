@@ -8,8 +8,8 @@ the wrong thing.
 from collections.abc import Sequence
 from datetime import timedelta
 
-from transactor.core.mandates import Limit, Mandate, Period
-from transactor.core.template import (
+from barter.core.mandates import Limit, Mandate, Period
+from barter.core.template import (
     OPERATOR,
     Account,
     Action,
@@ -22,10 +22,10 @@ from transactor.core.template import (
     Terms,
     Unlock,
 )
-from transactor.protocol.amounts import Amount, Money
-from transactor.protocol.base import AnyTimestamp
-from transactor.protocol.envelope import LinkKind
-from transactor.protocol.ids import (
+from barter.protocol.amounts import Amount, Money
+from barter.protocol.base import AnyTimestamp
+from barter.protocol.envelope import LinkKind
+from barter.protocol.ids import (
     AgentId,
     AssetId,
     AssetName,
@@ -35,8 +35,8 @@ from transactor.protocol.ids import (
     RoleName,
     TemplateName,
 )
-from transactor.protocol.keys import PrivateKey
-from transactor.simulation.template_check.memory_exchange import (
+from barter.protocol.keys import PrivateKey
+from barter.simulation.template_check.memory_exchange import (
     EXCHANGE,
     LONGEST_CALL,
     NOW,
@@ -46,7 +46,7 @@ from transactor.simulation.template_check.memory_exchange import (
     Agent,
     Exchange,
 )
-from transactor.templates.purchase_order import (
+from barter.templates.purchase_order import (
     BUYER,
     SELLER,
     SOLD,

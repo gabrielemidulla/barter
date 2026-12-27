@@ -2,6 +2,6 @@
 # file in `dashboards` instead.
 apiVersion: 1
 providers:
-  - name: transactor
+  - name: barter
     type: file
     options: { path: /dashboards }

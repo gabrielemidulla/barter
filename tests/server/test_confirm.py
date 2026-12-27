@@ -10,14 +10,12 @@ from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 import pytest
 
-from tests.server import helpers
-from tests.server.helpers import Trader, World
-from transactor.core.deal import Condition, EscrowRule
-from transactor.core.ledger import AccountId, AssetId
-from transactor.protocol import changes, key_claims
-from transactor.protocol.amounts import Amount
-from transactor.protocol.api import ApproveTransaction, Label
-from transactor.protocol.changes import (
+from barter.core.deal import Condition, EscrowRule
+from barter.core.ledger import AccountId, AssetId
+from barter.protocol import changes, key_claims
+from barter.protocol.amounts import Amount
+from barter.protocol.api import ApproveTransaction, Label
+from barter.protocol.changes import (
     AddAgent,
     AddStockSystem,
     ApproveDeal,
@@ -27,10 +25,12 @@ from transactor.protocol.changes import (
     ReviewDeals,
     Revoke,
 )
-from transactor.protocol.ids import AccountName, AgentId, AssetName, PrincipalId
-from transactor.protocol.keys import PrivateKey
-from transactor.server.api.routes import confirm
-from transactor.server.operations import confirmations, people
+from barter.protocol.ids import AccountName, AgentId, AssetName, PrincipalId
+from barter.protocol.keys import PrivateKey
+from barter.server.api.routes import confirm
+from barter.server.operations import confirmations, people
+from tests.server import helpers
+from tests.server.helpers import Trader, World
 
 MANDATE: dict[str, Any] = {
     "templates": ["purchase-order"],
@@ -146,8 +146,7 @@ def test_only_the_exchange_makes_tickets_and_only_for_owners(
     revoke = Revoke(agent=atlas.id, item="key")
     assert press(new, purpose, revoke, atlas.owner.login) == "invalid"
     assert (
-        press(key, "transactor-receipt+jws", revoke, atlas.owner.login)
-        == "invalid"
+        press(key, "barter-receipt+jws", revoke, atlas.owner.login) == "invalid"
     )
     changes: list[Change] = [
         revoke,

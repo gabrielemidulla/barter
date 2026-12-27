@@ -1,7 +1,7 @@
 # Production. The same file runs on both machines: docs/production.md explains how.
 #   COMPOSE_PROFILES=main   the exchange, the main database, its backups and the monitoring
 #   COMPOSE_PROFILES=copy   only the second copy of the database
-name: transactor
+name: barter
 
 x-locked: &locked
   read_only: true
@@ -14,16 +14,16 @@ x-locked: &locked
 
 x-exchange: &exchange
   <<: *locked
-  image: ${TRANSACTOR_IMAGE:?}
+  image: ${BARTER_IMAGE:?}
   environment: &settings
-    TRANSACTOR_SETTINGS_FILE: /etc/transactor/exchange.yaml
-    TRANSACTOR_DATABASE_URL: "postgresql+psycopg://transactor_api@postgres/transactor?sslmode=verify-ca&sslrootcert=/run/secrets/database_certificate"
-    TRANSACTOR_DATABASE_PASSWORD_FILE: /run/secrets/database_api_password
-    TRANSACTOR_NEEDS_SECOND_COPY: ${NEEDS_SECOND_COPY:-true}
-    TRANSACTOR_RECEIPT_KEY_FILE: /run/secrets/receipt_key
-    TRANSACTOR_PUBLIC_URL: ${PUBLIC_URL:-https://${DOMAIN:?}}
-    TRANSACTOR_TELEMETRY_URL: http://collector:4318
-  volumes: ["./exchange.yaml:/etc/transactor/exchange.yaml:ro"]
+    BARTER_SETTINGS_FILE: /etc/barter/exchange.yaml
+    BARTER_DATABASE_URL: "postgresql+psycopg://barter_api@postgres/barter?sslmode=verify-ca&sslrootcert=/run/secrets/database_certificate"
+    BARTER_DATABASE_PASSWORD_FILE: /run/secrets/database_api_password
+    BARTER_NEEDS_SECOND_COPY: ${NEEDS_SECOND_COPY:-true}
+    BARTER_RECEIPT_KEY_FILE: /run/secrets/receipt_key
+    BARTER_PUBLIC_URL: ${PUBLIC_URL:-https://${DOMAIN:?}}
+    BARTER_TELEMETRY_URL: http://collector:4318
+  volumes: ["./exchange.yaml:/etc/barter/exchange.yaml:ro"]
   secrets: [database_certificate, database_api_password, receipt_key]
   depends_on:
     migrate: { condition: service_completed_successfully }
@@ -33,9 +33,9 @@ x-worker: &worker
   <<: *exchange
   environment:
     <<: *settings
-    TRANSACTOR_RECOVERY_LIST: /recovery-list
+    BARTER_RECOVERY_LIST: /recovery-list
   volumes:
-    - ./exchange.yaml:/etc/transactor/exchange.yaml:ro
+    - ./exchange.yaml:/etc/barter/exchange.yaml:ro
     # Tokens of outside services, for the `token_file` of each one in exchange.yaml.
     - ./secrets/services:/run/services:ro
     - ${RECOVERY_LIST:?}:/recovery-list
@@ -43,7 +43,7 @@ x-worker: &worker
 
 x-postgres: &postgres
   <<: *locked
-  image: ${POSTGRES_IMAGE:-transactor-postgres}
+  image: ${POSTGRES_IMAGE:-barter-postgres}
   build: ./postgres
   environment: &postgres-settings
     PGBACKREST_CONFIG: /run/secrets/pgbackrest
@@ -103,13 +103,13 @@ services:
   migrate:
     <<: *locked
     profiles: [main]
-    image: ${TRANSACTOR_IMAGE:?}
+    image: ${BARTER_IMAGE:?}
     command: [migrate]
     restart: "no"
     environment:
-      TRANSACTOR_DATABASE_URL: "postgresql+psycopg://transactor@postgres/transactor?sslmode=verify-ca&sslrootcert=/run/secrets/database_certificate"
-      TRANSACTOR_DATABASE_PASSWORD_FILE: /run/secrets/database_owner_password
-      TRANSACTOR_API_ACCOUNT: transactor_api
+      BARTER_DATABASE_URL: "postgresql+psycopg://barter@postgres/barter?sslmode=verify-ca&sslrootcert=/run/secrets/database_certificate"
+      BARTER_DATABASE_PASSWORD_FILE: /run/secrets/database_owner_password
+      BARTER_API_ACCOUNT: barter_api
     secrets: [database_certificate, database_owner_password]
     networks: [database]
     depends_on:
@@ -134,7 +134,7 @@ services:
     mem_limit: 4g
     stop_grace_period: 60s
     healthcheck:
-      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=transactor", "--dbname=transactor", "--quiet"]
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=barter", "--dbname=barter", "--quiet"]
       interval: 5s
       retries: 60
 

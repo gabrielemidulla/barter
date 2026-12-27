@@ -11,12 +11,12 @@ for name in database_owner_password database_api_password database_copier_passwo
 done
 if [ ! -e secrets/database_key ]; then
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 3650 \
-        -subj "/CN=transactor database" \
+        -subj "/CN=barter database" \
         -keyout secrets/database_key -out secrets/database_certificate 2>/dev/null
 fi
 if [ ! -e secrets/receipt_key ]; then
     docker run --rm --network none --user "$(id -u):$(id -g)" \
-        --volume "$PWD/secrets:/secrets" "${TRANSACTOR_IMAGE:?}" create-key /secrets/receipt_key
+        --volume "$PWD/secrets:/secrets" "${BARTER_IMAGE:?}" create-key /secrets/receipt_key
 fi
 if [ ! -e secrets/pgbackrest ]; then
     sed "s/^repo1-cipher-pass=.*/repo1-cipher-pass=$(openssl rand -hex 32)/" \

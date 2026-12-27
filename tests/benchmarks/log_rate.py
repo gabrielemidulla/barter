@@ -14,25 +14,25 @@ import time
 from sqlalchemy import select
 from testcontainers.community.postgres import PostgresContainer
 
-from tests.helpers import EXCHANGE, OPERATOR_ID, SENSOR, Listing, ListingTerms
-from transactor.protocol import base, key_claims, statements
-from transactor.protocol.api import (
+from barter.protocol import base, key_claims, statements
+from barter.protocol.api import (
     CreateTransaction,
     Label,
     RequestId,
     RequestJoin,
     SignTransaction,
 )
-from transactor.protocol.changes import AddAgent
-from transactor.protocol.ids import TemplateName
-from transactor.protocol.keys import PrivateKey
-from transactor.protocol.statements import StatementKind
-from transactor.server import exchange as server_exchange
-from transactor.server.exchange import Exchange
-from transactor.server.operations import agreements, catalog, people
-from transactor.server.storage import log, migrate, tables
-from transactor.server.storage.database import Database
-from transactor.server.template_library import Library
+from barter.protocol.changes import AddAgent
+from barter.protocol.ids import TemplateName
+from barter.protocol.keys import PrivateKey
+from barter.protocol.statements import StatementKind
+from barter.server import exchange as server_exchange
+from barter.server.exchange import Exchange
+from barter.server.operations import agreements, catalog, people
+from barter.server.storage import log, migrate, tables
+from barter.server.storage.database import Database
+from barter.server.template_library import Library
+from tests.helpers import EXCHANGE, OPERATOR_ID, SENSOR, Listing, ListingTerms
 
 SECONDS = 6
 THREADS = 4

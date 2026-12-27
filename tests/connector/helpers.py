@@ -12,18 +12,18 @@ import httpx2
 from mcp import Client as McpClient
 from mcp.types import TextContent
 
+from barter.connector import agent, joining
+from barter.connector.agent import Agent
+from barter.connector.agent_folder import AgentFolder
+from barter.connector.tools import server
+from barter.protocol import changes
+from barter.protocol.api import Label
+from barter.protocol.changes import AddAgent, Change
+from barter.protocol.ids import AgentId, AssetName, PrincipalId
+from barter.server.operations import assets, people
 from tests.helpers import NOW
 from tests.server import helpers
 from tests.server.helpers import Principal, World
-from transactor.connector import agent, joining
-from transactor.connector.agent import Agent
-from transactor.connector.agent_folder import AgentFolder
-from transactor.connector.tools import server
-from transactor.protocol import changes
-from transactor.protocol.api import Label
-from transactor.protocol.changes import AddAgent, Change
-from transactor.protocol.ids import AgentId, AssetName, PrincipalId
-from transactor.server.operations import assets, people
 
 ORDER: dict[str, Any] = {
     "item": "sensor",

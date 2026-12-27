@@ -5,16 +5,16 @@ from datetime import timedelta
 import pytest
 from sqlalchemy import select
 
+from barter.protocol import receipts
+from barter.protocol.api import ReceiptInfo
+from barter.protocol.canonical import Salt
+from barter.protocol.envelope import Suggestion
+from barter.protocol.receipts import Outcome
+from barter.protocol.statements import StatementKind
+from barter.server.operations import agreements
+from barter.server.storage import deals, log, tables
 from tests.server import helpers
 from tests.server.helpers import ORDER, Trader, World
-from transactor.protocol import receipts
-from transactor.protocol.api import ReceiptInfo
-from transactor.protocol.canonical import Salt
-from transactor.protocol.envelope import Suggestion
-from transactor.protocol.receipts import Outcome
-from transactor.protocol.statements import StatementKind
-from transactor.server.operations import agreements
-from transactor.server.storage import deals, log, tables
 
 
 def test_an_order_is_agreed_and_waits_for_the_worker(

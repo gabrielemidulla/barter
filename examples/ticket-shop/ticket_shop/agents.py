@@ -5,9 +5,9 @@ from datetime import timedelta
 
 from pydantic import JsonValue
 
+from barter.simulation.agents.trader import Trader
+from barter.simulation.engine import Participant
 from ticket_shop.event_ticket import ORGANISER, EventTicket
-from transactor.simulation.agents.trader import Trader
-from transactor.simulation.engine import Participant
 
 
 @dataclass

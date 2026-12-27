@@ -4,10 +4,10 @@ from typing import Any
 from pydantic import ValidationError
 import pytest
 
-from transactor.protocol import messages, statements
-from transactor.protocol.ids import AgentId, ExchangeId
-from transactor.protocol.keys import InvalidSignatureError, PrivateKey
-from transactor.protocol.messages import (
+from barter.protocol import messages, statements
+from barter.protocol.ids import AgentId, ExchangeId
+from barter.protocol.keys import InvalidSignatureError, PrivateKey
+from barter.protocol.messages import (
     MOST_BYTES,
     Base64,
     FileInfo,
@@ -15,7 +15,7 @@ from transactor.protocol.messages import (
     Message,
     MessageText,
 )
-from transactor.protocol.statements import StatementKind
+from barter.protocol.statements import StatementKind
 
 MANDATE = "0" * 64
 

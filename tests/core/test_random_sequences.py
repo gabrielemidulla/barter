@@ -23,6 +23,29 @@ from hypothesis.stateful import (
 import hypothesis.strategies as st
 import pytest
 
+from barter.core import calls as fx
+from barter.core import transitions
+from barter.core.decisions import Decision, Refused
+from barter.core.ledger import AccountId, AssetId
+from barter.core.states import (
+    Accepted,
+    Cancelled,
+    Committed,
+    Committing,
+    Draft,
+    Proposed,
+    RolledBack,
+    Stuck,
+    Transaction,
+)
+from barter.core.template import Template, TemplateError
+from barter.protocol import receipts
+from barter.protocol.amounts import ZERO, Amount
+from barter.protocol.canonical import Digest
+from barter.protocol.envelope import LinkKind
+from barter.protocol.ids import TransactionId
+from barter.protocol.receipts import Outcome
+from barter.simulation.template_check import memory_exchange
 from tests import helpers
 from tests.helpers import (
     BUDGET,
@@ -41,29 +64,6 @@ from tests.helpers import (
     UnlockWork,
     WorkTerms,
 )
-from transactor.core import calls as fx
-from transactor.core import transitions
-from transactor.core.decisions import Decision, Refused
-from transactor.core.ledger import AccountId, AssetId
-from transactor.core.states import (
-    Accepted,
-    Cancelled,
-    Committed,
-    Committing,
-    Draft,
-    Proposed,
-    RolledBack,
-    Stuck,
-    Transaction,
-)
-from transactor.core.template import Template, TemplateError
-from transactor.protocol import receipts
-from transactor.protocol.amounts import ZERO, Amount
-from transactor.protocol.canonical import Digest
-from transactor.protocol.envelope import LinkKind
-from transactor.protocol.ids import TransactionId
-from transactor.protocol.receipts import Outcome
-from transactor.simulation.template_check import memory_exchange
 
 ALLOWED: dict[type, set[type]] = {
     Draft: {Proposed, Accepted, Cancelled},

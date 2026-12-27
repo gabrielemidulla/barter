@@ -5,12 +5,12 @@ What it claims must follow from its signatures.
 
 import pytest
 
+from barter.protocol import receipts
+from barter.protocol.canonical import Digest
+from barter.protocol.keys import InvalidSignatureError
+from barter.protocol.receipts import Outcome, Receipt
 from tests.vectors import generate
 from tests.vectors.generate import CONTENT, EXCHANGE
-from transactor.protocol import receipts
-from transactor.protocol.canonical import Digest
-from transactor.protocol.keys import InvalidSignatureError
-from transactor.protocol.receipts import Outcome, Receipt
 
 
 @pytest.fixture

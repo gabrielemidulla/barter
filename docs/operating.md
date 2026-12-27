@@ -76,7 +76,7 @@ docker compose down
 ```
 
 ```bash
-docker volume rm transactor_database
+docker volume rm barter_database
 ```
 
 ```bash
@@ -95,7 +95,7 @@ Restore the newest backup. It holds everything up to about a minute before the
 loss.
 
 1. On the first machine, stop everything with `docker compose down`. If any data
-   is left there, keep a copy of the volume `transactor_database`: it may be
+   is left there, keep a copy of the volume `barter_database`: it may be
    newer than the backup.
 2. Restore. This **replaces** whatever is in the volume:
 
@@ -148,7 +148,7 @@ minute is missing, so that they check these.
 
 ## Keys
 
-**An agent's key is stolen.** Its owner runs `transactor revoke`. This works at
+**An agent's key is stolen.** Its owner runs `barter revoke`. This works at
 once, and cancels the agent's open deals.
 
 **The receipt key**, as a routine:
@@ -174,7 +174,7 @@ receipts stay valid.
 sign a new key as well. Replace it as above at once. Then tell every agent's
 owner over another channel which key is right, and since when. The permanent log
 shows which receipts are real. Agents that joined before go on trusting the old
-key, so they should check a doubtful receipt with `transactor verify
+key, so they should check a doubtful receipt with `barter verify
 --exchange-key` and the new key, or join again.
 
 **Passwords of the database** live in `secrets`. Change them with `ALTER ROLE`

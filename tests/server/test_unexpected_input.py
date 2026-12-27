@@ -16,11 +16,11 @@ import schemathesis
 from schemathesis import GenerationMode
 from schemathesis.core import NotSet
 
+from barter.protocol import messages
+from barter.protocol.changes import AddStockSystem
+from barter.protocol.keys import Token
 from tests.server import helpers
 from tests.server.helpers import World
-from transactor.protocol import messages
-from transactor.protocol.changes import AddStockSystem
-from transactor.protocol.keys import Token
 
 UNCHECKED = (
     HealthCheck.too_slow,

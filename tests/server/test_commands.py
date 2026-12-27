@@ -1,4 +1,4 @@
-"""The `transactor` command against a real database.
+"""The `barter` command against a real database.
 
 Also real worker processes that are killed.
 """
@@ -22,6 +22,12 @@ from sqlalchemy import make_url, text
 from typer.testing import CliRunner, Result
 import yaml
 
+from barter.cli import app
+from barter.server.storage.database import Database
+from barter.server.template_library import Library
+from barter.simulation import fake_services
+from barter.simulation.fake_services import FakeService, Fault
+from barter.templates.purchase_order import PurchaseOrder, Refund
 from tests.server import helpers
 from tests.server.helpers import (
     EXCHANGE,
@@ -34,12 +40,6 @@ from tests.server.helpers import (
     World,
 )
 from tests.server.restore import Backup
-from transactor.cli import app
-from transactor.server.storage.database import Database
-from transactor.server.template_library import Library
-from transactor.simulation import fake_services
-from transactor.simulation.fake_services import FakeService, Fault
-from transactor.templates.purchase_order import PurchaseOrder, Refund
 
 
 @dataclass
@@ -50,7 +50,7 @@ class Setup:
     environment: dict[str, str]
 
     def change_settings(self, old: str, new: str) -> None:
-        file = Path(self.environment["TRANSACTOR_SETTINGS_FILE"])
+        file = Path(self.environment["BARTER_SETTINGS_FILE"])
         text = file.read_text()
         assert old in text
         file.write_text(text.replace(old, new))
@@ -62,7 +62,7 @@ class Setup:
         command = [
             sys.executable,
             "-c",
-            "from transactor.cli import app; app()",
+            "from barter.cli import app; app()",
             "worker",
         ]
         return subprocess.Popen(  # noqa: S603
@@ -128,8 +128,8 @@ def setup(database: Database, tmp_path: Path) -> Iterator[Setup]:
         file = tmp_path / "exchange.yaml"
         file.write_text(yaml.safe_dump(settings))
         environment = {
-            "TRANSACTOR_DATABASE_URL": url,
-            "TRANSACTOR_SETTINGS_FILE": str(file),
+            "BARTER_DATABASE_URL": url,
+            "BARTER_SETTINGS_FILE": str(file),
         }
         with (
             RunningServer(exchange) as server,
@@ -207,7 +207,7 @@ def test_an_operator_solves_a_stuck_deal(setup: Setup) -> None:
     shown = setup.run("show", deal["id"]).output
     assert "step 1: payments charge: sent, result not known" in shown
     assert "step 2: fulfilment ship: not sent" in shown
-    assert f"transactor settle {deal['id']} 1 --done or --failed" in shown
+    assert f"barter settle {deal['id']} 1 --done or --failed" in shown
 
     time.sleep(1)
     unclear = setup.run("settle", deal["id"], "1", "--done")
@@ -261,12 +261,12 @@ def test_what_a_service_can_do_must_be_said(setup: Setup) -> None:
 def test_mistakes_in_the_settings_file(setup: Setup) -> None:
     setup.change_settings("operator:", "erase_after: 3\noperator:")
     assert "unknown settings: ['erase_after']" in setup.run("show").output
-    setup.environment["TRANSACTOR_SETTINGS_FILE"] = "/nowhere.yaml"
+    setup.environment["BARTER_SETTINGS_FILE"] = "/nowhere.yaml"
     assert "no settings file at /nowhere.yaml" in setup.run("show").output
 
 
 def test_the_environment_wins_over_the_file(setup: Setup) -> None:
-    setup.environment["TRANSACTOR_OPERATOR"] = "nonsense"
+    setup.environment["BARTER_OPERATOR"] = "nonsense"
     assert "operator" in setup.run("show").output
 
 
@@ -283,12 +283,12 @@ def test_an_operator_restores_a_backup(
     assert "not being restored" in setup.run("recover", "status").output
 
     backup.restore()
-    setup.environment["TRANSACTOR_DATABASE_URL"] = make_url(
+    setup.environment["BARTER_DATABASE_URL"] = make_url(
         database.engine.url
     ).render_as_string(hide_password=False)
     assert "recover start" in setup.run("recover", "status").output
-    assert "TRANSACTOR_RECOVERY_LIST" in setup.run("recover", "start").output
-    setup.environment["TRANSACTOR_RECOVERY_LIST"] = str(folder)
+    assert "BARTER_RECOVERY_LIST" in setup.run("recover", "start").output
+    setup.environment["BARTER_RECOVERY_LIST"] = str(folder)
     assert "0 lost" in setup.run("recover", "start").output
     # Before the last step, a deal that began may still have ended for its
     # parties.

@@ -13,8 +13,7 @@ from fastapi import FastAPI, Request
 import pytest
 from starlette.responses import RedirectResponse, Response, StreamingResponse
 
-from tests.server.helpers import PAYMENTS, Running
-from transactor.core.calls import (
+from barter.core.calls import (
     Answer,
     Done,
     Failed,
@@ -23,11 +22,12 @@ from transactor.core.calls import (
     Service,
     Unknown,
 )
-from transactor.protocol.canonical import Digest
-from transactor.protocol.ids import Name
-from transactor.server.worker.adapters import HttpAdapter, OutsideCall, Undo
-from transactor.simulation import fake_services
-from transactor.simulation.fake_services import FakeService, Fault
+from barter.protocol.canonical import Digest
+from barter.protocol.ids import Name
+from barter.server.worker.adapters import HttpAdapter, OutsideCall, Undo
+from barter.simulation import fake_services
+from barter.simulation.fake_services import FakeService, Fault
+from tests.server.helpers import PAYMENTS, Running
 
 SERVICE = Service(
     can_look_up=True, recognises_repeats=True, longest_call=timedelta(seconds=1)

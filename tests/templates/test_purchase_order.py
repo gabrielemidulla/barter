@@ -1,12 +1,12 @@
 import pytest
 
+from barter.core import calls as fx
+from barter.core.states import Committed
+from barter.core.template import TemplateError
+from barter.protocol.envelope import LinkKind
+from barter.protocol.ids import TransactionId
 from tests import helpers
 from tests.helpers import NOW, Agent, Exchange, PurchaseOrder, Refund
-from transactor.core import calls as fx
-from transactor.core.states import Committed
-from transactor.core.template import TemplateError
-from transactor.protocol.envelope import LinkKind
-from transactor.protocol.ids import TransactionId
 
 
 def bought(

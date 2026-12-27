@@ -9,14 +9,14 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import ProgrammingError
 
+from barter.protocol.ids import ServiceName
+from barter.server.operations import catalog, people
+from barter.server.storage import log, tables
+from barter.server.storage.database import Database, NoCopyError
+from barter.server.template_library import Library
 from tests.helpers import PurchaseOrder
 from tests.server import helpers
 from tests.server.helpers import ADDRESSES, PAYMENTS, Clock, Trader, World
-from transactor.protocol.ids import ServiceName
-from transactor.server.operations import catalog, people
-from transactor.server.storage import log, tables
-from transactor.server.storage.database import Database, NoCopyError
-from transactor.server.template_library import Library
 
 
 def test_the_migrations_create_exactly_our_tables(owner_url: str) -> None:
@@ -110,8 +110,8 @@ def test_built_in_templates_are_found_as_plugins() -> None:
         "purchase-order",
         "refund",
     ]
-    with pytest.raises(ValueError, match="barter"):
-        Library.from_plugins(["barter"], ADDRESSES)
+    with pytest.raises(ValueError, match="unheard-of"):
+        Library.from_plugins(["unheard-of"], ADDRESSES)
 
 
 def test_ledger_movements_add_up(

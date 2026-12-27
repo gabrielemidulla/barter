@@ -10,38 +10,38 @@ from typing import Any
 import httpx2
 import pytest
 
-from tests.connector import helpers
-from tests.connector.helpers import ORDER, Machine
-from tests.server.helpers import World
-from transactor.connector import client
-from transactor.connector.agent import Agent
-from transactor.connector.errors import (
+from barter.connector import client
+from barter.connector.agent import Agent
+from barter.connector.errors import (
     ConnectorError,
     DishonestError,
     UnreachableError,
 )
-from transactor.connector.views.deals import DealView
-from transactor.protocol import statements
-from transactor.protocol.api import (
+from barter.connector.views.deals import DealView
+from barter.protocol import statements
+from barter.protocol.api import (
     MandateInfo,
     ReceiptInfo,
     RequestId,
     TransactionInfo,
 )
-from transactor.protocol.base import Struct
-from transactor.protocol.canonical import Digest, Salt
-from transactor.protocol.envelope import Suggestion
-from transactor.protocol.ids import (
+from barter.protocol.base import Struct
+from barter.protocol.canonical import Digest, Salt
+from barter.protocol.envelope import Suggestion
+from barter.protocol.ids import (
     ExchangeId,
     PrincipalId,
     RoleName,
     TemplateName,
     TransactionId,
 )
-from transactor.protocol.keys import PrivateKey
-from transactor.protocol.receipts import Receipt, RecordedSignature
+from barter.protocol.keys import PrivateKey
+from barter.protocol.receipts import Receipt, RecordedSignature
+from tests.connector import helpers
+from tests.connector.helpers import ORDER, Machine
+from tests.server.helpers import World
 
-RECEIPT = "transactor-receipt+jws"
+RECEIPT = "barter-receipt+jws"
 
 type Lie = Callable[[TransactionInfo], TransactionInfo]
 

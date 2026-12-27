@@ -15,13 +15,13 @@ from typing import Any, Literal
 import httpx2
 import pytest
 
+from barter.protocol import base
+from barter.protocol.ids import TemplateName
+from barter.protocol.statements import StatementKind
+from barter.server.operations import catalog
+from barter.server.storage import log
 from tests.server import helpers
 from tests.server.helpers import ORDER, Answer, Trader, World
-from transactor.protocol import base
-from transactor.protocol.ids import TemplateName
-from transactor.protocol.statements import StatementKind
-from transactor.server.operations import catalog
-from transactor.server.storage import log
 
 ROUNDS = range(6)
 

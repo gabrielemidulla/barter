@@ -3,7 +3,7 @@
   "title": "Simulations",
   "description": "What the agents did in each run. The times are those of your clock; the simulated time is a column.",
   "tags": [
-    "transactor"
+    "barter"
   ],
   "schemaVersion": 41,
   "editable": true,

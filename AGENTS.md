@@ -1,4 +1,4 @@
-# Working on Transactor
+# Working on Barter
 
 For everyone who changes this code, people and AI agents alike. `CLAUDE.md` only
 points here.
@@ -14,9 +14,9 @@ decides. Ruff and Pyright check most of it.
 What it means here most often:
 
 - Lines have at most 80 characters.
-- **Call functions through their module**: `from transactor.protocol import
+- **Call functions through their module**: `from barter.protocol import
   canonical`, then `canonical.digest(...)`. If two modules have the same name,
-  or a variable has it, put the package in front: `from transactor.core import
+  or a variable has it, put the package in front: `from barter.core import
   receipts as core_receipts`.
 - Every public module, class, function and method in `src` has a docstring. The
   first line is one sentence on one line. It says what the thing does or is, not
@@ -62,13 +62,13 @@ nothing is lost without it, delete it. No praise, no images, no slogans.
 
 | Folder | What it holds | May import |
 | --- | --- | --- |
-| `src/transactor/protocol` | What is exchanged and signed | nothing of ours |
-| `src/transactor/core` | The rules. No clock, database or network | `protocol` |
-| `src/transactor/templates` | The kinds of deal that come with it | `core` |
-| `src/transactor/server` | The exchange | `core` |
-| `src/transactor/connector` | Runs beside one agent and signs for it | `protocol` only |
-| `src/transactor/simulation` | Runs an exchange with many agents in one process | all of the above |
-| `src/transactor/cli` | The `transactor` command | everything |
+| `src/barter/protocol` | What is exchanged and signed | nothing of ours |
+| `src/barter/core` | The rules. No clock, database or network | `protocol` |
+| `src/barter/templates` | The kinds of deal that come with it | `core` |
+| `src/barter/server` | The exchange | `core` |
+| `src/barter/connector` | Runs beside one agent and signs for it | `protocol` only |
+| `src/barter/simulation` | Runs an exchange with many agents in one process | all of the above |
+| `src/barter/cli` | The `barter` command | everything |
 
 In `server`, `api` and `worker` use `operations`, which use `storage`.
 import-linter checks all of this.
@@ -107,7 +107,7 @@ uv run pytest -n 4
 - Change the file of a published template without a new `version`. Its hash is
   part of every deal.
 - Change what is signed or hashed without a new format name, such as
-  `transactor.envelope.v2`. `tests/vectors` holds signed examples.
+  `barter.envelope.v2`. `tests/vectors` holds signed examples.
 - Lock in another order than: deal, linked deal, template, agents, accounts, end
   of the log.
 - Send a call to an outside service that was not saved first.

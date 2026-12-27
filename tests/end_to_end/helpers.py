@@ -20,14 +20,14 @@ from urllib.parse import quote
 import httpx2
 import yaml
 
+from barter.connector import agent as connector_agent
+from barter.connector import joining
+from barter.connector.agent import Agent
+from barter.connector.agent_folder import AgentFolder
+from barter.protocol import changes
+from barter.protocol.api import Label
+from barter.protocol.changes import Change
 from tests.server import helpers as server_helpers
-from transactor.connector import agent as connector_agent
-from transactor.connector import joining
-from transactor.connector.agent import Agent
-from transactor.connector.agent_folder import AgentFolder
-from transactor.protocol import changes
-from transactor.protocol.api import Label
-from transactor.protocol.changes import Change
 
 ROOT = Path(__file__).parents[2]
 DEVELOPMENT = ROOT / "infra" / "development"
@@ -96,7 +96,7 @@ class Machine:
             "psql",
             "-At",
             "-d",
-            "transactor",
+            "barter",
             "-c",
             query,
         )
@@ -220,7 +220,7 @@ def make_machines(folder: Path) -> tuple[Machine, Machine]:
     )
     run(
         str(first.folder / "create-secrets.sh"),
-        TRANSACTOR_IMAGE="transactor:rehearsal",
+        BARTER_IMAGE="barter:rehearsal",
     )
     secrets = first.folder / "secrets"
     backups = (secrets / "pgbackrest").read_text()
@@ -242,10 +242,10 @@ def make_machines(folder: Path) -> tuple[Machine, Machine]:
     entries.chmod(0o777)  # The container's user is not ours.
     for machine in (first, second):
         machine.configure(
-            COMPOSE_PROJECT_NAME=f"transactor-e2e-{machine.name}",
+            COMPOSE_PROJECT_NAME=f"barter-e2e-{machine.name}",
             MACHINE=machine.name,
-            TRANSACTOR_IMAGE="transactor:rehearsal",
-            POSTGRES_IMAGE="transactor-postgres:rehearsal",
+            BARTER_IMAGE="barter:rehearsal",
+            POSTGRES_IMAGE="barter-postgres:rehearsal",
             DOMAIN="localhost",
             PUBLIC_URL=URL,
             HTTP_PORT="127.0.0.1:18080",

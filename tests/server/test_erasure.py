@@ -9,16 +9,16 @@ from typing import Annotated, Any
 import pytest
 from sqlalchemy import Connection, select, text
 
+from barter.core import template
+from barter.core.template import PERSONAL, Terms
+from barter.protocol.ids import TransactionId
+from barter.server.errors import ProblemError
+from barter.server.operations import erasure, overview
+from barter.server.storage import log, tables
 from tests.helpers import Refund as SmallRefund
 from tests.server import helpers
 from tests.server.helpers import Trader, World
 from tests.server.test_worker import Shop
-from transactor.core import template
-from transactor.core.template import PERSONAL, Terms
-from transactor.protocol.ids import TransactionId
-from transactor.server.errors import ProblemError
-from transactor.server.operations import erasure, overview
-from transactor.server.storage import log, tables
 
 MONTH = timedelta(days=31)
 
@@ -206,7 +206,7 @@ def test_personal_data_goes_by_itself(
     shop: Shop, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     ordinary = _done(shop)
-    monkeypatch.setattr("transactor.core.template.has_personal_data", bool)
+    monkeypatch.setattr("barter.core.template.has_personal_data", bool)
     committed = _done(shop)
     cancelled = shop.world.accepted(shop.atlas, shop.nova)
     helpers.ok(shop.atlas.withdraw(cancelled))

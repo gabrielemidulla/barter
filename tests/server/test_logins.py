@@ -13,16 +13,16 @@ from joserfc import jwt
 from joserfc.jwk import KeySet, OKPKey, RSAKey
 import pytest
 
-from tests.server import helpers
-from tests.server.helpers import AUDIENCE, ISSUER, Trader, World
-from transactor.server.api.rate_limit import RateLimit
-from transactor.server.logins import (
+from barter.server.api.rate_limit import RateLimit
+from barter.server.logins import (
     LoginError,
     LoginPage,
     Logins,
     ProviderError,
     PublishedKeys,
 )
+from tests.server import helpers
+from tests.server.helpers import AUDIENCE, ISSUER, Trader, World
 
 
 @pytest.mark.parametrize(
@@ -164,11 +164,11 @@ def test_a_slow_or_missing_provider_does_not_stop_known_logins(
     monkeypatch.setattr(httpx2, "get", missing)
     with pytest.raises(ProviderError):
         logins.check(token)
-    monkeypatch.setattr("transactor.server.logins._AFTER_FAILURE", 0)
+    monkeypatch.setattr("barter.server.logins._AFTER_FAILURE", 0)
     monkeypatch.setattr(httpx2, "get", quick)
     assert logins.check(token).subject == "me"
 
-    monkeypatch.setattr("transactor.server.logins._ASK_AGAIN", 0)
+    monkeypatch.setattr("barter.server.logins._ASK_AGAIN", 0)
     monkeypatch.setattr(httpx2, "get", slow)
     with ThreadPoolExecutor(1) as pool:
         garbage = pool.submit(published, True)

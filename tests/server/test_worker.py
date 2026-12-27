@@ -15,19 +15,19 @@ import pytest
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import OperationalError
 
+from barter.core.calls import Answer, Service
+from barter.protocol.ids import TransactionId
+from barter.server.errors import ProblemError
+from barter.server.operations import agreements, committing
+from barter.server.storage import jobs
+from barter.server.storage.database import Database
+from barter.server.template_library import Library
+from barter.server.worker.adapters import Adapter, OutsideCall
+from barter.server.worker.loop import Worker
+from barter.simulation.fake_services import FakeService, Fault
+from barter.templates.purchase_order import PurchaseOrder
 from tests.server import helpers
 from tests.server.helpers import ADDRESSES, FULFILMENT, PAYMENTS, Trader, World
-from transactor.core.calls import Answer, Service
-from transactor.protocol.ids import TransactionId
-from transactor.server.errors import ProblemError
-from transactor.server.operations import agreements, committing
-from transactor.server.storage import jobs
-from transactor.server.storage.database import Database
-from transactor.server.template_library import Library
-from transactor.server.worker.adapters import Adapter, OutsideCall
-from transactor.server.worker.loop import Worker
-from transactor.simulation.fake_services import FakeService, Fault
-from transactor.templates.purchase_order import PurchaseOrder
 
 LEASE = timedelta(seconds=36)
 """Longer than any worker keeps a job without saying so."""
@@ -95,9 +95,9 @@ def _waiting_jobs(connection: Connection) -> int:
 
 
 def _keys(deal: Any) -> set[str]:
-    from transactor.core import calls as fx  # noqa: PLC0415
-    from transactor.protocol import canonical  # noqa: PLC0415
-    from transactor.protocol.envelope import Envelope  # noqa: PLC0415
+    from barter.core import calls as fx  # noqa: PLC0415
+    from barter.protocol import canonical  # noqa: PLC0415
+    from barter.protocol.envelope import Envelope  # noqa: PLC0415
 
     envelope = Envelope.model_validate_json(
         canonical.canonical_json(deal["envelope"])

@@ -10,12 +10,12 @@ import itertools
 
 import pytest
 
-from transactor.core.template import Action, Call, Move, Request
-from transactor.protocol.amounts import Amount, Money
-from transactor.protocol.ids import Currency, RoleName
-from transactor.simulation.template_check import checker, examples
-from transactor.simulation.template_check.checker import START, Example
-from transactor.templates.purchase_order import (
+from barter.core.template import Action, Call, Move, Request
+from barter.protocol.amounts import Amount, Money
+from barter.protocol.ids import Currency, RoleName
+from barter.simulation.template_check import checker, examples
+from barter.simulation.template_check.checker import START, Example
+from barter.templates.purchase_order import (
     CHARGE,
     HOUR,
     PAYMENTS,

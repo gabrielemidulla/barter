@@ -6,14 +6,14 @@ from typing import Any
 
 import pytest
 
+from barter.protocol import messages
+from barter.protocol.ids import AgentId, ExchangeId, TransactionId
+from barter.protocol.keys import PrivateKey, Token
+from barter.protocol.statements import StatementKind
+from barter.server.operations import agreements, erasure
 from tests.helpers import NOW
 from tests.server import helpers
 from tests.server.helpers import Trader, World
-from transactor.protocol import messages
-from transactor.protocol.ids import AgentId, ExchangeId, TransactionId
-from transactor.protocol.keys import PrivateKey, Token
-from transactor.protocol.statements import StatementKind
-from transactor.server.operations import agreements, erasure
 
 
 def _states(news: Any) -> dict[str, str]:

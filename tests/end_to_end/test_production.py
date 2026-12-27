@@ -3,8 +3,8 @@
 These are the disasters that it has to survive.
 Runs only when asked for, because it needs two images and several minutes:
 
-docker build -t transactor:rehearsal .
-docker build -t transactor-postgres:rehearsal infra/production/postgres
+docker build -t barter:rehearsal .
+docker build -t barter-postgres:rehearsal infra/production/postgres
 uv run pytest -m end_to_end -s
 """
 
@@ -17,20 +17,20 @@ import httpx2
 from pydantic import JsonValue
 import pytest
 
-from tests.connector.helpers import ORDER
-from tests.end_to_end import helpers
-from tests.end_to_end.helpers import Machine, Owner
-from transactor.connector.agent import Agent
-from transactor.protocol.amounts import Amount
-from transactor.protocol.api import ChangeAsset, RequestId
-from transactor.protocol.changes import ChangeUnits, GiveMandate
-from transactor.protocol.ids import (
+from barter.connector.agent import Agent
+from barter.protocol.amounts import Amount
+from barter.protocol.api import ChangeAsset, RequestId
+from barter.protocol.changes import ChangeUnits, GiveMandate
+from barter.protocol.ids import (
     AccountName,
     AssetName,
     RoleName,
     TemplateName,
     TransactionId,
 )
+from tests.connector.helpers import ORDER
+from tests.end_to_end import helpers
+from tests.end_to_end.helpers import Machine, Owner
 
 pytestmark = [pytest.mark.end_to_end, pytest.mark.timeout(1500)]
 MANDATE: dict[str, JsonValue] = {
@@ -168,12 +168,12 @@ def _trade(one: Machine, market: Market) -> None:
     kept = market.order()
     market.wait_for(kept)
     market.buyer.receipt(kept)
-    helpers.wait_until("numbers", lambda: one.number("transactor_open") == 1)
+    helpers.wait_until("numbers", lambda: one.number("barter_open") == 1)
     helpers.wait_until(
         "a backup",
-        lambda: one.number("transactor_backup_age_seconds") is not None,
+        lambda: one.number("barter_backup_age_seconds") is not None,
     )
-    assert one.number("transactor_archive_failing") == 0
+    assert one.number("barter_archive_failing") == 0
     helpers.wait_until(
         "traces of the deal",
         lambda: one.traces(f'{{span.transaction="{kept}"}}') > 1,
@@ -234,7 +234,7 @@ def _lose_everything(one: Machine, two: Machine, market: Market) -> None:
     _say("Both machines are lost: restore the backup")
     helpers.wait_until(
         "a backup",
-        lambda: two.number("transactor_backup_age_seconds") is not None,
+        lambda: two.number("barter_backup_age_seconds") is not None,
     )
     lost = market.order()
     market.wait_for(lost)

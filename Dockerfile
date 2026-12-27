@@ -9,9 +9,9 @@ RUN uv sync --locked --no-dev --extra server --no-editable
 
 FROM python:3.14-slim-trixie@sha256:6d1ef73b35eb9aa9e2e268517bc82e2e8ec7a74dbac397b46c70b020331084d0
 # Nothing is installed here later, so an intruder does not need to find `pip` either.
-RUN useradd --system --uid 10001 transactor && python -m pip uninstall --quiet --yes pip
+RUN useradd --system --uid 10001 barter && python -m pip uninstall --quiet --yes pip
 COPY --from=build /app/.venv /app/.venv
 ENV PATH=/app/.venv/bin:$PATH PYTHONUNBUFFERED=1
-USER transactor
-ENTRYPOINT ["transactor"]
+USER barter
+ENTRYPOINT ["barter"]
 CMD ["serve", "--host", "0.0.0.0"]

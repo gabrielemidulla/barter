@@ -1,6 +1,6 @@
 import pytest
 
-from transactor.core.ledger import (
+from barter.core.ledger import (
     MAIN,
     AccountId,
     AssetId,
@@ -13,8 +13,8 @@ from transactor.core.ledger import (
     Remove,
     Transfer,
 )
-from transactor.protocol.amounts import Amount
-from transactor.protocol.ids import AssetName, PrincipalId, TransactionId
+from barter.protocol.amounts import Amount
+from barter.protocol.ids import AssetName, PrincipalId, TransactionId
 
 NOVA, ATLAS = PrincipalId("prn_nova"), PrincipalId("prn_atlas")
 STOCK = AssetId.of(NOVA, AssetName("sensor"))

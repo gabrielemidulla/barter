@@ -5,11 +5,11 @@ receipt_key_file: /keys/receipts.json
 public_url: http://localhost:8000
 telemetry_url: http://grafana:4318
 
-login_issuer: http://localhost:8765/realms/transactor
-login_audience: transactor
-login_keys_url: http://auth:8080/realms/transactor/protocol/openid-connect/certs
-login_page_url: http://localhost:8765/realms/transactor/protocol/openid-connect/auth
-login_token_url: http://auth:8080/realms/transactor/protocol/openid-connect/token
+login_issuer: http://localhost:8765/realms/barter
+login_audience: barter
+login_keys_url: http://auth:8080/realms/barter/protocol/openid-connect/certs
+login_page_url: http://localhost:8765/realms/barter/protocol/openid-connect/auth
+login_token_url: http://auth:8080/realms/barter/protocol/openid-connect/token
 
 templates:
   - trade

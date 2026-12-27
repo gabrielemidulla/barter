@@ -53,8 +53,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
-      - run: docker build -t transactor:rehearsal .
-      - run: docker build -t transactor-postgres:rehearsal infra/production/postgres
+      - run: docker build -t barter:rehearsal .
+      - run: docker build -t barter-postgres:rehearsal infra/production/postgres
       - name: Test the alert rules
         run: >-
           docker run --rm --entrypoint promtool -v "$PWD/infra/production/monitoring:/w:ro" -w /w
@@ -63,7 +63,7 @@ jobs:
       - name: Known vulnerabilities in our image
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: transactor:rehearsal
+          image-ref: barter:rehearsal
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"

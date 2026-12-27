@@ -6,6 +6,36 @@ from datetime import timedelta
 
 import pytest
 
+from barter.core import calls as fx
+from barter.core import transitions
+from barter.core.decisions import Problem, Refused, WaitsForApproval
+from barter.core.ledger import AccountId, AssetId
+from barter.core.mandates import Limit
+from barter.core.states import (
+    Accepted,
+    Cancelled,
+    Committed,
+    Committing,
+    Draft,
+    Proposed,
+    RolledBack,
+)
+from barter.core.template import (
+    OPERATOR,
+    Account,
+    Asset,
+    Move,
+    Request,
+    TemplateError,
+)
+from barter.protocol import receipts, statements
+from barter.protocol.amounts import Amount
+from barter.protocol.canonical import Digest
+from barter.protocol.envelope import Link, LinkKind, Suggestion
+from barter.protocol.ids import TransactionId
+from barter.protocol.receipts import Outcome
+from barter.protocol.statements import StatementKind
+from barter.simulation.template_check import memory_exchange
 from tests import helpers
 from tests.helpers import (
     BUDGET,
@@ -30,36 +60,6 @@ from tests.helpers import (
     UnlockWork,
     WorkTerms,
 )
-from transactor.core import calls as fx
-from transactor.core import transitions
-from transactor.core.decisions import Problem, Refused, WaitsForApproval
-from transactor.core.ledger import AccountId, AssetId
-from transactor.core.mandates import Limit
-from transactor.core.states import (
-    Accepted,
-    Cancelled,
-    Committed,
-    Committing,
-    Draft,
-    Proposed,
-    RolledBack,
-)
-from transactor.core.template import (
-    OPERATOR,
-    Account,
-    Asset,
-    Move,
-    Request,
-    TemplateError,
-)
-from transactor.protocol import receipts, statements
-from transactor.protocol.amounts import Amount
-from transactor.protocol.canonical import Digest
-from transactor.protocol.envelope import Link, LinkKind, Suggestion
-from transactor.protocol.ids import TransactionId
-from transactor.protocol.receipts import Outcome
-from transactor.protocol.statements import StatementKind
-from transactor.simulation.template_check import memory_exchange
 
 PAID, SHIPPED = fx.Done("pay_1"), fx.Done("ship_1")
 

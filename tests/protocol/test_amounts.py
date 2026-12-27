@@ -5,8 +5,8 @@ from hypothesis import strategies as st
 from pydantic import ValidationError
 import pytest
 
-from transactor.protocol.amounts import Amount, Money
-from transactor.protocol.ids import Currency
+from barter.protocol.amounts import Amount, Money
+from barter.protocol.ids import Currency
 
 amounts = st.decimals(min_value=0, max_value=10**12, places=6).map(Amount)
 

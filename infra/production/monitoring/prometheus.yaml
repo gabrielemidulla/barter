@@ -6,6 +6,6 @@ alerting:
   alertmanagers:
     - static_configs: [{ targets: ["alertmanager:9093"] }]
 scrape_configs:
-  - job_name: transactor
+  - job_name: barter
     honor_labels: true
     static_configs: [{ targets: ["collector:8889"] }]

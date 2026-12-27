@@ -2,9 +2,9 @@
 
 from ticket_shop.event_ticket import PRINT, EventTicket, TicketTerms
 
-from transactor.simulation.template_check import checker
-from transactor.simulation.template_check.checker import Example
-from transactor.templates import Amount, AssetName, Currency, Money
+from barter.simulation.template_check import checker
+from barter.simulation.template_check.checker import Example
+from barter.templates import Amount, AssetName, Currency, Money
 
 TICKET = Example(
     EventTicket(),

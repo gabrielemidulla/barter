@@ -2,19 +2,19 @@
 name = "ticket-shop"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["transactor"]
+dependencies = ["barter"]
 
 # The exchange finds your deals by these names.
-[project.entry-points."transactor.templates"]
+[project.entry-points."barter.templates"]
 event-ticket = "ticket_shop.event_ticket:EventTicket"
 
 [dependency-groups]
-dev = ["pytest", "transactor[simulation]"]
+dev = ["pytest", "barter[simulation]"]
 
 [tool.uv.sources]
 # In a project of your own, name a version instead of this folder:
-# transactor = { git = "https://github.com/gabrielemidulla/transactor", tag = "v0.1.0" }
-transactor = { path = "../..", editable = true }
+# barter = { git = "https://github.com/gabrielemidulla/transactor", tag = "v0.1.0" }
+barter = { path = "../..", editable = true }
 
 [build-system]
 requires = ["hatchling"]

@@ -12,32 +12,32 @@ import httpx2
 from mcp import Client as McpClient
 import pytest
 
-from tests.connector import helpers, test_hostile
-from tests.connector.helpers import ORDER, Machine, Model
-from tests.server.helpers import World
-from transactor.connector import mailbox, watch
-from transactor.connector.agent import Agent
-from transactor.connector.errors import (
+from barter.connector import mailbox, watch
+from barter.connector.agent import Agent
+from barter.connector.errors import (
     ConnectorError,
     DishonestError,
     UnreachableError,
 )
-from transactor.protocol import messages
-from transactor.protocol.api import (
+from barter.protocol import messages
+from barter.protocol.api import (
     MessageInfo,
     MessageList,
     News,
     RequestId,
     WholeMessage,
 )
-from transactor.protocol.ids import (
+from barter.protocol.ids import (
     ExchangeId,
     MessageId,
     RoleName,
     TemplateName,
 )
-from transactor.protocol.keys import PrivateKey
-from transactor.protocol.messages import Base64, FileName, Message, MessageText
+from barter.protocol.keys import PrivateKey
+from barter.protocol.messages import Base64, FileName, Message, MessageText
+from tests.connector import helpers, test_hostile
+from tests.connector.helpers import ORDER, Machine, Model
+from tests.server.helpers import World
 
 HELLO = MessageText("Hello")
 
@@ -155,7 +155,7 @@ def test_news_that_nobody_waited_for_are_not_lost(
 def test_a_message_that_may_have_arrived_is_not_simply_repeated(
     world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("transactor.connector.client._PAUSES", (0,))
+    monkeypatch.setattr("barter.connector.client._PAUSES", (0,))
     buyer, seller = helpers.buyer_and_seller(world, tmp_path)
     buyer.wire.change = lambda request, answer: (
         httpx2.Response(503) if request.url.path == "/messages" else answer
@@ -370,13 +370,13 @@ def test_the_watch_command_runs_another_one(
     command = [
         sys.executable,
         "-c",
-        "from transactor.cli import app; app()",
+        "from barter.cli import app; app()",
         "watch",
     ]
     buyer.open().mailbox.send(seller.id, HELLO)
     with subprocess.Popen(  # noqa: S603
         [*command, "--", sys.executable, "-c", write],
-        env={"TRANSACTOR_HOME": str(seller.home.folder)},
+        env={"BARTER_HOME": str(seller.home.folder)},
         stdout=subprocess.PIPE,
         text=True,
     ) as watching:

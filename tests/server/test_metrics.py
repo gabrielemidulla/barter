@@ -12,15 +12,15 @@ from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import InMemoryMetricReader
 import pytest
 
+from barter.protocol.changes import Revoke
+from barter.server.storage.database import Database
+from barter.server.worker.loop import Worker
+from barter.server.worker.metrics import Metrics
+from barter.simulation.fake_services import Fault
 from tests.server import helpers
 from tests.server.helpers import Trader, World
 from tests.server.restore import Backup
 from tests.server.test_worker import Shop
-from transactor.protocol.changes import Revoke
-from transactor.server.storage.database import Database
-from transactor.server.worker.loop import Worker
-from transactor.server.worker.metrics import Metrics
-from transactor.simulation.fake_services import Fault
 
 
 @pytest.fixture
@@ -56,25 +56,25 @@ def test_the_numbers_behind_the_alerts(
     world.clock.advance(timedelta(minutes=10))
     watched.measure()
     found = _numbers(reader)
-    assert found["transactor.deals.committing"] == 1
-    assert found["transactor.deals.stuck"] == 0
-    assert found["transactor.jobs.waiting"] == 1
-    assert found["transactor.jobs.lateness"] == 600
-    assert found["transactor.open"] == 1
-    assert found["transactor.archive.failing"] == 0
-    assert found["transactor.copy.age"] < 5
+    assert found["barter.deals.committing"] == 1
+    assert found["barter.deals.stuck"] == 0
+    assert found["barter.jobs.waiting"] == 1
+    assert found["barter.jobs.lateness"] == 600
+    assert found["barter.open"] == 1
+    assert found["barter.archive.failing"] == 0
+    assert found["barter.copy.age"] < 5
     # Exported from the start, or nobody would hear that the list was never
     # written.
-    assert found["transactor.recovery_list.age"] > 0
+    assert found["barter.recovery_list.age"] > 0
 
     shop.finish()
     Backup.take(world.exchange.database, owner_url).restore()
     watched.list_written()
     watched.measure()
     found = _numbers(reader)
-    assert found["transactor.deals.committing"] == 0
-    assert found["transactor.open"] == 0
-    assert found["transactor.recovery_list.age"] < 5
+    assert found["barter.deals.committing"] == 0
+    assert found["barter.open"] == 0
+    assert found["barter.recovery_list.age"] < 5
 
 
 def test_a_job_that_no_worker_can_do_gets_late(
@@ -90,7 +90,7 @@ def test_a_job_that_no_worker_can_do_gets_late(
         worker.work_once()  # Puts it off each time.
         world.clock.advance(timedelta(minutes=1))
     watched.measure()
-    assert _numbers(reader)["transactor.jobs.lateness"] == 600
+    assert _numbers(reader)["barter.jobs.lateness"] == 600
 
 
 def test_a_slow_service_is_not_late(
@@ -104,7 +104,7 @@ def test_a_slow_service_is_not_late(
     for _ in range(20):
         worker.work_once()
         watched.measure()
-        assert _numbers(reader)["transactor.jobs.lateness"] <= 60
+        assert _numbers(reader)["barter.jobs.lateness"] <= 60
         world.clock.advance(timedelta(minutes=1))
     assert atlas.state(deal) == "committing"
 

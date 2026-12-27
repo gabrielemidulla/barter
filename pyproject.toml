@@ -1,5 +1,5 @@
 [project]
-name = "transactor"
+name = "barter"
 version = "0.1.0"
 description = "Signed, all-or-nothing deals between AI agents"
 readme = "README.md"
@@ -30,21 +30,21 @@ simulation = [
     "cryptography>=45",
     "pydantic-ai-slim[anthropic,openai]>=2.84",
     "pyyaml>=6",
-    "transactor[server]",
+    "barter[server]",
 ]
 
 [project.scripts]
-transactor = "transactor.cli:app"
+barter = "barter.cli:app"
 
-[project.entry-points."transactor.templates"]
-purchase-order = "transactor.templates.purchase_order:PurchaseOrder"
-refund = "transactor.templates.purchase_order:Refund"
-paid-work = "transactor.templates.paid_work:PaidWork"
-release-payment = "transactor.templates.paid_work:ReleasePayment"
-reclaim-payment = "transactor.templates.paid_work:ReclaimPayment"
-trade = "transactor.templates.trade:Trade"
-listing = "transactor.templates.listing:Listing"
-close-listing = "transactor.templates.listing:CloseListing"
+[project.entry-points."barter.templates"]
+purchase-order = "barter.templates.purchase_order:PurchaseOrder"
+refund = "barter.templates.purchase_order:Refund"
+paid-work = "barter.templates.paid_work:PaidWork"
+release-payment = "barter.templates.paid_work:ReleasePayment"
+reclaim-payment = "barter.templates.paid_work:ReclaimPayment"
+trade = "barter.templates.trade:Trade"
+listing = "barter.templates.listing:Listing"
+close-listing = "barter.templates.listing:CloseListing"
 
 [dependency-groups]
 dev = [
@@ -69,7 +69,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/transactor"]
+packages = ["src/barter"]
 
 [tool.pyright]
 include = ["src", "tests", "examples"]
@@ -106,11 +106,11 @@ force-sort-within-sections = true
 max-returns = 10  # A list of plain checks reads better than one long condition.
 
 [tool.ruff.lint.per-file-ignores]
-"src/transactor/cli/**" = ["PLC0415"]  # Each command loads only what it needs.
-"src/transactor/server/storage/columns.py" = ["ARG002"]  # SQLAlchemy sets these signatures.
-"src/transactor/simulation/**" = ["S311"]  # Repeatable, so not secret.
-"src/transactor/simulation/agents/market.py" = ["PLR2004", "S311"]  # Habits, as likelihoods.
-"src/transactor/simulation/template_check/memory_exchange.py" = ["S101"]  # Its callers are tests.
+"src/barter/cli/**" = ["PLC0415"]  # Each command loads only what it needs.
+"src/barter/server/storage/columns.py" = ["ARG002"]  # SQLAlchemy sets these signatures.
+"src/barter/simulation/**" = ["S311"]  # Repeatable, so not secret.
+"src/barter/simulation/agents/market.py" = ["PLR2004", "S311"]  # Habits, as likelihoods.
+"src/barter/simulation/template_check/memory_exchange.py" = ["S101"]  # Its callers are tests.
 "tests/**" = ["D1", "PLR2004", "S101", "SLF"]
 "tests/benchmarks/**" = ["T201"]
 "examples/**" = ["T201"]
@@ -126,27 +126,27 @@ timeout = 60
 filterwarnings = ["error::pytest.PytestUnhandledThreadExceptionWarning"]
 
 [tool.importlinter]
-root_package = "transactor"
+root_package = "barter"
 
 [[tool.importlinter.contracts]]
 name = "Imports only point one way"
 type = "layers"
 layers = [
-    "transactor.cli",
-    "transactor.simulation",
-    "transactor.server | transactor.templates | transactor.connector",
-    "transactor.core",
-    "transactor.protocol",
+    "barter.cli",
+    "barter.simulation",
+    "barter.server | barter.templates | barter.connector",
+    "barter.core",
+    "barter.protocol",
 ]
 
 [[tool.importlinter.contracts]]
 name = "The connector shares only the protocol with the exchange"
 type = "forbidden"
-source_modules = ["transactor.connector"]
-forbidden_modules = ["transactor.core"]
+source_modules = ["barter.connector"]
+forbidden_modules = ["barter.core"]
 
 [[tool.importlinter.contracts]]
 name = "The parts of the server only point one way too"
 type = "layers"
 layers = ["api | worker", "operations", "storage"]
-containers = ["transactor.server"]
+containers = ["barter.server"]

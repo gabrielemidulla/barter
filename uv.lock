@@ -88,6 +88,109 @@ wheels = [
 ]
 
 [[package]]
+name = "barter"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "httpx2" },
+    { name = "joserfc" },
+    { name = "mcp" },
+    { name = "pydantic" },
+    { name = "rfc8785" },
+    { name = "typer" },
+]
+
+[package.optional-dependencies]
+server = [
+    { name = "alembic" },
+    { name = "fastapi" },
+    { name = "jinja2" },
+    { name = "opentelemetry-exporter-otlp-proto-http" },
+    { name = "opentelemetry-sdk" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pydantic-settings", extra = ["yaml"] },
+    { name = "sqlalchemy" },
+    { name = "structlog" },
+    { name = "uvicorn" },
+]
+simulation = [
+    { name = "alembic" },
+    { name = "cryptography" },
+    { name = "fastapi" },
+    { name = "jinja2" },
+    { name = "opentelemetry-exporter-otlp-proto-http" },
+    { name = "opentelemetry-sdk" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pydantic-ai-slim", extra = ["anthropic", "openai"] },
+    { name = "pydantic-settings", extra = ["yaml"] },
+    { name = "pyyaml" },
+    { name = "sqlalchemy" },
+    { name = "structlog" },
+    { name = "uvicorn" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "hypothesis" },
+    { name = "import-linter" },
+    { name = "pyright" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "pytest-timeout" },
+    { name = "pytest-xdist" },
+    { name = "ruff" },
+    { name = "schemathesis" },
+    { name = "testcontainers" },
+]
+docs = [
+    { name = "mkdocstrings-python" },
+    { name = "zensical" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "alembic", marker = "extra == 'server'", specifier = ">=1.14" },
+    { name = "barter", extras = ["server"], marker = "extra == 'simulation'" },
+    { name = "cryptography", marker = "extra == 'simulation'", specifier = ">=45" },
+    { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.168" },
+    { name = "httpx2", specifier = ">=2.18" },
+    { name = "jinja2", marker = "extra == 'server'", specifier = ">=3.1" },
+    { name = "joserfc", specifier = ">=1.8" },
+    { name = "mcp", specifier = ">=2.4,<3" },
+    { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'server'", specifier = ">=1.46" },
+    { name = "opentelemetry-sdk", marker = "extra == 'server'", specifier = ">=1.46" },
+    { name = "psycopg", extras = ["binary"], marker = "extra == 'server'", specifier = ">=3.2" },
+    { name = "pydantic", specifier = ">=2.14" },
+    { name = "pydantic-ai-slim", extras = ["anthropic", "openai"], marker = "extra == 'simulation'", specifier = ">=2.84" },
+    { name = "pydantic-settings", extras = ["yaml"], marker = "extra == 'server'", specifier = ">=2.7" },
+    { name = "pyyaml", marker = "extra == 'simulation'", specifier = ">=6" },
+    { name = "rfc8785", specifier = ">=0.1.4" },
+    { name = "sqlalchemy", marker = "extra == 'server'", specifier = ">=2.1" },
+    { name = "structlog", marker = "extra == 'server'", specifier = ">=25.1" },
+    { name = "typer", specifier = ">=0.15" },
+    { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.32" },
+]
+provides-extras = ["server", "simulation"]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "hypothesis" },
+    { name = "import-linter" },
+    { name = "pyright" },
+    { name = "pytest" },
+    { name = "pytest-cov" },
+    { name = "pytest-timeout" },
+    { name = "pytest-xdist", specifier = ">=3.9.0" },
+    { name = "ruff" },
+    { name = "schemathesis", specifier = ">=4.36.5" },
+    { name = "testcontainers", specifier = ">=4.16.0" },
+]
+docs = [
+    { name = "mkdocstrings-python", specifier = ">=2.0.12" },
+    { name = "zensical", specifier = ">=0.1.8" },
+]
+
+[[package]]
 name = "certifi"
 version = "2026.11.20"
 source = { registry = "https://pypi.org/simple" }
@@ -2775,109 +2878,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/1c/b8/63a75cfb27a17c38550e44025d3a6e7be64516fd8608a3b75703bf37d81b/tomli-2.5.0-cp315-cp315t-win_amd64.whl", hash = "sha256:f3fcbc57b1791fa6cbe5d8434179d51de12be1a4811469529f47f6e7487a2571", size = 117281, upload-time = "2026-10-07T12:23:34.648Z" },
     { url = "https://files.pythonhosted.org/packages/72/01/e8c1debb2173973372934c68fc8e46170ab60ef23ed4592dff4dec6e8993/tomli-2.5.0-cp315-cp315t-win_arm64.whl", hash = "sha256:d2ba24db8a9376921b5e87b4762b9adb0f3f1deaea68f2b8b0bb2c11efb9c3e7", size = 115069, upload-time = "2026-10-07T12:23:35.77Z" },
     { url = "https://files.pythonhosted.org/packages/60/3f/3e3f8fd0919249b0200c80fbc4f9a1e70be19f9883da71dfb7f8b9ab8aca/tomli-2.5.0-py3-none-any.whl", hash = "sha256:32a7b79ac57a2e83670ce329ccf675798bc5a2094783a63676866b70503f2e2b", size = 14765, upload-time = "2026-10-07T12:23:36.875Z" },
-]
-
-[[package]]
-name = "transactor"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "httpx2" },
-    { name = "joserfc" },
-    { name = "mcp" },
-    { name = "pydantic" },
-    { name = "rfc8785" },
-    { name = "typer" },
-]
-
-[package.optional-dependencies]
-server = [
-    { name = "alembic" },
-    { name = "fastapi" },
-    { name = "jinja2" },
-    { name = "opentelemetry-exporter-otlp-proto-http" },
-    { name = "opentelemetry-sdk" },
-    { name = "psycopg", extra = ["binary"] },
-    { name = "pydantic-settings", extra = ["yaml"] },
-    { name = "sqlalchemy" },
-    { name = "structlog" },
-    { name = "uvicorn" },
-]
-simulation = [
-    { name = "alembic" },
-    { name = "cryptography" },
-    { name = "fastapi" },
-    { name = "jinja2" },
-    { name = "opentelemetry-exporter-otlp-proto-http" },
-    { name = "opentelemetry-sdk" },
-    { name = "psycopg", extra = ["binary"] },
-    { name = "pydantic-ai-slim", extra = ["anthropic", "openai"] },
-    { name = "pydantic-settings", extra = ["yaml"] },
-    { name = "pyyaml" },
-    { name = "sqlalchemy" },
-    { name = "structlog" },
-    { name = "uvicorn" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "hypothesis" },
-    { name = "import-linter" },
-    { name = "pyright" },
-    { name = "pytest" },
-    { name = "pytest-cov" },
-    { name = "pytest-timeout" },
-    { name = "pytest-xdist" },
-    { name = "ruff" },
-    { name = "schemathesis" },
-    { name = "testcontainers" },
-]
-docs = [
-    { name = "mkdocstrings-python" },
-    { name = "zensical" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "alembic", marker = "extra == 'server'", specifier = ">=1.14" },
-    { name = "cryptography", marker = "extra == 'simulation'", specifier = ">=45" },
-    { name = "fastapi", marker = "extra == 'server'", specifier = ">=0.168" },
-    { name = "httpx2", specifier = ">=2.18" },
-    { name = "jinja2", marker = "extra == 'server'", specifier = ">=3.1" },
-    { name = "joserfc", specifier = ">=1.8" },
-    { name = "mcp", specifier = ">=2.4,<3" },
-    { name = "opentelemetry-exporter-otlp-proto-http", marker = "extra == 'server'", specifier = ">=1.46" },
-    { name = "opentelemetry-sdk", marker = "extra == 'server'", specifier = ">=1.46" },
-    { name = "psycopg", extras = ["binary"], marker = "extra == 'server'", specifier = ">=3.2" },
-    { name = "pydantic", specifier = ">=2.14" },
-    { name = "pydantic-ai-slim", extras = ["anthropic", "openai"], marker = "extra == 'simulation'", specifier = ">=2.84" },
-    { name = "pydantic-settings", extras = ["yaml"], marker = "extra == 'server'", specifier = ">=2.7" },
-    { name = "pyyaml", marker = "extra == 'simulation'", specifier = ">=6" },
-    { name = "rfc8785", specifier = ">=0.1.4" },
-    { name = "sqlalchemy", marker = "extra == 'server'", specifier = ">=2.1" },
-    { name = "structlog", marker = "extra == 'server'", specifier = ">=25.1" },
-    { name = "transactor", extras = ["server"], marker = "extra == 'simulation'" },
-    { name = "typer", specifier = ">=0.15" },
-    { name = "uvicorn", marker = "extra == 'server'", specifier = ">=0.32" },
-]
-provides-extras = ["server", "simulation"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "hypothesis" },
-    { name = "import-linter" },
-    { name = "pyright" },
-    { name = "pytest" },
-    { name = "pytest-cov" },
-    { name = "pytest-timeout" },
-    { name = "pytest-xdist", specifier = ">=3.9.0" },
-    { name = "ruff" },
-    { name = "schemathesis", specifier = ">=4.36.5" },
-    { name = "testcontainers", specifier = ">=4.16.0" },
-]
-docs = [
-    { name = "mkdocstrings-python", specifier = ">=2.0.12" },
-    { name = "zensical", specifier = ">=0.1.8" },
 ]
 
 [[package]]

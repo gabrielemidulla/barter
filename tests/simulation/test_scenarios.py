@@ -14,15 +14,15 @@ from pydantic_ai.models import Model
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 import pytest
 
-from transactor.connector.toolbox import Toolbox
-from transactor.protocol.amounts import Amount
-from transactor.protocol.ids import AssetName
-from transactor.simulation import runs, scenario
-from transactor.simulation.agents.command import CommandAgent
-from transactor.simulation.agents.model import ModelAgent
-from transactor.simulation.engine import Participant, Simulation
-from transactor.simulation.runs import Options, Result
-from transactor.templates.trade import Trade
+from barter.connector.toolbox import Toolbox
+from barter.protocol.amounts import Amount
+from barter.protocol.ids import AssetName
+from barter.simulation import runs, scenario
+from barter.simulation.agents.command import CommandAgent
+from barter.simulation.agents.model import ModelAgent
+from barter.simulation.engine import Participant, Simulation
+from barter.simulation.runs import Options, Result
+from barter.templates.trade import Trade
 
 EXAMPLES = Path(__file__).parents[2] / "examples"
 SIMULATIONS = EXAMPLES / "simulations"
@@ -92,7 +92,7 @@ def test_cases_and_values_become_scenarios() -> None:
         ({"agents.idle.policy": "nowhere:Idle"}, "cannot load nowhere:Idle"),
         ({"agents.idle.limits": ["x@nobody:1:1"]}, "nobody is called nobody"),
         ({"agents.idle.has": {"x@idle": 1}}, "can only start with"),
-        ({"templates": ["barter"]}, "not installed: barter"),
+        ({"templates": ["unheard-of"]}, "not installed: unheard-of"),
     ],
 )
 def test_mistakes_in_a_file(

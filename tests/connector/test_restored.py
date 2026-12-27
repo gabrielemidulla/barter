@@ -8,22 +8,22 @@ from pathlib import Path
 
 import pytest
 
+from barter.connector.agent import Agent
+from barter.connector.client import Client
+from barter.connector.errors import DishonestError, ExchangeError
+from barter.protocol.api import HandIn, RequestId
+from barter.protocol.ids import RoleName, TemplateName, TransactionId
+from barter.protocol.keys import PrivateKey
+from barter.server.operations import recovery
+from barter.server.storage.recovery_list import RecoveryList
+from barter.server.worker import recovery as services
+from barter.server.worker.loop import Worker
+from barter.simulation.fake_services import FakeService
 from tests.connector import helpers
 from tests.connector.helpers import Machine
 from tests.connector.test_trading import ORDER
 from tests.server.helpers import FULFILMENT, PAYMENTS, World
 from tests.server.restore import Backup
-from transactor.connector.agent import Agent
-from transactor.connector.client import Client
-from transactor.connector.errors import DishonestError, ExchangeError
-from transactor.protocol.api import HandIn, RequestId
-from transactor.protocol.ids import RoleName, TemplateName, TransactionId
-from transactor.protocol.keys import PrivateKey
-from transactor.server.operations import recovery
-from transactor.server.storage.recovery_list import RecoveryList
-from transactor.server.worker import recovery as services
-from transactor.server.worker.loop import Worker
-from transactor.simulation.fake_services import FakeService
 
 
 def _trade(

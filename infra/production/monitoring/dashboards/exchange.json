@@ -3,7 +3,7 @@
   "title": "Exchange",
   "description": "Is the exchange healthy, and what happened to one deal?",
   "tags": [
-    "transactor"
+    "barter"
   ],
   "schemaVersion": 41,
   "editable": true,
@@ -78,7 +78,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(min(transactor_open)) or vector(-1)",
+          "expr": "(min(barter_open)) or vector(-1)",
           "legendFormat": ""
         }
       ],
@@ -143,7 +143,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(max(transactor_deals{state=\"stuck\"})) or vector(-1)",
+          "expr": "(max(barter_deals{state=\"stuck\"})) or vector(-1)",
           "legendFormat": ""
         }
       ],
@@ -208,7 +208,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(max(transactor_jobs_lateness_seconds)) or vector(-1)",
+          "expr": "(max(barter_jobs_lateness_seconds)) or vector(-1)",
           "legendFormat": ""
         }
       ],
@@ -273,7 +273,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(min(transactor_copy_age_seconds)) or vector(-1)",
+          "expr": "(min(barter_copy_age_seconds)) or vector(-1)",
           "legendFormat": ""
         }
       ],
@@ -338,7 +338,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "(min(transactor_backup_age_seconds)) or vector(-1)",
+          "expr": "(min(barter_backup_age_seconds)) or vector(-1)",
           "legendFormat": ""
         }
       ],
@@ -380,7 +380,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "max by (state) (transactor_deals)",
+          "expr": "max by (state) (barter_deals)",
           "legendFormat": "{{state}}"
         }
       ],
@@ -414,7 +414,7 @@
             "type": "prometheus",
             "uid": "prometheus"
           },
-          "expr": "sum by (service, answer) (rate(transactor_answers_total[$__rate_interval])) * 60",
+          "expr": "sum by (service, answer) (rate(barter_answers_total[$__rate_interval])) * 60",
           "legendFormat": "{{service}} {{answer}}"
         }
       ],

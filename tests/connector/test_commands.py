@@ -9,13 +9,9 @@ import pytest
 import typer
 from typer.testing import CliRunner
 
-from tests.connector import helpers
-from tests.connector.helpers import ORDER
-from tests.server import helpers as server_helpers
-from tests.server.helpers import World
-from transactor.cli import app
-from transactor.protocol.api import RequestId
-from transactor.protocol.changes import (
+from barter.cli import app
+from barter.protocol.api import RequestId
+from barter.protocol.changes import (
     AddStockSystem,
     ChangeUnits,
     GiveMandate,
@@ -23,8 +19,12 @@ from transactor.protocol.changes import (
     ReviewDeals,
     Revoke,
 )
-from transactor.protocol.ids import RoleName, TemplateName
-from transactor.protocol.keys import PrivateKey
+from barter.protocol.ids import RoleName, TemplateName
+from barter.protocol.keys import PrivateKey
+from tests.connector import helpers
+from tests.connector.helpers import ORDER
+from tests.server import helpers as server_helpers
+from tests.server.helpers import World
 
 AGENT = "agt_" + "0" * 26
 AT = ["--exchange", "https://exchange.example"]
@@ -142,7 +142,7 @@ class Missing:
         if name.split(".")[0] in MISSING:
             raise ModuleNotFoundError(name)
 sys.meta_path.insert(0, Missing())
-from transactor.cli import app
+from barter.cli import app
 app()
 """
 
@@ -167,7 +167,7 @@ def test_a_receipt_is_checked_offline_and_without_the_server_packages(
     ) -> tuple[int, str]:
         done = subprocess.run(  # noqa: S603
             [sys.executable, "-c", SMALL_INSTALL, "verify", str(file), *more],
-            env={"TRANSACTOR_HOME": str(home), "HOME": str(tmp_path)},
+            env={"BARTER_HOME": str(home), "HOME": str(tmp_path)},
             capture_output=True,
             text=True,
             check=False,

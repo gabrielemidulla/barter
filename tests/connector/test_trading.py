@@ -14,12 +14,12 @@ from mcp import StdioServerParameters
 from mcp.client.stdio import stdio_client
 import pytest
 
+from barter.server.worker.loop import Worker
+from barter.simulation.fake_services import FakeService, Fault
 from tests.connector import helpers
 from tests.connector.helpers import ORDER, Machine, Model
 from tests.server import helpers as server_helpers
 from tests.server.helpers import FULFILMENT, PAYMENTS, World
-from transactor.server.worker.loop import Worker
-from transactor.simulation.fake_services import FakeService, Fault
 
 TOOLS = {
     "list_templates",
@@ -60,13 +60,13 @@ def working(world: World, *shipping: Fault) -> Generator[None]:
 
 
 def process(machine: Machine) -> McpClient:
-    """Starts `transactor connect` the way a real MCP client does."""
+    """Starts `barter connect` the way a real MCP client does."""
     return McpClient(
         stdio_client(
             StdioServerParameters(
                 command=sys.executable,
-                args=["-c", "from transactor.cli import app; app()", "connect"],
-                env={"TRANSACTOR_HOME": str(machine.home.folder)},
+                args=["-c", "from barter.cli import app; app()", "connect"],
+                env={"BARTER_HOME": str(machine.home.folder)},
             )
         )
     )

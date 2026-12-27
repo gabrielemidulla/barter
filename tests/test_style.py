@@ -6,10 +6,10 @@ import pathlib
 import pytest
 
 _ROOT = pathlib.Path(__file__).parents[1]
-_OURS = ("transactor", "tests", "evals", "examples")
+_OURS = ("barter", "tests", "evals", "examples")
 _ALLOWED = {
     # The command itself, which the tests run.
-    ("transactor.cli", "app"),
+    ("barter.cli", "app"),
 }
 
 
@@ -20,9 +20,7 @@ def _functions_imported_by_name(file: pathlib.Path) -> list[str]:
             continue
         if node.module.split(".")[0] not in _OURS:
             continue
-        folder = (
-            _ROOT / "src" if node.module.startswith("transactor") else _ROOT
-        )
+        folder = _ROOT / "src" if node.module.startswith("barter") else _ROOT
         package = folder.joinpath(*node.module.split("."))
         for name in (alias.name for alias in node.names):
             is_module = (package / f"{name}.py").exists() or (

@@ -5,6 +5,7 @@ It is the same one as in the server's own tests.
 
 import pytest
 
+from barter.connector import joining
 from tests.server.conftest import (
     atlas,
     database,
@@ -13,7 +14,6 @@ from tests.server.conftest import (
     postgres,
     world,
 )
-from transactor.connector import joining
 
 __all__ = [
     "ask_quickly",

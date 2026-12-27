@@ -10,15 +10,15 @@ from typing import Any
 
 import pytest
 
-from transactor.connector.errors import DishonestError
-from transactor.connector.views import deals, templates
-from transactor.connector.views import preview as views_preview
-from transactor.connector.views.preview import Words
-from transactor.core import template as core_template
-from transactor.protocol.api import TemplateInfo, TransactionInfo
-from transactor.protocol.canonical import Digest, Salt
-from transactor.protocol.envelope import Content, Envelope, Party, TemplateRef
-from transactor.protocol.ids import (
+from barter.connector.errors import DishonestError
+from barter.connector.views import deals, templates
+from barter.connector.views import preview as views_preview
+from barter.connector.views.preview import Words
+from barter.core import template as core_template
+from barter.protocol.api import TemplateInfo, TransactionInfo
+from barter.protocol.canonical import Digest, Salt
+from barter.protocol.envelope import Content, Envelope, Party, TemplateRef
+from barter.protocol.ids import (
     AgentId,
     ExchangeId,
     PrincipalId,
@@ -26,8 +26,8 @@ from transactor.protocol.ids import (
     TemplateName,
     TransactionId,
 )
-from transactor.server import template_library
-from transactor.templates.purchase_order import OrderTerms
+from barter.server import template_library
+from barter.templates.purchase_order import OrderTerms
 
 DEAL = TransactionId("txn_now")
 PARTIES = tuple(

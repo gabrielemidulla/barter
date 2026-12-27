@@ -5,7 +5,7 @@ about: >
 days: 3
 
 defaults:
-  policy: transactor.simulation.agents.model:ModelAgent
+  policy: barter.simulation.agents.model:ModelAgent
   settings: {model: "anthropic:claude-haiku-5-5"}
   limits: [EUR:1500:5000, credits@operator:1500:5000]
 

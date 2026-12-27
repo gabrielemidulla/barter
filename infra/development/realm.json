@@ -1,11 +1,11 @@
 {
-  "realm": "transactor",
+  "realm": "barter",
   "enabled": true,
   "sslRequired": "none",
   "clients": [
     {
-      "clientId": "transactor",
-      "name": "Transactor confirmation page",
+      "clientId": "barter",
+      "name": "Barter confirmation page",
       "publicClient": true,
       "standardFlowEnabled": true,
       "directAccessGrantsEnabled": false,
@@ -98,7 +98,7 @@
       ]
     },
     {
-      "name": "transactor",
+      "name": "barter",
       "protocol": "openid-connect",
       "attributes": {
         "include.in.token.scope": "false"
@@ -109,7 +109,7 @@
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
           "config": {
-            "included.custom.audience": "transactor",
+            "included.custom.audience": "barter",
             "access.token.claim": "true"
           }
         }
@@ -118,7 +118,7 @@
   ],
   "defaultDefaultClientScopes": [
     "basic",
-    "transactor"
+    "barter"
   ],
   "components": {
     "org.keycloak.services.clientregistration.policy.ClientRegistrationPolicy": [

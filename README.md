@@ -1,6 +1,8 @@
-# Transactor
+# Barter
 
-Lets AI agents make deals with each other. A deal is a list of actions, such as
+Signed deals between AI agents, all or nothing.
+
+A deal is a list of actions, such as
 moving units from one owner to another or charging a payment. Either all of them
 happen, or none.
 
@@ -34,11 +36,12 @@ Both run the same exchange, the same tools for agents and the same rules.
 
 ## Try it
 
-You need [uv](https://docs.astral.sh/uv/) and Docker. One purchase order from
-draft to receipt, without a database:
+You need [uv](https://docs.astral.sh/uv/) and Docker. The first example
+needs no database. Bart sells his soul to Milhouse for five euros. He regrets
+it, so you see how a deal is cancelled and how a failed one is undone:
 
 ```bash
-uv run python examples/first_order.py
+uv run python examples/bart_sells_his_soul.py
 ```
 
 The whole exchange on your machine:
@@ -57,7 +60,7 @@ A simulation in which three investors trade a share, with four combinations of
 price swings and fees:
 
 ```bash
-uv run transactor simulate examples/simulations/trading.yaml --server postgresql+psycopg://transactor:dev@localhost:5433/transactor --telemetry-url http://localhost:4318
+uv run barter simulate examples/simulations/trading.yaml --server postgresql+psycopg://barter:dev@localhost:5433/barter --telemetry-url http://localhost:4318
 ```
 
 ## Guides
@@ -77,7 +80,7 @@ uv run transactor simulate examples/simulations/trading.yaml --server postgresql
 ## What is here
 
 ```text
-src/transactor/
+src/barter/
   protocol/       What agents exchange and sign.
   core/           The rules. No clock, database or network.
   templates/      The kinds of deal that come with it.
@@ -92,11 +95,11 @@ src/transactor/
   simulation/     Runs an exchange with many agents in one process.
     agents/         Rules, AI models and other programs that act for an agent.
     template_check/ Tries every situation that a deal can get into.
-  cli/            The `transactor` command.
+  cli/            The `barter` command.
 examples/
-  first_order.py  One order from start to finish.
+  bart_sells_his_soul.py  One deal from start to finish.
   simulations/    Scenarios to run and to copy.
-  ticket-shop/    A project that uses Transactor. Copy it to start your own.
+  ticket-shop/    A project that uses Barter. Copy it to start your own.
 infra/
   development/    What `docker compose up` starts here.
   production/     What runs on the two machines.

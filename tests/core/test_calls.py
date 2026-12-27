@@ -3,6 +3,19 @@ from datetime import timedelta
 
 import pytest
 
+from barter.core import calls as fx
+from barter.core import receipts
+from barter.core.decisions import Decision, Problem, Refused
+from barter.core.states import (
+    Committed,
+    Committing,
+    Direction,
+    RolledBack,
+    StepResult,
+    Stuck,
+)
+from barter.protocol.canonical import Digest
+from barter.simulation.template_check import memory_exchange
 from tests import helpers
 from tests.helpers import (
     LONGEST_CALL,
@@ -13,19 +26,6 @@ from tests.helpers import (
     Exchange,
     PurchaseOrder,
 )
-from transactor.core import calls as fx
-from transactor.core import receipts
-from transactor.core.decisions import Decision, Problem, Refused
-from transactor.core.states import (
-    Committed,
-    Committing,
-    Direction,
-    RolledBack,
-    StepResult,
-    Stuck,
-)
-from transactor.protocol.canonical import Digest
-from transactor.simulation.template_check import memory_exchange
 
 FULL = SERVICE
 LATER = NOW + LONGEST_CALL

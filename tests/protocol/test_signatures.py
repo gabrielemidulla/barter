@@ -5,11 +5,10 @@ import json
 from pydantic import ValidationError
 import pytest
 
-from tests.helpers import NOW, SALT
-from transactor.protocol import canonical, statements
-from transactor.protocol.canonical import Digest
-from transactor.protocol.envelope import Envelope, Party, TemplateRef
-from transactor.protocol.ids import (
+from barter.protocol import canonical, statements
+from barter.protocol.canonical import Digest
+from barter.protocol.envelope import Envelope, Party, TemplateRef
+from barter.protocol.ids import (
     AgentId,
     ExchangeId,
     PrincipalId,
@@ -17,14 +16,15 @@ from transactor.protocol.ids import (
     TemplateName,
     TransactionId,
 )
-from transactor.protocol.keys import (
+from barter.protocol.keys import (
     InvalidSignatureError,
     KeyMaterial,
     PrivateKey,
     PublicKey,
     Token,
 )
-from transactor.protocol.statements import Statement, StatementKind
+from barter.protocol.statements import Statement, StatementKind
+from tests.helpers import NOW, SALT
 
 ENVELOPE = Digest("ab" * 32)
 MANDATE = Digest("cd" * 32)
@@ -86,7 +86,7 @@ def test_a_statement_naming_another_key_is_refused() -> None:
     )
     with pytest.raises(InvalidSignatureError, match="another key"):
         statements.check(
-            key.sign(statement, "transactor-statement+jws"), key.public
+            key.sign(statement, "barter-statement+jws"), key.public
         )
 
 

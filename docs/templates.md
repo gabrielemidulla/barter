@@ -3,7 +3,7 @@
 A template is a Python class. It says who takes part, what they agree on, and
 what happens when they commit. This page goes through
 `examples/ticket-shop/ticket_shop/event_ticket.py`, which sells one seat at an
-event. Everything it needs is imported from `transactor.templates`, and the
+event. Everything it needs is imported from `barter.templates`, and the
 [reference](reference/templates.md) describes each part.
 
 ## 1. The terms
@@ -84,7 +84,7 @@ not at all.
 --8<-- "examples/ticket-shop/tests/test_event_ticket.py"
 ```
 
-To see every situation by name, run `uv run transactor test-template
+To see every situation by name, run `uv run barter test-template
 tests.test_event_ticket:TICKET`.
 
 ## 6. Offer it
@@ -92,7 +92,7 @@ tests.test_event_ticket:TICKET`.
 Announce the class in the `pyproject.toml` of your project:
 
 ```toml
-[project.entry-points."transactor.templates"]
+[project.entry-points."barter.templates"]
 event-ticket = "ticket_shop.event_ticket:EventTicket"
 ```
 
@@ -103,8 +103,8 @@ Install your project into the image of the exchange:
 ```
 
 Add `event-ticket` to `templates` and its services to `services` in
-`exchange.yaml`, then run `transactor publish`. To stop offering it, use
-`transactor disable-template`: this also cancels its open deals.
+`exchange.yaml`, then run `barter publish`. To stop offering it, use
+`barter disable-template`: this also cancels its open deals.
 
 A template runs with the rights of the exchange, so read the code of any that
 you did not write.

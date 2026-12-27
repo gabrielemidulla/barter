@@ -12,12 +12,12 @@ from pathlib import Path
 
 from pydantic import JsonValue
 
-from transactor.protocol import canonical
-from transactor.protocol import receipts as protocol_receipts
-from transactor.protocol import statements as protocol_statements
-from transactor.protocol.canonical import Digest, Salt
-from transactor.protocol.envelope import Content, Envelope, Party, TemplateRef
-from transactor.protocol.ids import (
+from barter.protocol import canonical
+from barter.protocol import receipts as protocol_receipts
+from barter.protocol import statements as protocol_statements
+from barter.protocol.canonical import Digest, Salt
+from barter.protocol.envelope import Content, Envelope, Party, TemplateRef
+from barter.protocol.ids import (
     AgentId,
     ExchangeId,
     PrincipalId,
@@ -25,9 +25,9 @@ from transactor.protocol.ids import (
     TemplateName,
     TransactionId,
 )
-from transactor.protocol.keys import PrivateKey, Token
-from transactor.protocol.receipts import Outcome, Receipt, RecordedSignature
-from transactor.protocol.statements import SignedStatement, StatementKind
+from barter.protocol.keys import PrivateKey, Token
+from barter.protocol.receipts import Outcome, Receipt, RecordedSignature
+from barter.protocol.statements import SignedStatement, StatementKind
 
 FOLDER = Path(__file__).parent
 
@@ -120,7 +120,7 @@ def _receipt(
         signatures=signatures,
         outcome=outcome,
         reason=reason,
-        results=canonical.salted_digest("transactor.results.v1", [], SALT),
+        results=canonical.salted_digest("barter.results.v1", [], SALT),
         ended_at=datetime(2026, 12, 26, 12, 0, tzinfo=UTC),
         previous_entry=canonical.digest("example", "previous entry"),
     )
@@ -162,12 +162,12 @@ def hashes() -> JsonValue:
         "examples": examples,
         "envelope": {
             "value": ENVELOPE.model_dump(mode="json"),
-            "kind": "transactor.envelope.v1",
+            "kind": "barter.envelope.v1",
             "sha256": ENVELOPE.hash(),
         },
         "content": {
             "value": CONTENT.model_dump(mode="json"),
-            "kind": "transactor.content.v1",
+            "kind": "barter.content.v1",
             "sha256": CONTENT.hash(),
         },
     }

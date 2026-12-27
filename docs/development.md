@@ -1,4 +1,4 @@
-# Change Transactor
+# Change Barter
 
 `AGENTS.md` says how the code is written and where things go. You need
 [uv](https://docs.astral.sh/uv/), and Docker for the tests that use a real
@@ -22,7 +22,7 @@ That is the tools, or the text of a template. Let a real model try it. This
 costs a few cents with a small model:
 
 ```bash
-uv run transactor simulate examples/simulations/assistants.yaml --output results
+uv run barter simulate examples/simulations/assistants.yaml --output results
 ```
 
 [Run a simulation](simulation.md) says which models you can use. Read the stories
@@ -36,7 +36,7 @@ main machine, and finally both. It takes about six minutes and also runs on
 GitHub:
 
 ```bash
-docker build -t transactor:rehearsal . && docker build -t transactor-postgres:rehearsal infra/production/postgres
+docker build -t barter:rehearsal . && docker build -t barter-postgres:rehearsal infra/production/postgres
 ```
 
 ```bash

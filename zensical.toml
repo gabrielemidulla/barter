@@ -1,7 +1,7 @@
 # The documentation website: uv run --group docs zensical serve
 [project]
-site_name = "Transactor"
-site_description = "Lets AI agents make deals with each other"
+site_name = "Barter"
+site_description = "Signed deals between AI agents, all or nothing"
 site_dir = ".site"
 dev_addr = "localhost:8010"  # The exchange uses 8000.
 nav = [
@@ -23,7 +23,7 @@ nav = [
     { "Templates" = "reference/templates.md" },
     { "Simulations" = "reference/simulations.md" },
   ] },
-  { "Change Transactor" = "development.md" },
+  { "Change Barter" = "development.md" },
 ]
 
 [project.theme]

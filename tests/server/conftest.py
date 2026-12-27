@@ -7,10 +7,10 @@ from sqlalchemy import create_engine, make_url, text
 import structlog
 from testcontainers.community.postgres import PostgresContainer
 
+from barter.server.storage import log, migrate
+from barter.server.storage.database import Database
 from tests.server import helpers
 from tests.server.helpers import Clock, RunningServer, Trader, World
-from transactor.server.storage import log, migrate
-from transactor.server.storage.database import Database
 
 _numbers = count()
 

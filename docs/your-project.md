@@ -1,6 +1,6 @@
 # Use it in your company
 
-Start a project of your own that uses Transactor as a library. You don't need a
+Start a project of your own that uses Barter as a library. You don't need a
 fork: your kinds of deal, agents and settings are all outside of it. So an
 update is one changed version number, and never a merge.
 
@@ -18,7 +18,7 @@ update is one changed version number, and never a merge.
 
 ```text
 ticket-shop/
-  pyproject.toml            Names your deals and the version of Transactor.
+  pyproject.toml            Names your deals and the version of Barter.
   ticket_shop/
     event_ticket.py         A kind of deal.
     agents.py               Two agents to try it with.
@@ -31,7 +31,7 @@ Copy it, and name the version you want in `pyproject.toml`:
 
 ```toml
 [tool.uv.sources]
-transactor = { git = "https://github.com/gabrielemidulla/transactor", tag = "v0.1.0" }
+barter = { git = "https://github.com/gabrielemidulla/transactor", tag = "v0.1.0" }
 ```
 
 ## 2. Write your deal
@@ -47,22 +47,22 @@ Then see how it does with many agents, as in [Run a simulation](simulation.md).
 This needs a Postgres, such as the one that `docker compose up` starts:
 
 ```bash
-uv run transactor simulate simulation.yaml --server postgresql+psycopg://transactor:dev@localhost:5433/transactor
+uv run barter simulate simulation.yaml --server postgresql+psycopg://barter:dev@localhost:5433/barter
 ```
 
 ## 3. Run the exchange with it
 
-Build the image of Transactor in its folder. Yours starts from it:
+Build the image of Barter in its folder. Yours starts from it:
 
 ```bash
-docker build -t transactor:0.1.0 .
+docker build -t barter:0.1.0 .
 ```
 
 If Docker cannot find this image later, your builder does not see local images.
 Set `BUILDX_BUILDER=default`, or push the image to your registry.
 
 Copy the folder `infra` and `compose.yaml` into your project. In
-`infra/development/compose.yaml`, change every `transactor:dev` to a
+`infra/development/compose.yaml`, change every `barter:dev` to a
 name of your own. In
 `infra/development/exchange.yaml`, add your deal and its services:
 

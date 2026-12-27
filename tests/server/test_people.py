@@ -6,22 +6,22 @@ from typing import Any
 
 import pytest
 
-from tests.helpers import EXCHANGE
-from tests.server import helpers
-from tests.server.helpers import ORDER, Answer, Person, Principal, Trader, World
-from transactor.protocol import key_claims
-from transactor.protocol.api import JoinCode, Label
-from transactor.protocol.changes import (
+from barter.protocol import key_claims
+from barter.protocol.api import JoinCode, Label
+from barter.protocol.changes import (
     AddAgent,
     AddStockSystem,
     GiveMandate,
     RemoveStockSystem,
     ReplaceLostKey,
 )
-from transactor.protocol.ids import TemplateName
-from transactor.protocol.keys import PrivateKey
-from transactor.server.operations import agreements, catalog
-from transactor.server.storage import log
+from barter.protocol.ids import TemplateName
+from barter.protocol.keys import PrivateKey
+from barter.server.operations import agreements, catalog
+from barter.server.storage import log
+from tests.helpers import EXCHANGE
+from tests.server import helpers
+from tests.server.helpers import ORDER, Answer, Person, Principal, Trader, World
 
 
 def _replacement(

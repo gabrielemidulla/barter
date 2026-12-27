@@ -40,7 +40,7 @@
   ],
   "envelope": {
     "value": {
-      "format": "transactor.envelope.v1",
+      "format": "barter.envelope.v1",
       "exchange": "exc_example",
       "transaction": "txn_example",
       "template": {
@@ -60,12 +60,12 @@
           "principal": "prn_nova"
         }
       ],
-      "content": "5b4b21e5059a2d133f2108877815e8870ad4d94579161296ccc734cf6c43c21b",
+      "content": "6c4a07a83ed9d81d3d05c19d5f40d5d017832c4e83ff2534a9fee8e21e0807af",
       "expires_at": "2026-12-27T09:00:00.000000Z",
       "link": null
     },
-    "kind": "transactor.envelope.v1",
-    "sha256": "62049c54cfcaa2567184e489294697d31995da71617257b08eb07868d73f3e69"
+    "kind": "barter.envelope.v1",
+    "sha256": "8640856ef3a1099dd69328f3721dcf556981f8b29d502d1656bcdd66f8854c60"
   },
   "content": {
     "value": {
@@ -82,7 +82,7 @@
       },
       "salt": "5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a"
     },
-    "kind": "transactor.content.v1",
-    "sha256": "5b4b21e5059a2d133f2108877815e8870ad4d94579161296ccc734cf6c43c21b"
+    "kind": "barter.content.v1",
+    "sha256": "6c4a07a83ed9d81d3d05c19d5f40d5d017832c4e83ff2534a9fee8e21e0807af"
   }
 }

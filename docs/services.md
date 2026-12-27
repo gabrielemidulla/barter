@@ -31,10 +31,10 @@ These commands need the same settings as the server, so run them where the
 worker runs:
 
 ```bash
-docker compose exec worker transactor show
+docker compose exec worker barter show
 ```
 
-`transactor show <transaction>` lists each step and what you can do. If the
-service works again, `transactor ask-again <transaction>` lets the worker look
+`barter show <transaction>` lists each step and what you can do. If the
+service works again, `barter ask-again <transaction>` lets the worker look
 the call up. Otherwise find out yourself what happened, and record it with
-`transactor settle`.
+`barter settle`.

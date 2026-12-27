@@ -8,7 +8,7 @@ from itertools import count
 
 from sqlalchemy import create_engine, make_url, text
 
-from transactor.server.storage.database import Database
+from barter.server.storage.database import Database
 
 _numbers = count()
 

@@ -8,6 +8,21 @@ from datetime import timedelta
 
 import pytest
 
+from barter.core import template
+from barter.core.template import (
+    Account,
+    Action,
+    Asset,
+    Call,
+    Escrow,
+    Move,
+    OriginalEscrow,
+    Request,
+    TemplateError,
+    Unlock,
+)
+from barter.protocol.amounts import Amount, Money
+from barter.protocol.ids import AccountName, Name, RoleName, ServiceName
 from tests import helpers
 from tests.helpers import (
     BUDGET,
@@ -20,21 +35,6 @@ from tests.helpers import (
     OrderTerms,
     PurchaseOrder,
 )
-from transactor.core import template
-from transactor.core.template import (
-    Account,
-    Action,
-    Asset,
-    Call,
-    Escrow,
-    Move,
-    OriginalEscrow,
-    Request,
-    TemplateError,
-    Unlock,
-)
-from transactor.protocol.amounts import Amount, Money
-from transactor.protocol.ids import AccountName, Name, RoleName, ServiceName
 
 ONE = Amount(1)
 STOCK = Asset(SELLER, SENSOR)

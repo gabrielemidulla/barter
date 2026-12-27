@@ -1,5 +1,5 @@
 # What a real operator already has: a login provider, outside services and a place for backups.
-name: transactor-e2e-helpers
+name: barter-e2e-helpers
 services:
   auth:
     image: quay.io/keycloak/keycloak:26.4
@@ -13,18 +13,18 @@ services:
     ports: ["127.0.0.1:18765:8080"]
     networks: [helpers]
   services:
-    image: transactor:rehearsal
+    image: barter:rehearsal
     command: [fake-services, --host, 0.0.0.0]
     ports: ["127.0.0.1:18001:8001"]
     networks: [helpers]
   storage:
-    image: transactor-postgres:rehearsal
+    image: barter-postgres:rehearsal
     entrypoint: [chown, "postgres:postgres", /backups]
     volumes: ["backups:/backups"]
     networks: [between]
 networks:
-  helpers: { name: transactor-e2e-helpers }
+  helpers: { name: barter-e2e-helpers }
   # Only the two databases reach each other here, as over a private network.
-  between: { name: transactor-e2e-between }
+  between: { name: barter-e2e-between }
 volumes:
-  backups: { name: transactor-e2e-backups }
+  backups: { name: barter-e2e-backups }

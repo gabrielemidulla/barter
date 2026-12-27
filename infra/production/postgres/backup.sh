@@ -16,7 +16,7 @@ report() {
             \"resource\": {\"attributes\": [
                 {\"key\": \"service.name\", \"value\": {\"stringValue\": \"backup\"}}]},
             \"scopeMetrics\": [{\"metrics\": [{
-                \"name\": \"transactor.backup.age\", \"unit\": \"s\",
+                \"name\": \"barter.backup.age\", \"unit\": \"s\",
                 \"gauge\": {\"dataPoints\": [{
                     \"asDouble\": $(($(date +%s) - last)),
                     \"timeUnixNano\": \"$(date +%s)000000000\"}]}}]}]}]}" \

@@ -3,15 +3,15 @@
 #   API       http://localhost:8000/docs
 #   Login     http://localhost:8765
 #   Grafana   http://localhost:8766
-name: transactor
+name: barter
 
 x-exchange: &exchange
-  image: transactor:dev
+  image: barter:dev
   environment:
-    TRANSACTOR_SETTINGS_FILE: /etc/transactor/exchange.yaml
-    TRANSACTOR_DATABASE_URL: postgresql+psycopg://transactor_api:dev@postgres/transactor
+    BARTER_SETTINGS_FILE: /etc/barter/exchange.yaml
+    BARTER_DATABASE_URL: postgresql+psycopg://barter_api:dev@postgres/barter
   volumes:
-    - ./exchange.yaml:/etc/transactor/exchange.yaml:ro
+    - ./exchange.yaml:/etc/barter/exchange.yaml:ro
     - keys:/keys:ro
   read_only: true
   cap_drop: [ALL]
@@ -23,7 +23,7 @@ services:
   postgres:
     image: postgres:18-alpine
     environment:
-      POSTGRES_USER: transactor
+      POSTGRES_USER: barter
       POSTGRES_PASSWORD: dev
     volumes:
       - database:/var/lib/postgresql
@@ -31,36 +31,36 @@ services:
     ports: ["127.0.0.1:5433:5432"]
     healthcheck:
       # Without -h it would report ready while the first start is still creating accounts.
-      test: pg_isready -h 127.0.0.1 -U transactor
+      test: pg_isready -h 127.0.0.1 -U barter
       interval: 2s
       retries: 30
 
   migrate:
     build: ../..
-    image: transactor:dev
+    image: barter:dev
     command: [migrate]
     environment:
-      TRANSACTOR_DATABASE_URL: postgresql+psycopg://transactor:dev@postgres/transactor
-      TRANSACTOR_API_ACCOUNT: transactor_api
+      BARTER_DATABASE_URL: postgresql+psycopg://barter:dev@postgres/barter
+      BARTER_API_ACCOUNT: barter_api
     depends_on:
       postgres: { condition: service_healthy }
 
   # Creates what a new exchange needs, and changes nothing on later starts.
   prepare:
-    image: transactor:dev
+    image: barter:dev
     user: root
     entrypoint: [sh, -ec]
     command:
       - |
-        [ -f /keys/receipts.json ] || transactor create-key /keys/receipts.json
+        [ -f /keys/receipts.json ] || barter create-key /keys/receipts.json
         chown 10001 /keys/receipts.json
-        transactor publish
-        transactor add-principal --operator 00000000-0000-4000-8000-000000000001
+        barter publish
+        barter add-principal --operator 00000000-0000-4000-8000-000000000001
     environment:
-      TRANSACTOR_SETTINGS_FILE: /etc/transactor/exchange.yaml
-      TRANSACTOR_DATABASE_URL: postgresql+psycopg://transactor_api:dev@postgres/transactor
+      BARTER_SETTINGS_FILE: /etc/barter/exchange.yaml
+      BARTER_DATABASE_URL: postgresql+psycopg://barter_api:dev@postgres/barter
     volumes:
-      - ./exchange.yaml:/etc/transactor/exchange.yaml:ro
+      - ./exchange.yaml:/etc/barter/exchange.yaml:ro
       - keys:/keys
     depends_on:
       migrate: { condition: service_completed_successfully }
@@ -82,7 +82,7 @@ services:
   #   curl localhost:8001/payments/faults --json '{"faults": ["fail"]}'
   # Other faults: lose-call, lose-answer, take-time. It forgets everything on a restart.
   fake-services:
-    image: transactor:dev
+    image: barter:dev
     command: [fake-services, --host, 0.0.0.0]
     ports: ["127.0.0.1:8001:8001"]
     depends_on:
@@ -100,7 +100,7 @@ services:
     ports: ["127.0.0.1:8765:8080"]
 
   # Grafana, with everything that stores traces and numbers. Simulations send theirs here too:
-  #   transactor simulate ... --telemetry-url http://localhost:4318
+  #   barter simulate ... --telemetry-url http://localhost:4318
   grafana:
     image: grafana/otel-lgtm:0.44.0@sha256:9fe7517699e00adb1573b52f5c6217813b1360090629e1f115e2d9f5721a53a2
     environment: { GF_PATHS_PROVISIONING: /provisioning }

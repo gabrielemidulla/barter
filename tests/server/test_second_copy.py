@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import Connection, text
 from testcontainers.community.postgres import PostgresContainer
 
-from transactor.server.storage.database import Database, NoCopyError
+from barter.server.storage.database import Database, NoCopyError
 
 
 @pytest.fixture

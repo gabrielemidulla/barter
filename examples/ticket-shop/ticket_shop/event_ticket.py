@@ -4,7 +4,7 @@ from collections.abc import Mapping, Sequence
 from datetime import timedelta
 from typing import Annotated, override
 
-from transactor.templates import (
+from barter.templates import (
     PERSONAL,
     Account,
     AccountName,

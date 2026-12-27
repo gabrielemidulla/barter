@@ -6,17 +6,17 @@ import stat
 import httpx2
 import pytest
 
+from barter.connector import joining, login
+from barter.connector.agent_folder import AgentFolder
+from barter.connector.errors import ConnectorError, ExchangeError
+from barter.protocol.api import Label, RequestId
+from barter.protocol.changes import ReplaceLostKey, Revoke
+from barter.protocol.ids import RoleName, TemplateName
+from barter.protocol.keys import PrivateKey
 from tests.connector import helpers
 from tests.connector.helpers import ORDER, Machine
 from tests.server import helpers as server_helpers
 from tests.server.helpers import World
-from transactor.connector import joining, login
-from transactor.connector.agent_folder import AgentFolder
-from transactor.connector.errors import ConnectorError, ExchangeError
-from transactor.protocol.api import Label, RequestId
-from transactor.protocol.changes import ReplaceLostKey, Revoke
-from transactor.protocol.ids import RoleName, TemplateName
-from transactor.protocol.keys import PrivateKey
 
 
 def test_only_the_owner_of_the_folder_can_read_it(

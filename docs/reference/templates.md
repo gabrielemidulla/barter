@@ -2,7 +2,7 @@
 
 [Write a kind of deal](../templates.md) shows how all of this fits together.
 
-::: transactor.templates
+::: barter.templates
     options:
       show_root_heading: false
       show_root_toc_entry: false

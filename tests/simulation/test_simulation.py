@@ -14,24 +14,24 @@ import pytest
 from sqlalchemy import Connection, create_engine, select, text, update
 from typer.testing import CliRunner, Result
 
-from transactor.cli import app
-from transactor.core import transitions
-from transactor.core.deal import Deal
-from transactor.core.ledger import Release
-from transactor.protocol import receipts
-from transactor.protocol.amounts import Amount
-from transactor.protocol.ids import AssetName, TransactionId
-from transactor.protocol.receipts import Outcome
-from transactor.server import template_library
-from transactor.server.operations import agreements
-from transactor.server.storage import jobs, tables
-from transactor.server.storage.log import START, Entry
-from transactor.simulation import audit, report, runs, scenario
-from transactor.simulation.engine import EXCHANGE, Participant, Simulation
-from transactor.simulation.fake_services import Fault
-from transactor.simulation.scenario import Scenario
-from transactor.templates.listing import Listing
-from transactor.templates.purchase_order import PAYMENTS
+from barter.cli import app
+from barter.core import transitions
+from barter.core.deal import Deal
+from barter.core.ledger import Release
+from barter.protocol import receipts
+from barter.protocol.amounts import Amount
+from barter.protocol.ids import AssetName, TransactionId
+from barter.protocol.receipts import Outcome
+from barter.server import template_library
+from barter.server.operations import agreements
+from barter.server.storage import jobs, tables
+from barter.server.storage.log import START, Entry
+from barter.simulation import audit, report, runs, scenario
+from barter.simulation.engine import EXCHANGE, Participant, Simulation
+from barter.simulation.fake_services import Fault
+from barter.simulation.scenario import Scenario
+from barter.templates.listing import Listing
+from barter.templates.purchase_order import PAYMENTS
 
 SIMULATIONS = Path(__file__).parents[2] / "examples" / "simulations"
 MARKET = str(SIMULATIONS / "market.yaml")
@@ -302,7 +302,7 @@ def test_stopping_it_leaves_no_database(
     # so would its child.
     program = (
         "import signal; signal.signal(signal.SIGINT,"
-        " signal.default_int_handler); from transactor.cli import app; app()"
+        " signal.default_int_handler); from barter.cli import app; app()"
     )
     command = [sys.executable, "-c", program]
     process = subprocess.Popen(  # noqa: S603
@@ -382,7 +382,7 @@ def test_the_template_command(
 
     (tmp_path / "my_deals.py").write_text(
         "from dataclasses import replace\n"
-        "from transactor.simulation.template_check.examples import ("
+        "from barter.simulation.template_check.examples import ("
         "LISTING, REFUND)\n"
         "GOOD = LISTING\n"
         "BAD = replace(REFUND, after=LISTING)\n"

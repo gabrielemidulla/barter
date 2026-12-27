@@ -3,11 +3,11 @@ exchange_id: exc_example
 operator: prn_operator
 
 # Your login provider: any OpenID Connect provider. See "The login provider" in docs/production.md.
-login_issuer: https://login.example.com/realms/transactor
-login_audience: transactor
-login_keys_url: https://login.example.com/realms/transactor/protocol/openid-connect/certs
-login_page_url: https://login.example.com/realms/transactor/protocol/openid-connect/auth
-login_token_url: https://login.example.com/realms/transactor/protocol/openid-connect/token
+login_issuer: https://login.example.com/realms/barter
+login_audience: barter
+login_keys_url: https://login.example.com/realms/barter/protocol/openid-connect/certs
+login_page_url: https://login.example.com/realms/barter/protocol/openid-connect/auth
+login_token_url: https://login.example.com/realms/barter/protocol/openid-connect/token
 
 # The kinds of deal that agents can make here.
 templates: [purchase-order, refund]

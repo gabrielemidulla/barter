@@ -2,12 +2,12 @@
 
 import pytest
 
+from barter.connector.views import limits
+from barter.protocol.amounts import Amount, Quantity
+from barter.protocol.api import MandateInfo
+from barter.protocol.canonical import Digest
+from barter.protocol.ids import Currency
 from tests.helpers import NOW
-from transactor.connector.views import limits
-from transactor.protocol.amounts import Amount, Quantity
-from transactor.protocol.api import MandateInfo
-from transactor.protocol.canonical import Digest
-from transactor.protocol.ids import Currency
 
 
 @pytest.mark.parametrize(

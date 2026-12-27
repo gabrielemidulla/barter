@@ -19,6 +19,49 @@ from joserfc.jwk import KeySet, OKPKey
 from pydantic import JsonValue
 import uvicorn
 
+from barter.protocol import canonical, changes, key_claims, statements
+from barter.protocol import messages as protocol_messages
+from barter.protocol.api import (
+    ApproveTransaction,
+    ChangeAsset,
+    JoinCode,
+    Label,
+    LoginInfo,
+)
+from barter.protocol.canonical import Digest
+from barter.protocol.changes import (
+    AddAgent,
+    ApproveDeal,
+    Change,
+    ChangeUnits,
+    GiveMandate,
+    ReviewDeals,
+    Revoke,
+)
+from barter.protocol.envelope import Envelope, Suggestion
+from barter.protocol.ids import (
+    AgentId,
+    PrincipalId,
+    ServiceName,
+    TransactionId,
+)
+from barter.protocol.keys import PrivateKey, PublicKey, Token
+from barter.protocol.messages import (
+    Base64,
+    FileInfo,
+    FileName,
+    Message,
+    MessageText,
+)
+from barter.protocol.statements import AGREEING, StatementKind
+from barter.server.api import app
+from barter.server.api.dependencies import Services
+from barter.server.api.rate_limit import RateLimit
+from barter.server.exchange import Exchange
+from barter.server.logins import LoginPage, Logins
+from barter.server.operations import catalog, people
+from barter.server.storage.database import Database
+from barter.server.template_library import Library
 from tests.helpers import (
     ALL_TEMPLATES,
     EXCHANGE,
@@ -32,49 +75,6 @@ from tests.helpers import (
     UnlockWork,
 )
 from tests.server.login_provider import LoginProvider
-from transactor.protocol import canonical, changes, key_claims, statements
-from transactor.protocol import messages as protocol_messages
-from transactor.protocol.api import (
-    ApproveTransaction,
-    ChangeAsset,
-    JoinCode,
-    Label,
-    LoginInfo,
-)
-from transactor.protocol.canonical import Digest
-from transactor.protocol.changes import (
-    AddAgent,
-    ApproveDeal,
-    Change,
-    ChangeUnits,
-    GiveMandate,
-    ReviewDeals,
-    Revoke,
-)
-from transactor.protocol.envelope import Envelope, Suggestion
-from transactor.protocol.ids import (
-    AgentId,
-    PrincipalId,
-    ServiceName,
-    TransactionId,
-)
-from transactor.protocol.keys import PrivateKey, PublicKey, Token
-from transactor.protocol.messages import (
-    Base64,
-    FileInfo,
-    FileName,
-    Message,
-    MessageText,
-)
-from transactor.protocol.statements import AGREEING, StatementKind
-from transactor.server.api import app
-from transactor.server.api.dependencies import Services
-from transactor.server.api.rate_limit import RateLimit
-from transactor.server.exchange import Exchange
-from transactor.server.logins import LoginPage, Logins
-from transactor.server.operations import catalog, people
-from transactor.server.storage.database import Database
-from transactor.server.template_library import Library
 
 PAYMENTS, FULFILMENT = ServiceName("payments"), ServiceName("fulfilment")
 CREDITS_LIMIT: dict[str, JsonValue] = {
@@ -83,7 +83,7 @@ CREDITS_LIMIT: dict[str, JsonValue] = {
     "per_period": "90000",
 }
 ADDRESSES = {PAYMENTS: "https://pay.test", FULFILMENT: "https://ship.test"}
-ISSUER, AUDIENCE = "https://login.test", "transactor"
+ISSUER, AUDIENCE = "https://login.test", "barter"
 ORDER: dict[str, JsonValue] = {
     "item": "sensor",
     "quantity": "50",
@@ -529,7 +529,7 @@ class RunningServer(Running):
                 login_page=LoginPage(
                     address="https://login.test/page",
                     token_url=f"{self.login_provider.url}/token",
-                    client="transactor",
+                    client="barter",
                     public_url=url,
                 ),
                 rate_limit=RateLimit(requests_per_second),

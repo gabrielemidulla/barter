@@ -20,11 +20,11 @@ once the copy is back.
 Build both images on both machines, or pull them from a registry of your own:
 
 ```bash
-docker build -t transactor:0.1.0 .
+docker build -t barter:0.1.0 .
 ```
 
 ```bash
-docker build -t transactor-postgres infra/production/postgres
+docker build -t barter-postgres infra/production/postgres
 ```
 
 In `infra/production/`, copy these two and fill them in:
@@ -36,7 +36,7 @@ In `infra/production/`, copy these two and fill them in:
 Neither holds a secret. Then create the secrets:
 
 ```bash
-TRANSACTOR_IMAGE=transactor:0.1.0 infra/production/create-secrets.sh
+BARTER_IMAGE=barter:0.1.0 infra/production/create-secrets.sh
 ```
 
 This never overwrites a secret that exists. Afterwards:
@@ -58,12 +58,12 @@ Any OpenID Connect provider works if it can do the following.
 `infra/development/realm.json` is a complete example for Keycloak, but
 **do not use that file**: its passwords are public.
 
-- It puts `transactor` into the `aud` of access tokens.
-- It knows a client named `transactor` that may return to `https://<your
+- It puts `barter` into the `aud` of access tokens.
+- It knows a client named `barter` that may return to `https://<your
   domain>/confirm/login`, with PKCE. It accepts each login code only once.
 - Agents can register themselves as clients that log in with a key
   (`private_key_jwt`). If you do not want that, register each one by hand with
-  what `transactor login-key` prints.
+  what `barter login-key` prints.
 - Access tokens are valid for a few minutes only. The exchange cannot take one
   back.
 
@@ -130,7 +130,7 @@ Before the first real deal:
 
 ## Updating
 
-Build or pull the new image and change `TRANSACTOR_IMAGE` in `.env` on both
+Build or pull the new image and change `BARTER_IMAGE` in `.env` on both
 machines. Then, on the first one:
 
 ```bash
@@ -154,23 +154,23 @@ the old one installed until its open deals have ended.
 ## Without these files
 
 The exchange itself needs only Postgres 18 and the settings in
-`server/settings.py`. `TRANSACTOR_SETTINGS_FILE` names the YAML file, and an
-environment variable such as `TRANSACTOR_OPERATOR` wins over it. On another platform, or with a managed database, make sure
+`server/settings.py`. `BARTER_SETTINGS_FILE` names the YAML file, and an
+environment variable such as `BARTER_OPERATOR` wins over it. On another platform, or with a managed database, make sure
 of the following:
 
-- `TRANSACTOR_NEEDS_SECOND_COPY=true`, and Postgres waits for a copy that
+- `BARTER_NEEDS_SECOND_COPY=true`, and Postgres waits for a copy that
   confirms each write (`synchronous_standby_names`). Set `synchronous_commit` to
   `local`, because the exchange itself says when to wait. Many managed databases
   replicate **below** Postgres, on the level of disks. Then this setting cannot
   see the copy. Only turn it off if your provider promises that a confirmed
   write survives the loss of a machine.
 - The API and the worker use an account that is not the owner of the tables.
-  `transactor migrate` limits it if `TRANSACTOR_API_ACCOUNT` names it.
+  `barter migrate` limits it if `BARTER_API_ACCOUNT` names it.
 - The database notices a restore by itself only if Postgres starts a new
-  timeline. If you bring back a **snapshot of a disk**, run `transactor recover
+  timeline. If you bring back a **snapshot of a disk**, run `barter recover
   start` before anything else starts.
 - Something collects standard output (logs), and the numbers and traces sent to
-  `TRANSACTOR_TELEMETRY_URL`. `monitoring/alerts.yaml` says which numbers have
+  `BARTER_TELEMETRY_URL`. `monitoring/alerts.yaml` says which numbers have
   to wake someone.
 
 ## How it is protected

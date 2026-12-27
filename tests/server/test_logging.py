@@ -1,7 +1,7 @@
 import pytest
 import structlog
 
-from transactor.server import observability
+from barter.server import observability
 
 
 def test_logs_never_show_the_values_of_variables(

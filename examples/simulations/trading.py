@@ -10,17 +10,17 @@ from typing import Any, Literal
 
 from pydantic import JsonValue
 
-from transactor.protocol.amounts import Amount
-from transactor.protocol.ids import AssetId, AssetName, RoleName
-from transactor.simulation import measures
-from transactor.simulation.agents.trader import Trader
-from transactor.simulation.engine import (
+from barter.protocol.amounts import Amount
+from barter.protocol.ids import AssetId, AssetName, RoleName
+from barter.simulation import measures
+from barter.simulation.agents.trader import Trader
+from barter.simulation.engine import (
     OPERATOR,
     START,
     Participant,
     Simulation,
 )
-from transactor.templates.trade import Trade
+from barter.templates.trade import Trade
 
 SHARE = AssetId.of(OPERATOR, AssetName("share"))
 CREDITS = AssetId.of(OPERATOR, AssetName("credits"))

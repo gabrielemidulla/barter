@@ -15,12 +15,12 @@ services:
 agents:
   shop:
     count: 6
-    policy: transactor.simulation.agents.market:Shop
+    policy: barter.simulation.agents.market:Shop
     settings: {changes_mind: 0.04}
     limits: [EUR:50000:500000, credits@operator:50000:500000]
   buyer:
     count: 6
-    policy: transactor.simulation.agents.market:Buyer
+    policy: barter.simulation.agents.market:Buyer
     settings: {changes_mind: 0.04}
     listed: false
     has: {credits@operator: 1000}
