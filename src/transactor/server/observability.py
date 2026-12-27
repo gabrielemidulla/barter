@@ -29,12 +29,15 @@ from structlog.typing import EventDict
 _EVERY_MILLISECONDS = 15_000
 
 
-def send_telemetry(service: str, collector: str | None) -> Callable[[], None]:
+def send_telemetry(
+    service: str, collector: str | None, *, most_waiting: int = 2048
+) -> Callable[[], None]:
     """Send numbers and traces to the collector. Does nothing if it is None.
 
     Args:
         service: The name that this process reports.
         collector: Base address of an OpenTelemetry collector over HTTP.
+        most_waiting: More spans than this are dropped instead of sent.
 
     Returns:
         A function that sends at once what is still waiting.
@@ -53,7 +56,10 @@ def send_telemetry(service: str, collector: str | None) -> Callable[[], None]:
     metrics.set_meter_provider(counting)
     tracing = TracerProvider(resource=resource)
     tracing.add_span_processor(
-        BatchSpanProcessor(OTLPSpanExporter(f"{collector}/v1/traces"))
+        BatchSpanProcessor(
+            OTLPSpanExporter(f"{collector}/v1/traces"),
+            max_queue_size=most_waiting,
+        )
     )
     trace.set_tracer_provider(tracing)
 

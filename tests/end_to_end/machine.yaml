@@ -1,4 +1,4 @@
-# Added to deploy/compose.yaml, so that two "machines" can run on one.
+# Added to infrastructure/production/compose.yaml, so that two "machines" can run on one.
 services:
   api: { networks: [helpers] }
   worker: { networks: [helpers] }

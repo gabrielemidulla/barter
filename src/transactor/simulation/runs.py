@@ -156,7 +156,8 @@ def run_one(run: Run, options: Options) -> Result:
 # A process can run several simulations, but can only start this once.
 @functools.cache
 def _send_telemetry(url: str | None) -> Callable[[], None]:
-    return observability.send_telemetry("simulation", url)
+    # Agents do in seconds what takes days, so far more spans have to wait.
+    return observability.send_telemetry("simulation", url, most_waiting=200_000)
 
 
 def judge(run: Run, simulation: Simulation) -> Result:

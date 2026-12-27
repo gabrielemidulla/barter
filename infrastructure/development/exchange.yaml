@@ -1,0 +1,32 @@
+# The settings of the exchange on a developer's machine.
+exchange_id: exc_dev
+operator: prn_operator
+receipt_key_file: /keys/receipts.json
+public_url: http://localhost:8000
+telemetry_url: http://grafana:4318
+
+login_issuer: http://localhost:8765/realms/transactor
+login_audience: transactor
+login_keys_url: http://auth:8080/realms/transactor/protocol/openid-connect/certs
+login_page_url: http://localhost:8765/realms/transactor/protocol/openid-connect/auth
+login_token_url: http://auth:8080/realms/transactor/protocol/openid-connect/token
+
+templates:
+  - trade
+  - purchase-order
+  - refund
+  - paid-work
+  - release-payment
+  - reclaim-payment
+  - listing
+  - close-listing
+
+services:
+  payments: &pretend
+    address: http://fake-services:8001/payments
+    longest_call_seconds: 5
+    can_look_up: true
+    recognises_repeats: true
+  fulfilment:
+    <<: *pretend
+    address: http://fake-services:8001/fulfilment

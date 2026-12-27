@@ -1,0 +1,118 @@
+# Development only: the passwords are public and the data can be thrown away.
+#   docker compose up --build
+#   API       http://localhost:8000/docs
+#   Login     http://localhost:8765
+#   Grafana   http://localhost:3000
+name: transactor
+
+x-exchange: &exchange
+  image: transactor:dev
+  environment:
+    TRANSACTOR_SETTINGS_FILE: /etc/transactor/exchange.yaml
+    TRANSACTOR_DATABASE_URL: postgresql+psycopg://transactor_api:dev@postgres/transactor
+  volumes:
+    - ./exchange.yaml:/etc/transactor/exchange.yaml:ro
+    - keys:/keys:ro
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  depends_on:
+    prepare: { condition: service_completed_successfully }
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: transactor
+      POSTGRES_PASSWORD: dev
+    volumes:
+      - database:/var/lib/postgresql
+      - ./accounts.sql:/docker-entrypoint-initdb.d/accounts.sql:ro
+    ports: ["127.0.0.1:5433:5432"]
+    healthcheck:
+      # Without -h it would report ready while the first start is still creating accounts.
+      test: pg_isready -h 127.0.0.1 -U transactor
+      interval: 2s
+      retries: 30
+
+  migrate:
+    build: ../..
+    image: transactor:dev
+    command: [migrate]
+    environment:
+      TRANSACTOR_DATABASE_URL: postgresql+psycopg://transactor:dev@postgres/transactor
+      TRANSACTOR_API_ACCOUNT: transactor_api
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  # Creates what a new exchange needs, and changes nothing on later starts.
+  prepare:
+    image: transactor:dev
+    user: root
+    entrypoint: [sh, -ec]
+    command:
+      - |
+        [ -f /keys/receipts.json ] || transactor create-key /keys/receipts.json
+        chown 10001 /keys/receipts.json
+        transactor publish
+        transactor add-principal --operator 00000000-0000-4000-8000-000000000001
+    environment:
+      TRANSACTOR_SETTINGS_FILE: /etc/transactor/exchange.yaml
+      TRANSACTOR_DATABASE_URL: postgresql+psycopg://transactor_api:dev@postgres/transactor
+    volumes:
+      - ./exchange.yaml:/etc/transactor/exchange.yaml:ro
+      - keys:/keys
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  api:
+    <<: *exchange
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+
+  worker:
+    <<: *exchange
+    command: [worker]
+    # Time to finish the current step, so no call is cut off.
+    stop_grace_period: 45s
+
+  # Pretend payments and fulfilment. Make the next call fail with:
+  #   curl localhost:8001/payments/faults --json '{"faults": ["fail"]}'
+  # Other faults: lose-call, lose-answer, take-time. It forgets everything on a restart.
+  fake-services:
+    image: transactor:dev
+    command: [fake-services, --host, 0.0.0.0]
+    ports: ["127.0.0.1:8001:8001"]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+
+  auth:
+    image: quay.io/keycloak/keycloak:26.4
+    command: [start-dev, --import-realm]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: dev
+      KC_HOSTNAME: http://localhost:8765
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+    volumes: ["./realm.json:/opt/keycloak/data/import/realm.json:ro"]
+    ports: ["127.0.0.1:8765:8080"]
+
+  # Grafana, with everything that stores traces and numbers. Simulations send theirs here too:
+  #   transactor simulate ... --telemetry-url http://localhost:4318
+  grafana:
+    image: grafana/otel-lgtm:0.44.0@sha256:9fe7517699e00adb1573b52f5c6217813b1360090629e1f115e2d9f5721a53a2
+    environment: { GF_PATHS_PROVISIONING: /provisioning }
+    volumes:
+      - ./grafana.yaml:/provisioning/datasources/grafana.yaml:ro
+      - ../production/monitoring/dashboards.yaml:/provisioning/dashboards/dashboards.yaml:ro
+      - ../production/monitoring/dashboards:/dashboards/exchange:ro
+      - ./dashboards:/dashboards/simulations:ro
+      - telemetry:/data
+    ports: ["127.0.0.1:3000:3000", "127.0.0.1:4318:4318"]
+
+volumes:
+  database:
+  keys:
+  telemetry:

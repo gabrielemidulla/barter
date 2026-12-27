@@ -1,0 +1,232 @@
+{
+  "uid": "simulations",
+  "title": "Simulations",
+  "description": "What the agents did in each run. The times are those of your clock; the simulated time is a column.",
+  "tags": [
+    "transactor"
+  ],
+  "schemaVersion": 41,
+  "editable": true,
+  "refresh": "30s",
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "type": "query",
+        "name": "run",
+        "label": "Run",
+        "datasource": {
+          "type": "tempo",
+          "uid": "tempo"
+        },
+        "refresh": 2,
+        "sort": 2,
+        "query": {
+          "label": "simulation.run",
+          "refId": "runs",
+          "stream": "",
+          "type": 1
+        },
+        "current": {}
+      },
+      {
+        "type": "textbox",
+        "name": "agent",
+        "label": "Agent",
+        "current": {
+          "text": ".*",
+          "value": ".*"
+        },
+        "query": ".*"
+      }
+    ]
+  },
+  "panels": [
+    {
+      "type": "table",
+      "title": "Runs",
+      "description": "Problems should be 0. Choose a run above to see its turns.",
+      "datasource": {
+        "type": "tempo",
+        "uid": "tempo"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "traceService": true,
+              "Trace Service": true,
+              "traceName": true,
+              "Trace Name": true,
+              "name": true,
+              "Name": true
+            }
+          }
+        }
+      ],
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "tempo"
+          },
+          "queryType": "traceql",
+          "query": "{name=\"simulation\"} | select(span.simulation.run, span.simulation.seed, span.simulation.problems, span.total.dollars, span.total.turns)",
+          "limit": 100,
+          "tableType": "spans"
+        }
+      ],
+      "id": 1
+    },
+    {
+      "type": "table",
+      "title": "Turns",
+      "description": "Those in which the agent did more than look. Click one to see every request, every question to a model and every tool call.",
+      "datasource": {
+        "type": "tempo",
+        "uid": "tempo"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 12
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "traceService": true,
+              "Trace Service": true,
+              "simulation.run": true,
+              "name": true,
+              "Name": true
+            }
+          }
+        }
+      ],
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "tempo"
+          },
+          "queryType": "traceql",
+          "query": "{name=~\"(POST|chat|tools/call).*\"} << {span.simulation.run=\"$run\" && span.simulation.agent=~\"$agent\"} | select(span.simulation.agent, span.simulation.time)",
+          "limit": 500,
+          "tableType": "spans"
+        }
+      ],
+      "id": 2
+    },
+    {
+      "type": "table",
+      "title": "What was refused",
+      "description": "Requests that the exchange did not accept.",
+      "datasource": {
+        "type": "tempo",
+        "uid": "tempo"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 24,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "traceService": true,
+              "Trace Service": true
+            }
+          }
+        }
+      ],
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "tempo"
+          },
+          "queryType": "traceql",
+          "query": "{span.simulation.run=\"$run\"} >> {span.status>=400} | select(span.transaction, span.status)",
+          "limit": 100,
+          "tableType": "spans"
+        }
+      ],
+      "id": 3
+    },
+    {
+      "type": "table",
+      "title": "Questions to models",
+      "description": "With the tokens of each one. Only for agents of the kind ModelAgent.",
+      "datasource": {
+        "type": "tempo",
+        "uid": "tempo"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 29,
+        "w": 24,
+        "h": 9
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "traceService": true,
+              "Trace Service": true
+            }
+          }
+        }
+      ],
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "tempo",
+            "uid": "tempo"
+          },
+          "queryType": "traceql",
+          "query": "{span.simulation.run=\"$run\"} >> {span.gen_ai.usage.input_tokens>0 && name=~\"chat.*\"} | select(span.gen_ai.request.model, span.gen_ai.usage.input_tokens, span.gen_ai.usage.output_tokens)",
+          "limit": 100,
+          "tableType": "spans"
+        }
+      ],
+      "id": 4
+    }
+  ]
+}

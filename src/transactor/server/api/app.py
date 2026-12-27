@@ -85,6 +85,8 @@ def create_app(
                 route = getattr(request.scope.get("route"), "path", "unknown")
                 span.update_name(f"{request.method} {route}")
                 span.set_attribute("status", status)
+                if transaction := request.path_params.get("transaction"):
+                    span.set_attribute("transaction", transaction)
                 _write_request(request, status, time.perf_counter() - started)
         return response
 

@@ -1,0 +1,13 @@
+# Where Grafana reads numbers and traces.
+apiVersion: 1
+datasources:
+  - name: Numbers
+    uid: prometheus
+    type: prometheus
+    url: http://prometheus:9090
+    isDefault: true
+    jsonData: { timeInterval: 15s }
+  - name: Traces
+    uid: tempo
+    type: tempo
+    url: http://tempo:3200

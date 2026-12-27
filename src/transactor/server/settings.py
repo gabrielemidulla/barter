@@ -1,11 +1,22 @@
-"""Settings, read from environment variables. Secrets are read from files."""
+"""The settings of the exchange.
+
+They come from a YAML file. TRANSACTOR_SETTINGS_FILE says where it is. An
+environment variable, such as TRANSACTOR_OPERATOR, wins over the file. Secrets
+are in files of their own.
+"""
 
 from datetime import timedelta
+import os
 from pathlib import Path
 from typing import Self, override
 
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SettingsConfigDict,
+    YamlConfigSettingsSource,
+)
 
 from transactor.core.effects import Service
 from transactor.protocol.ids import ExchangeId, PrincipalId, ServiceName
@@ -17,6 +28,7 @@ from transactor.server.template_library import Library
 from transactor.server.worker.adapters import Adapter, HttpAdapter
 
 _SECRETS = Path("/run/secrets")
+_SETTINGS_FILE = "TRANSACTOR_SETTINGS_FILE"
 
 
 class DatabaseSettings(BaseSettings):
@@ -43,8 +55,25 @@ class DatabaseSettings(BaseSettings):
     needs_second_copy: bool = False
 
     @classmethod
+    @override
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """The first one that has a setting wins."""
+        sources = (init_settings, env_settings, file_secret_settings)
+        name = os.environ.get(_SETTINGS_FILE)
+        return (
+            sources if name is None else (*sources, _read(settings_cls, name))
+        )
+
+    @classmethod
     def load(cls) -> Self:
-        """Read the environment, and secrets from /run/secrets."""
+        """Read the settings file, the environment, and /run/secrets."""
         folder = _SECRETS if _SECRETS.is_dir() else None
         return cls(_secrets_dir=folder)  # pyright: ignore[reportCallIssue]
 
@@ -217,3 +246,22 @@ class WorkerSettings(Settings):
             )
             for name, service in self.services.items()
         }
+
+
+def _read(settings: type[BaseSettings], name: str) -> YamlConfigSettingsSource:
+    """The settings in this file.
+
+    Raises:
+        ValueError: The file does not exist, or has a field that nothing reads.
+    """
+    if not Path(name).is_file():
+        raise ValueError(f"there is no settings file at {name}")
+    source = YamlConfigSettingsSource(settings, yaml_file=name)
+    known = {
+        field
+        for kind in (MigrationSettings, ServerSettings, WorkerSettings)
+        for field in kind.model_fields
+    }
+    if unknown := source.yaml_data.keys() - known:
+        raise ValueError(f"{name} has unknown settings: {sorted(unknown)}")
+    return source

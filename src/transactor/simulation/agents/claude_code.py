@@ -3,8 +3,9 @@
 from dataclasses import dataclass, field
 import json
 import os
-from typing import override
+from typing import Any, override
 
+from transactor.simulation.agents import tasks
 from transactor.simulation.agents.command import CommandAgent
 from transactor.simulation.engine import Participant
 
@@ -12,7 +13,8 @@ _WITH_TOOLS_ONLY = [
     "claude",
     "-p",
     "{message}",
-    "--output-format=json",
+    "--output-format=stream-json",
+    "--verbose",
     "--restricted",
     "--strict-mcp-config",
     "--mcp-config",
@@ -60,18 +62,41 @@ class ClaudeCode(CommandAgent):
 
     @override
     def write_down(self, me: Participant, output: str) -> None:
-        try:
-            result = json.loads(output)
-        except ValueError:
-            super().write_down(me, output)
-            return
-        super().write_down(me, str(result.get("result", "")))
-        usage = result.get("usage", {})
-        me.numbers["dollars"] += result.get("total_cost_usd", 0)
-        me.numbers["cached-tokens"] += usage.get("cache_read_input_tokens", 0)
-        me.numbers["output-tokens"] += usage.get("output_tokens", 0)
-        me.numbers["input-tokens"] += (
-            usage.get("input_tokens", 0)
-            + usage.get("cache_read_input_tokens", 0)
-            + usage.get("cache_creation_input_tokens", 0)
-        )
+        for line in output.splitlines():
+            event = json.loads(line)
+            if event["type"] in ("assistant", "user"):
+                _write_message(me, event["message"]["content"])
+            elif event["type"] == "result":
+                _count(me, event)
+
+
+def _write_message(
+    me: Participant, content: str | list[dict[str, Any]]
+) -> None:
+    if isinstance(content, str):
+        return
+    for part in content:
+        match part["type"]:
+            case "text":
+                me.story.append(f"**{me.name}:** {part['text']}")
+            case "tool_use":
+                tool = part["name"].removeprefix("mcp__transactor__")
+                tasks.note_call(me, tool, part["input"])
+            case "tool_result":
+                answer = part["content"]
+                if not isinstance(answer, str):
+                    answer = "\n".join(each.get("text", "") for each in answer)
+                refused = part.get("is_error", False)
+                tasks.note_answer(me, answer, refused=refused)
+            case _:
+                pass
+
+
+def _count(me: Participant, result: dict[str, Any]) -> None:
+    usage = result["usage"]
+    cached = usage["cache_read_input_tokens"]
+    new = usage["input_tokens"] + usage["cache_creation_input_tokens"]
+    me.numbers["dollars"] += result["total_cost_usd"]
+    me.numbers["cached-tokens"] += cached
+    me.numbers["input-tokens"] += new + cached
+    me.numbers["output-tokens"] += usage["output_tokens"]

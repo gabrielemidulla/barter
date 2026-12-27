@@ -7,7 +7,6 @@ from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime
-import json
 import os
 from pathlib import Path
 import random
@@ -21,6 +20,7 @@ import httpx2
 import pytest
 from sqlalchemy import make_url, text
 from typer.testing import CliRunner, Result
+import yaml
 
 from tests.server import helpers
 from tests.server.helpers import (
@@ -48,6 +48,12 @@ class Setup:
     payments: FakeService
     fulfilment: FakeService
     environment: dict[str, str]
+
+    def change_settings(self, old: str, new: str) -> None:
+        file = Path(self.environment["TRANSACTOR_SETTINGS_FILE"])
+        text = file.read_text()
+        assert old in text
+        file.write_text(text.replace(old, new))
 
     def run(self, *arguments: str) -> Result:
         return CliRunner().invoke(app, list(arguments), env=self.environment)
@@ -104,23 +110,26 @@ def setup(database: Database, tmp_path: Path) -> Iterator[Setup]:
         url = make_url(database.engine.url).render_as_string(
             hide_password=False
         )
+        settings = {
+            "exchange_id": str(EXCHANGE),
+            "operator": str(OPERATOR_ID),
+            "receipt_key_file": str(key),
+            "templates": ["purchase-order", "refund"],
+            "services": {
+                str(name): {
+                    "address": address,
+                    "longest_call_seconds": 1,
+                    "can_look_up": True,
+                    "recognises_repeats": True,
+                }
+                for name, address in addresses.items()
+            },
+        }
+        file = tmp_path / "exchange.yaml"
+        file.write_text(yaml.safe_dump(settings))
         environment = {
             "TRANSACTOR_DATABASE_URL": url,
-            "TRANSACTOR_EXCHANGE_ID": EXCHANGE,
-            "TRANSACTOR_OPERATOR": OPERATOR_ID,
-            "TRANSACTOR_RECEIPT_KEY_FILE": str(key),
-            "TRANSACTOR_TEMPLATES": json.dumps(["purchase-order", "refund"]),
-            "TRANSACTOR_SERVICES": json.dumps(
-                {
-                    name: {
-                        "address": address,
-                        "longest_call_seconds": 1,
-                        "can_look_up": True,
-                        "recognises_repeats": True,
-                    }
-                    for name, address in addresses.items()
-                }
-            ),
+            "TRANSACTOR_SETTINGS_FILE": str(file),
         }
         with (
             RunningServer(exchange) as server,
@@ -187,9 +196,7 @@ def test_an_operator_solves_a_stuck_deal(setup: Setup) -> None:
     atlas, nova = setup.world.buyer(), setup.world.seller()
     deal = setup.world.accepted(atlas, nova, quantity="1")
     helpers.ok(atlas.commit(deal))
-    setup.environment["TRANSACTOR_SERVICES"] = setup.environment[
-        "TRANSACTOR_SERVICES"
-    ].replace('"can_look_up": true', '"can_look_up": false')
+    setup.change_settings("can_look_up: true", "can_look_up: false")
     setup.payments.faults.append(Fault.LOSE_ANSWER)
     process = setup.start_worker()
     _wait_until(lambda: atlas.state(deal) == "stuck")
@@ -238,18 +245,27 @@ def test_other_commands_explain_what_is_wrong(setup: Setup) -> None:
 
 
 def test_a_missing_setting_does_not_print_the_others(setup: Setup) -> None:
-    setup.environment.pop("TRANSACTOR_OPERATOR")
+    setup.change_settings("operator: prn_operator\n", "")
     answer = setup.run("show")
     assert "operator" in answer.output
     assert "api:api" not in answer.output
 
 
 def test_what_a_service_can_do_must_be_said(setup: Setup) -> None:
-    unclear = setup.environment["TRANSACTOR_SERVICES"].replace(
-        '"recognises_repeats": true', ""
-    )
-    setup.environment["TRANSACTOR_SERVICES"] = unclear.replace(", }", "}")
+    setup.change_settings("    recognises_repeats: true\n", "")
     assert "recognises_repeats" in setup.run("show").output
+
+
+def test_mistakes_in_the_settings_file(setup: Setup) -> None:
+    setup.change_settings("operator:", "erase_after: 3\noperator:")
+    assert "unknown settings: ['erase_after']" in setup.run("show").output
+    setup.environment["TRANSACTOR_SETTINGS_FILE"] = "/nowhere.yaml"
+    assert "no settings file at /nowhere.yaml" in setup.run("show").output
+
+
+def test_the_environment_wins_over_the_file(setup: Setup) -> None:
+    setup.environment["TRANSACTOR_OPERATOR"] = "nonsense"
+    assert "operator" in setup.run("show").output
 
 
 def test_an_operator_restores_a_backup(

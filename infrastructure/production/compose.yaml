@@ -1,7 +1,6 @@
 # Production. The same file runs on both machines: docs/production.md explains how.
-#   COMPOSE_PROFILES=main          the exchange, the main database and its backups
-#   COMPOSE_PROFILES=copy          only the second copy of the database
-#   COMPOSE_PROFILES=main,alerts   also Prometheus and Alertmanager
+#   COMPOSE_PROFILES=main   the exchange, the main database, its backups and the monitoring
+#   COMPOSE_PROFILES=copy   only the second copy of the database
 name: transactor
 
 x-locked: &locked
@@ -16,14 +15,15 @@ x-locked: &locked
 x-exchange: &exchange
   <<: *locked
   image: ${TRANSACTOR_IMAGE:?}
-  env_file: [exchange.env]
   environment: &settings
+    TRANSACTOR_SETTINGS_FILE: /etc/transactor/exchange.yaml
     TRANSACTOR_DATABASE_URL: "postgresql+psycopg://transactor_api@postgres/transactor?sslmode=verify-ca&sslrootcert=/run/secrets/database_certificate"
     TRANSACTOR_DATABASE_PASSWORD_FILE: /run/secrets/database_api_password
     TRANSACTOR_NEEDS_SECOND_COPY: ${NEEDS_SECOND_COPY:-true}
     TRANSACTOR_RECEIPT_KEY_FILE: /run/secrets/receipt_key
     TRANSACTOR_PUBLIC_URL: ${PUBLIC_URL:-https://${DOMAIN:?}}
     TRANSACTOR_TELEMETRY_URL: http://collector:4318
+  volumes: ["./exchange.yaml:/etc/transactor/exchange.yaml:ro"]
   secrets: [database_certificate, database_api_password, receipt_key]
   depends_on:
     migrate: { condition: service_completed_successfully }
@@ -35,7 +35,8 @@ x-worker: &worker
     <<: *settings
     TRANSACTOR_RECOVERY_LIST: /recovery-list
   volumes:
-    # Tokens of outside services, for the `token_file` of each one in exchange.env.
+    - ./exchange.yaml:/etc/transactor/exchange.yaml:ro
+    # Tokens of outside services, for the `token_file` of each one in exchange.yaml.
     - ./secrets/services:/run/services:ro
     - ${RECOVERY_LIST:?}:/recovery-list
   networks: [database, telemetry, outside]
@@ -159,9 +160,43 @@ services:
     networks: [telemetry]
     mem_limit: 300m
 
+  tempo:
+    <<: *locked
+    profiles: [main]
+    image: grafana/tempo:3.1.2@sha256:9864b014568ad47fb5e8aab0a7b177c93fd4c0de73d80b2d7375a17cf0b0a731
+    command: [-config.file=/etc/tempo.yaml]
+    volumes:
+      - ./monitoring/tempo.yaml:/etc/tempo.yaml:ro
+      - traces:/var/tempo
+    networks: [telemetry]
+    mem_limit: 2g
+
+  # Only from this machine: ssh -L 3000:localhost:3000 <machine>
+  grafana:
+    <<: *locked
+    profiles: [main]
+    image: grafana/grafana:13.4.1@sha256:5733544633c2af3000acf7cb689848aaa9a87f8562d15e3f27b3f0f1341263a7
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD__FILE: /run/secrets/grafana_password
+      GF_PATHS_PROVISIONING: /provisioning
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    secrets: [grafana_password]
+    volumes:
+      - ./monitoring/grafana.yaml:/provisioning/datasources/grafana.yaml:ro
+      - ./monitoring/dashboards.yaml:/provisioning/dashboards/dashboards.yaml:ro
+      - ./monitoring/dashboards:/dashboards:ro
+      - grafana:/var/lib/grafana
+    tmpfs: [/tmp]
+    ports: ["127.0.0.1:${GRAFANA_PORT:-3000}:3000"]
+    networks: [telemetry, outside]
+    mem_limit: 512m
+
   prometheus:
     <<: *locked
-    profiles: [alerts]
+    profiles: [main]
     image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     volumes:
       - ./monitoring/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
@@ -172,7 +207,7 @@ services:
 
   alertmanager:
     <<: *locked
-    profiles: [alerts]
+    profiles: [main]
     image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
     command: [--config.file=/run/secrets/alertmanager, --storage.path=/alertmanager]
     secrets: [alertmanager]
@@ -193,6 +228,8 @@ volumes:
   caddy:
   numbers:
   alerts:
+  traces:
+  grafana:
 
 secrets:
   database_certificate: { file: ./secrets/database_certificate }
@@ -203,3 +240,4 @@ secrets:
   receipt_key: { file: ./secrets/receipt_key }
   pgbackrest: { file: ./secrets/pgbackrest }
   alertmanager: { file: ./secrets/alertmanager }
+  grafana_password: { file: ./secrets/grafana_password }

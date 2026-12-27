@@ -1819,6 +1819,11 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/d3/35/b4540541f66c9bd9508e44e1147af2032a43bed1f279a696c22dfa4e0e4e/pydantic_settings-2.16.4-py3-none-any.whl", hash = "sha256:4847e7bee4579e8cc3c74beb22e462807270811e6aaadb4d07271a481e9daa75", size = 85055, upload-time = "2026-12-03T10:48:59.138Z" },
 ]
 
+[package.optional-dependencies]
+yaml = [
+    { name = "pyyaml" },
+]
+
 [[package]]
 name = "pygments"
 version = "2.21.1"
@@ -2625,7 +2630,7 @@ server = [
     { name = "opentelemetry-exporter-otlp-proto-http" },
     { name = "opentelemetry-sdk" },
     { name = "psycopg", extra = ["binary"] },
-    { name = "pydantic-settings" },
+    { name = "pydantic-settings", extra = ["yaml"] },
     { name = "sqlalchemy" },
     { name = "structlog" },
     { name = "uvicorn" },
@@ -2639,7 +2644,7 @@ simulation = [
     { name = "opentelemetry-sdk" },
     { name = "psycopg", extra = ["binary"] },
     { name = "pydantic-ai-slim", extra = ["anthropic", "openai"] },
-    { name = "pydantic-settings" },
+    { name = "pydantic-settings", extra = ["yaml"] },
     { name = "pyyaml" },
     { name = "sqlalchemy" },
     { name = "structlog" },
@@ -2674,7 +2679,7 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], marker = "extra == 'server'", specifier = ">=3.2" },
     { name = "pydantic", specifier = ">=2.14" },
     { name = "pydantic-ai-slim", extras = ["anthropic", "openai"], marker = "extra == 'simulation'", specifier = ">=2.84" },
-    { name = "pydantic-settings", marker = "extra == 'server'", specifier = ">=2.7" },
+    { name = "pydantic-settings", extras = ["yaml"], marker = "extra == 'server'", specifier = ">=2.7" },
     { name = "pyyaml", marker = "extra == 'simulation'", specifier = ">=6" },
     { name = "rfc8785", specifier = ">=0.1.4" },
     { name = "sqlalchemy", marker = "extra == 'server'", specifier = ">=2.1" },

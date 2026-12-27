@@ -6,6 +6,7 @@ framework. The program finds the tools of its agent at a local address.
 
 from collections.abc import Generator
 from contextlib import contextmanager
+import contextvars
 from dataclasses import dataclass, field
 import json
 import os
@@ -113,7 +114,9 @@ def _serve(me: Participant) -> Generator[str]:
             log_level="error",
         )
     )
-    thread = threading.Thread(target=server.run)
+    # In the same context, so that traces show the tool calls inside this turn.
+    context = contextvars.copy_context()
+    thread = threading.Thread(target=context.run, args=(server.run,))
     thread.start()
     try:
         while not server.started:

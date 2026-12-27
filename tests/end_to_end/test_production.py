@@ -4,7 +4,7 @@ These are the disasters that it has to survive.
 Runs only when asked for, because it needs two images and several minutes:
 
 docker build -t transactor:rehearsal .
-docker build -t transactor-postgres:rehearsal deploy/postgres
+docker build -t transactor-postgres:rehearsal infrastructure/production/postgres
 uv run pytest -m end_to_end -s
 """
 
@@ -59,7 +59,7 @@ def machines(tmp_path: Path) -> Iterator[tuple[Machine, Machine]]:
             )
             (tmp_path / f"{machine.name}.log").write_text(logs)
         for machine in (first, second):
-            machine.configure(COMPOSE_PROFILES="main,copy,alerts,operator")
+            machine.configure(COMPOSE_PROFILES="main,copy,operator")
             machine.compose("down", "--volumes", "--timeout", "1")
         helpers.helpers(tmp_path, "down", "--volumes", "--timeout", "1")
 
@@ -137,7 +137,7 @@ def _calls() -> int:
 
 def _start(one: Machine, two: Machine) -> None:
     _say("Start the main machine and its second copy")
-    one.configure(COMPOSE_PROFILES="main,alerts")
+    one.configure(COMPOSE_PROFILES="main")
     one.compose("up", "--detach", "--wait", "--wait-timeout", "240", "postgres")
     two.configure(COMPOSE_PROFILES="copy", COPY_OF="postgres-one")
     two.compose("up", "--detach", "--wait", "--wait-timeout", "120")
@@ -174,6 +174,10 @@ def _trade(one: Machine, market: Market) -> None:
         lambda: one.number("transactor_backup_age_seconds") is not None,
     )
     assert one.number("transactor_archive_failing") == 0
+    helpers.wait_until(
+        "traces of the deal",
+        lambda: one.traces(f'{{span.transaction="{kept}"}}') > 1,
+    )
 
 
 def _lose_the_copy(one: Machine, two: Machine, market: Market) -> None:
@@ -201,7 +205,7 @@ def _lose_the_main_machine(one: Machine, two: Machine, market: Market) -> None:
     two.compose(
         "exec", "-T", "postgres", "gosu", "postgres", "pg_ctl", "promote"
     )
-    two.configure(COMPOSE_PROFILES="main,alerts")
+    two.configure(COMPOSE_PROFILES="main")
     two.compose(
         "up", "--detach", "--wait", "--wait-timeout", "240", "api", "caddy"
     )
@@ -212,7 +216,7 @@ def _lose_the_main_machine(one: Machine, two: Machine, market: Market) -> None:
     helpers.wait_until("the alert", lambda: "ExchangeClosed" in two.firing())
 
     _say("The dead machine comes back as the new second copy")
-    one.configure(COMPOSE_PROFILES="main,alerts")
+    one.configure(COMPOSE_PROFILES="main")
     one.compose("down")
     one.compose("down", "--volumes")
     one.configure(COMPOSE_PROFILES="copy", COPY_OF="postgres-two")

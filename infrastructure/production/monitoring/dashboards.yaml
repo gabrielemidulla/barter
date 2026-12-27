@@ -1,0 +1,7 @@
+# Tells Grafana where the dashboards are. A change in Grafana itself is not kept: export it to a
+# file in `dashboards` instead.
+apiVersion: 1
+providers:
+  - name: transactor
+    type: file
+    options: { path: /dashboards }

@@ -5,7 +5,6 @@ Pydantic AI talks to the model, so every provider that it knows works.
 
 from dataclasses import dataclass, field
 from functools import partial
-import json
 from typing import Any, override
 
 from pydantic_ai import Agent, Tool
@@ -102,17 +101,12 @@ def _write_down(me: Participant, message: ModelMessage) -> None:
             case TextPart():
                 me.story.append(f"**{me.name}:** {part.content}")
             case ToolCallPart():
-                me.numbers["calls"] += 1
-                given = json.dumps(part.args_as_dict(), ensure_ascii=False)
-                me.story.append(
-                    f"**{me.name} calls {part.tool_name}** `{given}`"
-                )
+                tasks.note_call(me, part.tool_name, part.args_as_dict())
             case ToolReturnPart():
-                refused = part.outcome == "failed"
-                me.numbers["refused"] += refused
-                me.story.append(
-                    f"{'Refused' if refused else 'Answer'}:\n\n"
-                    f"```\n{part.model_response_str()}\n```"
+                tasks.note_answer(
+                    me,
+                    part.model_response_str(),
+                    refused=part.outcome == "failed",
                 )
             case _:
                 pass

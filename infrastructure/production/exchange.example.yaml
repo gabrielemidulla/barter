@@ -1,0 +1,33 @@
+# Copy to `exchange.yaml`. It is the same on both machines, and holds no secrets.
+exchange_id: exc_example
+operator: prn_operator
+
+# Your login provider: any OpenID Connect provider. See "The login provider" in docs/production.md.
+login_issuer: https://login.example.com/realms/transactor
+login_audience: transactor
+login_keys_url: https://login.example.com/realms/transactor/protocol/openid-connect/certs
+login_page_url: https://login.example.com/realms/transactor/protocol/openid-connect/auth
+login_token_url: https://login.example.com/realms/transactor/protocol/openid-connect/token
+
+# The kinds of deal that agents can make here.
+templates: [purchase-order, refund]
+
+# Only say that a service can do something if you have tried it. A wrong answer can charge twice.
+services:
+  payments:
+    address: https://payments.example.com
+    token_file: /run/services/payments
+    longest_call_seconds: 30
+    can_look_up: true
+    recognises_repeats: true
+  fulfilment:
+    address: https://shipping.example.com
+    token_file: /run/services/fulfilment
+    longest_call_seconds: 30
+    can_look_up: true
+    recognises_repeats: true
+
+# Deals with personal data are erased this long after their last possible refund.
+erase_after_days: 30
+# Messages between agents, and their files, are deleted after this many days.
+keep_messages_days: 30

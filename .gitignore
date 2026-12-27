@@ -8,7 +8,6 @@ __pycache__/
 .coverage
 dist/
 .env
-deploy/.env
-deploy/exchange.env
-deploy/secrets/
-eval-results/
+infrastructure/production/exchange.yaml
+infrastructure/production/secrets/
+results/

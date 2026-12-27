@@ -3,6 +3,7 @@
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import timedelta
+import json
 from typing import Final
 
 from transactor.protocol.messages import FileName
@@ -55,3 +56,17 @@ class TaskAgent(ABC):
             me.story.append(f"## The owner, day {day:.1f}\n\n{message}")
             self.think(me, message)
         return timedelta(hours=1)
+
+
+def note_call(me: Participant, tool: str, arguments: object) -> None:
+    """Counts a tool call and writes it into the story."""
+    me.numbers["calls"] += 1
+    given = json.dumps(arguments, ensure_ascii=False)
+    me.story.append(f"**{me.name} calls {tool}** `{given}`")
+
+
+def note_answer(me: Participant, text: str, *, refused: bool) -> None:
+    """Writes the answer to a tool call into the story."""
+    me.numbers["refused"] += refused
+    kind = "Refused" if refused else "Answer"
+    me.story.append(f"{kind}:\n\n```\n{text}\n```")

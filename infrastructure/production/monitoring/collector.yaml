@@ -1,4 +1,5 @@
-# Receives numbers and traces from the exchange. Prometheus reads the numbers here.
+# Receives numbers and traces from the exchange. Prometheus reads the numbers here, and Tempo gets
+# the traces.
 receivers:
   otlp:
     protocols:
@@ -13,8 +14,8 @@ exporters:
     endpoint: 0.0.0.0:8889
     # Soon after a worker stops, its last numbers have to go, or they would hide that.
     metric_expiration: 1m
-  # Traces go nowhere until you name a place, such as `otlp_http` with an `endpoint`.
-  nop:
+  otlp_http:
+    endpoint: http://tempo:4318
 service:
   pipelines:
     metrics:
@@ -24,4 +25,4 @@ service:
     traces:
       receivers: [otlp]
       processors: [memory_limiter]
-      exporters: [nop]
+      exporters: [otlp_http]

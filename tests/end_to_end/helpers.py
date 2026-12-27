@@ -15,8 +15,10 @@ import ssl
 import subprocess
 import time
 from typing import Any
+from urllib.parse import quote
 
 import httpx2
+import yaml
 
 from tests.server import helpers as server_helpers
 from transactor.connector import agent as connector_agent
@@ -28,6 +30,8 @@ from transactor.protocol.api import Label
 from transactor.protocol.changes import Change
 
 ROOT = Path(__file__).parents[2]
+DEVELOPMENT = ROOT / "infrastructure" / "development"
+PRODUCTION = ROOT / "infrastructure" / "production"
 HERE = Path(__file__).parent
 URL = "https://localhost:18443"
 _LINK = re.compile(re.escape(URL) + r"/confirm\?change=\S+")
@@ -66,7 +70,7 @@ def wait_until(
 
 @dataclass
 class Machine:
-    """One of the two computers. `folder` is its copy of `deploy`."""
+    """One of the two computers. `folder` has the files for production."""
 
     name: str
     folder: Path
@@ -97,6 +101,12 @@ class Machine:
             query,
         )
         return self.compose("exec", "-T", "postgres", *command).strip()
+
+    def traces(self, query: str) -> int:
+        """How many traces are stored that match."""
+        address = f"http://tempo:3200/api/search?q={quote(query)}"
+        answer = self.compose("exec", "-T", "grafana", "wget", "-qO-", address)
+        return len(json.loads(answer).get("traces", []))
 
     def firing(self) -> set[str]:
         """Which alerts Prometheus raises right now."""
@@ -204,9 +214,9 @@ def make_machines(folder: Path) -> tuple[Machine, Machine]:
         for name, port in (("one", 15432), ("two", 15433))
     )
     shutil.copytree(
-        ROOT / "deploy",
+        PRODUCTION,
         first.folder,
-        ignore=shutil.ignore_patterns("secrets", "*env"),
+        ignore=shutil.ignore_patterns("secrets", ".env", "exchange.yaml"),
     )
     run(
         str(first.folder / "create-secrets.sh"),
@@ -223,7 +233,7 @@ def make_machines(folder: Path) -> tuple[Machine, Machine]:
     )
     for service in ("payments", "fulfilment"):
         (secrets / "services" / service).write_text("a-token")
-    (first.folder / "exchange.env").write_text(_exchange_settings())
+    (first.folder / "exchange.yaml").write_text(_exchange_settings())
     shutil.copy(HERE / "machine.yaml", first.folder / "compose.override.yaml")
     shutil.copytree(first.folder, second.folder)
 
@@ -243,41 +253,31 @@ def make_machines(folder: Path) -> tuple[Machine, Machine]:
             RECOVERY_LIST=str(entries),
             PRIVATE_ADDRESS="127.0.0.1",
             DATABASE_PORT=str(machine.port),
+            GRAFANA_PORT=str(machine.port + 10_000),
         )
     return first, second
 
 
 def _exchange_settings() -> str:
     """The example that we ship, with the addresses of this test."""
-    text = (ROOT / "deploy" / "exchange.example.env").read_text()
+    settings: dict[str, Any] = yaml.safe_load(
+        (PRODUCTION / "exchange.example.yaml").read_text()
+    )
     inside, outside = "http://auth:8080/", "http://localhost:18765/"
     for name, base in (
-        ("ISSUER", outside),
-        ("PAGE_URL", outside),
-        ("KEYS_URL", inside),
+        ("login_issuer", outside),
+        ("login_page_url", outside),
+        ("login_keys_url", inside),
+        ("login_token_url", inside),
     ):
-        text = re.sub(
-            rf"(?m)^(TRANSACTOR_LOGIN_{name}=)https://[^/]+/",
-            rf"\g<1>{base}",
-            text,
-        )
-    text = re.sub(
-        r"(?m)^(TRANSACTOR_LOGIN_TOKEN_URL=)https://[^/]+/",
-        rf"\g<1>{inside}",
-        text,
-    )
-    text = text.replace(
-        "https://payments.example.com", "http://services:8001/payments"
-    )
-    return text.replace(
-        "https://shipping.example.com", "http://services:8001/fulfilment"
-    )
+        settings[name] = re.sub("^https://[^/]+/", base, settings[name])
+    for name, service in settings["services"].items():
+        service["address"] = f"http://services:8001/{name}"
+    return yaml.safe_dump(settings)
 
 
 def start_helpers(folder: Path) -> None:
-    realm: dict[str, Any] = json.loads(
-        (ROOT / "deploy" / "dev" / "realm.json").read_text()
-    )
+    realm: dict[str, Any] = json.loads((DEVELOPMENT / "realm.json").read_text())
     realm["clients"][0]["redirectUris"] = [f"{URL}/confirm/login"]
     (folder / "realm.json").write_text(json.dumps(realm))
     helpers(folder, "up", "--detach")

@@ -1,0 +1,21 @@
+# Keeps traces, so that you can see what happened to one deal.
+server:
+  http_listen_port: 3200
+distributor:
+  receivers:
+    otlp:
+      protocols:
+        http:
+          endpoint: 0.0.0.0:4318
+memberlist:
+  bind_addr: [127.0.0.1]
+backend_worker:
+  compaction:
+    block_retention: 336h # Two weeks.
+storage:
+  trace:
+    backend: local
+    wal: { path: /var/tempo/wal }
+    local: { path: /var/tempo/blocks }
+usage_report:
+  reporting_enabled: false
