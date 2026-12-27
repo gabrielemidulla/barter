@@ -18,6 +18,7 @@ nav = [
     { "Add an agent" = "agents.md" },
     { "Connect a service" = "services.md" },
     { "Start a project" = "start-a-project.md" },
+    { "Example: a software release" = "software-release.md" },
   ] },
   { "Operate" = [
     { "Go to production" = "production.md" },

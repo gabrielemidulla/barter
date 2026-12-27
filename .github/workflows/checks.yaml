@@ -47,6 +47,8 @@ jobs:
       - run: uv run pytest -n 4
       - run: uv run pytest
         working-directory: examples/ticket-shop
+      - run: uv run pytest
+        working-directory: examples/software-release
 
   production:
     runs-on: ubuntu-24.04

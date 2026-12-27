@@ -1,0 +1,27 @@
+about: >
+  One developer releases every day for two weeks. Deployments sometimes fail.
+  Then the same again, but a friend without a badge reviews instead of security.
+days: 14
+
+templates: [software_release.release:SoftwareRelease]
+
+services:
+  deployments: {fail: 0.1}
+
+agents:
+  developer:
+    policy: software_release.agents:Developer
+    settings: {security: security}
+  security:
+    policy: software_release.agents:Reviewer
+    settings: {finds_problem: 0.2}
+    has: {security-badge@operator: 1}
+  operations:
+    policy: software_release.agents:Reviewer
+    has: {operations-badge@operator: 1}
+  friend:
+    policy: software_release.agents:Reviewer
+
+cases:
+  reviewed: {}
+  by a friend: {agents.developer.settings.security: friend}

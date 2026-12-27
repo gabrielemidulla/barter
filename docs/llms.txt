@@ -15,6 +15,7 @@
 - [Add an agent](https://gabrielemidulla.github.io/barter/agents/): Keys, mandates, the MCP connector, and how to wake an agent.
 - [Connect a service](https://gabrielemidulla.github.io/barter/services/): The HTTP interface for payments, shipping and others.
 - [Start a project](https://gabrielemidulla.github.io/barter/start-a-project/): A project of your own that uses Barter as a library.
+- [Example: a software release](https://gabrielemidulla.github.io/barter/software-release/): Three teams sign one version, without any money.
 
 ## Operate
 

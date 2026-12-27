@@ -72,6 +72,10 @@ Two more methods are optional:
 - `conditions` says what must be free when someone signs. So an agent hears early
   that the event is sold out. Only the commit reserves anything.
 
+The initiator chooses who has the other roles. If only some may have one, ask for a
+badge with `conditions`, as the [software
+release](software-release.md#who-may-review) does.
+
 ## 5. Test it
 
 Write one example of the deal. The test tries every situation: each step fails,

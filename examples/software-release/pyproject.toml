@@ -1,0 +1,23 @@
+[project]
+name = "software-release"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["barter"]
+
+# The exchange finds your deals by these names.
+[project.entry-points."barter.templates"]
+software-release = "software_release.release:SoftwareRelease"
+
+[dependency-groups]
+dev = ["pytest", "barter[simulation]"]
+
+[tool.uv.sources]
+# Delete these two lines in a project of your own. Then it comes from PyPI.
+barter = { path = "../..", editable = true }
+
+[tool.pytest]
+testpaths = ["tests"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

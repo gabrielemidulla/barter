@@ -101,7 +101,7 @@ replacement = 'src="https://gabrielemidulla.github.io/barter/'
 
 [tool.pyright]
 include = ["src", "tests", "examples"]
-extraPaths = ["src", "examples/ticket-shop"]
+extraPaths = ["src", "examples/ticket-shop", "examples/software-release"]
 typeCheckingMode = "strict"
 pythonVersion = "3.12"
 
@@ -142,12 +142,12 @@ max-returns = 10  # A list of plain checks reads better than one long condition.
 "tests/**" = ["D1", "PLR2004", "S101", "SLF"]
 "tests/benchmarks/**" = ["T201"]
 "examples/**" = ["T201"]
-"examples/ticket-shop/tests/**" = ["D1", "INP", "S101"]
+"examples/*/tests/**" = ["D1", "INP", "S101"]
 "tests/server/test_races.py" = ["B023"]  # Every function runs before its loop moves on.
 
 [tool.pytest.ini_options]
-testpaths = ["tests", "examples/ticket-shop/tests"]
-pythonpath = ["examples/ticket-shop"]
+testpaths = ["tests", "examples/ticket-shop/tests", "examples/software-release/tests"]
+pythonpath = ["examples/ticket-shop", "examples/software-release"]
 addopts = "--strict-markers --strict-config -m 'not end_to_end'"
 markers = ["end_to_end: runs the production setup in containers, which takes minutes"]
 timeout = 60

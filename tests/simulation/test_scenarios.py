@@ -279,3 +279,17 @@ def test_the_simulation_of_the_ticket_shop(postgres: str) -> None:
     sold = result.numbers["deals.event-ticket.committed"]
     assert 10 < sold <= 20
     assert result.numbers["hall.concert"] == 20 - sold
+
+
+def test_the_simulation_of_software_releases(postgres: str) -> None:
+    content = scenario.read(EXAMPLES / "software-release" / "simulation.yaml")
+    reviewed, by_a_friend = run(postgres, content)
+    assert reviewed.problems == by_a_friend.problems == ()
+    live = "deals.software-release.committed"
+    assert reviewed.numbers[live] > 0
+    assert reviewed.numbers["deals.software-release.rolled-back"] > 0
+    # Whoever has no badge cannot sign as security.
+    assert live not in by_a_friend.numbers
+    assert by_a_friend.summary["refused_requests"].keys() == {
+        "condition-not-met"
+    }

@@ -5,6 +5,7 @@ move to another place in a new version.
 """
 
 from barter.core.template import (
+    OPERATOR,
     PERSONAL,
     Account,
     Action,
@@ -38,6 +39,7 @@ from barter.protocol.ids import (
 )
 
 __all__ = [
+    "OPERATOR",
     "PERSONAL",
     "Account",
     "AccountName",

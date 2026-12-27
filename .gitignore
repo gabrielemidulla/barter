@@ -13,4 +13,4 @@ infra/production/secrets/
 results/
 .site/
 .cache/
-examples/ticket-shop/uv.lock
+examples/*/uv.lock
