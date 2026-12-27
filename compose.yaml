@@ -1,2 +1,2 @@
 # Everything for development: docker compose up --build
-include: [infrastructure/development/compose.yaml]
+include: [infra/development/compose.yaml]

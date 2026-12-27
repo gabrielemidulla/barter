@@ -59,6 +59,10 @@ dev = [
     "schemathesis>=4.36.5",
     "testcontainers>=4.16.0",
 ]
+docs = [
+    "mkdocstrings-python>=2.0.12",
+    "zensical>=0.1.8",
+]
 
 [build-system]
 requires = ["hatchling"]
@@ -68,13 +72,18 @@ build-backend = "hatchling.build"
 packages = ["src/transactor"]
 
 [tool.pyright]
-include = ["src", "tests", "benchmarks", "examples", "simulations"]
+include = ["src", "tests", "examples"]
+extraPaths = ["src", "examples/ticket-shop"]
 typeCheckingMode = "strict"
 pythonVersion = "3.12"
 
 [tool.ruff]
 line-length = 80
 target-version = "py312"
+
+[tool.ruff.format]
+# It would break the lines that include code from other files.
+exclude = ["docs/**"]
 
 [tool.ruff.lint]
 select = [
@@ -103,12 +112,14 @@ max-returns = 10  # A list of plain checks reads better than one long condition.
 "src/transactor/simulation/agents/market.py" = ["PLR2004", "S311"]  # Habits, as likelihoods.
 "src/transactor/simulation/template_check/memory_exchange.py" = ["S101"]  # Its callers are tests.
 "tests/**" = ["D1", "PLR2004", "S101", "SLF"]
-"benchmarks/**" = ["D1", "T201"]
+"tests/benchmarks/**" = ["T201"]
 "examples/**" = ["T201"]
+"examples/ticket-shop/tests/**" = ["D1", "INP", "S101"]
 "tests/server/test_races.py" = ["B023"]  # Every function runs before its loop moves on.
 
 [tool.pytest.ini_options]
-testpaths = ["tests"]
+testpaths = ["tests", "examples/ticket-shop/tests"]
+pythonpath = ["examples/ticket-shop"]
 addopts = "--strict-markers --strict-config -m 'not end_to_end'"
 markers = ["end_to_end: runs the production setup in containers, which takes minutes"]
 timeout = 60

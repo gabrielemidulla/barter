@@ -9,6 +9,8 @@ import typer
 
 app = typer.Typer()
 
+_PRETENDED = ("payments", "fulfilment")
+
 
 @app.command(rich_help_panel="Exchange")
 def migrate() -> None:
@@ -231,18 +233,24 @@ def disable_template(name: str, version: int) -> None:
 def fake_services(
     host: Annotated[str, typer.Option()] = "127.0.0.1",
     port: Annotated[int, typer.Option()] = 8001,
+    names: Annotated[
+        list[str] | None,
+        typer.Argument(help="What the services are called."),
+    ] = None,
 ) -> None:
-    """Pretend to be payments and fulfilment. For development only."""
+    """Pretend to be payments, fulfilment or others. For development only."""
     import uvicorn
 
     from transactor.protocol.ids import ServiceName
     from transactor.simulation import fake_services as simulation_fake_services
     from transactor.simulation.fake_services import FakeService
 
-    names = (ServiceName("payments"), ServiceName("fulfilment"))
     uvicorn.run(
         simulation_fake_services.create_app(
-            {name: FakeService(name) for name in names}
+            {
+                name: FakeService(name)
+                for name in map(ServiceName, names or _PRETENDED)
+            }
         ),
         host=host,
         port=port,

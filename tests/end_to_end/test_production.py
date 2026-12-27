@@ -4,7 +4,7 @@ These are the disasters that it has to survive.
 Runs only when asked for, because it needs two images and several minutes:
 
 docker build -t transactor:rehearsal .
-docker build -t transactor-postgres:rehearsal infrastructure/production/postgres
+docker build -t transactor-postgres:rehearsal infra/production/postgres
 uv run pytest -m end_to_end -s
 """
 

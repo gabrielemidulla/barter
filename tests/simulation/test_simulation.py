@@ -33,7 +33,7 @@ from transactor.simulation.scenario import Scenario
 from transactor.templates.listing import Listing
 from transactor.templates.purchase_order import PAYMENTS
 
-SIMULATIONS = Path(__file__).parents[2] / "simulations"
+SIMULATIONS = Path(__file__).parents[2] / "examples" / "simulations"
 MARKET = str(SIMULATIONS / "market.yaml")
 
 # A slow machine needs more than the usual minute for a whole market.

@@ -1,7 +1,7 @@
-# Running it in production
+# Go to production
 
 You need two machines with Docker, a login provider, and storage for backups
-that belongs to neither machine. The files are in `infrastructure/production/`.
+that belongs to neither machine. The files are in `infra/production/`.
 The same `compose.yaml` runs on both machines.
 
 | Machine | What runs there |
@@ -24,10 +24,10 @@ docker build -t transactor:0.1.0 .
 ```
 
 ```bash
-docker build -t transactor-postgres infrastructure/production/postgres
+docker build -t transactor-postgres infra/production/postgres
 ```
 
-In `infrastructure/production/`, copy these two and fill them in:
+In `infra/production/`, copy these two and fill them in:
 
 - `exchange.example.yaml` to `exchange.yaml`: the settings of the exchange, the
   same on both machines.
@@ -36,7 +36,7 @@ In `infrastructure/production/`, copy these two and fill them in:
 Neither holds a secret. Then create the secrets:
 
 ```bash
-TRANSACTOR_IMAGE=transactor:0.1.0 infrastructure/production/create-secrets.sh
+TRANSACTOR_IMAGE=transactor:0.1.0 infra/production/create-secrets.sh
 ```
 
 This never overwrites a secret that exists. Afterwards:
@@ -55,7 +55,7 @@ This never overwrites a secret that exists. Afterwards:
 ### The login provider
 
 Any OpenID Connect provider works if it can do the following.
-`infrastructure/development/realm.json` is a complete example for Keycloak, but
+`infra/development/realm.json` is a complete example for Keycloak, but
 **do not use that file**: its passwords are public.
 
 - It puts `transactor` into the `aud` of access tokens.
@@ -77,7 +77,7 @@ no names and no content.
 
 ## 2. Start the database and its copy
 
-Copy the folder `infrastructure/production` to the second machine, with its
+Copy the folder `infra/production` to the second machine, with its
 secrets. There,
 change the last part of `.env`, as `example.env` shows. The machines reach each
 other over a private network. The connection is encrypted, but never open port
@@ -125,7 +125,7 @@ Before the first real deal:
 
 1. Look at `docker compose ps`. Everything should be healthy.
 2. Look for a backup: `docker compose exec backup pgbackrest info`.
-3. **Practise a failover and a restore**, as in [operating.md](operating.md). Our
+3. **Practise a failover and a restore**, as in [Alerts and failures](operating.md). Our
    own test does both: `uv run pytest -m end_to_end`.
 
 ## Updating

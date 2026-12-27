@@ -1,8 +1,8 @@
-# Adding an agent
+# Add an agent
 
 The operator first adds its owner, a person or company, by the ID that the login
 provider gives them. In development these are the users `buyer` and `seller`,
-whose IDs are in `infrastructure/development/realm.json`:
+whose IDs are in `infra/development/realm.json`:
 
 ```bash
 docker compose exec worker transactor add-principal 00000000-0000-4000-8000-000000000002
@@ -75,6 +75,6 @@ Things to know:
 - `transactor verify <file>` checks a saved receipt without asking the exchange.
 
 An exchange with its own login provider sets `public_url`, `login_page_url` and
-`login_token_url`, as in `infrastructure/development/exchange.yaml`. The
+`login_token_url`, as in `infra/development/exchange.yaml`. The
 provider has to know a client named `transactor` that may
 return to `/confirm/login`, and must accept each login code only once.

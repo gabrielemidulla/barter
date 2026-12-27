@@ -1,0 +1,19 @@
+about: Thirty visitors want one of twenty seats. The printer often fails.
+days: 1
+
+templates: [ticket_shop.event_ticket:EventTicket]
+
+services:
+  payments: {fail: 0.05}
+  box-office: {fail: 0.1}
+
+agents:
+  hall:
+    policy: ticket_shop.agents:Organiser
+    has: {concert: 20}
+    limits: [concert:1:1000, EUR:100:100000]
+  visitor:
+    count: 30
+    policy: ticket_shop.agents:Visitor
+    listed: false
+    limits: [EUR:50:50]

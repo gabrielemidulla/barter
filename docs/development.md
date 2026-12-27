@@ -1,7 +1,7 @@
-# Tests and other checks
+# Change Transactor
 
-[AGENTS.md](../AGENTS.md) says how the code is written and where things go. You
-need [uv](https://docs.astral.sh/uv/), and Docker for the tests that use a real
+`AGENTS.md` says how the code is written and where things go. You need
+[uv](https://docs.astral.sh/uv/), and Docker for the tests that use a real
 Postgres.
 
 ```bash
@@ -22,10 +22,10 @@ That is the tools, or the text of a template. Let a real model try it. This
 costs a few cents with a small model:
 
 ```bash
-uv run transactor simulate simulations/assistants.yaml --output results
+uv run transactor simulate examples/simulations/assistants.yaml --output results
 ```
 
-[simulation.md](simulation.md) says which models you can use. Read the stories
+[Run a simulation](simulation.md) says which models you can use. Read the stories
 too: a deal can end well although the agents had to guess. Models vary, so one
 failed case is a reason to read its story, not yet a bug.
 
@@ -36,18 +36,28 @@ main machine, and finally both. It takes about six minutes and also runs on
 GitHub:
 
 ```bash
-docker build -t transactor:rehearsal . && docker build -t transactor-postgres:rehearsal infrastructure/production/postgres
+docker build -t transactor:rehearsal . && docker build -t transactor-postgres:rehearsal infra/production/postgres
 ```
 
 ```bash
 uv run pytest -m end_to_end -s
 ```
 
+## If you change the documentation
+
+This shows the website at http://localhost:8010, and again after every change:
+
+```bash
+uv run --group docs zensical serve
+```
+
+The pages are in `docs`. Code on them comes from files that the tests run: put
+`--8<-- [start:name]` and `--8<-- [end:name]` around the part to show.
+
 ## If you change a dashboard
 
 Change it in Grafana, export it as JSON, and replace the file in
-`infrastructure/development/dashboards` or
-`infrastructure/production/monitoring/dashboards`.
+`infra/development/dashboards` or `infra/production/monitoring/dashboards`.
 
 ## If you change a signed format
 
@@ -63,5 +73,5 @@ Log entries are written one at a time, so the speed of the database's disk sets
 the limit. This measures it:
 
 ```bash
-uv run python -m benchmarks.log_rate
+uv run python -m tests.benchmarks.log_rate
 ```

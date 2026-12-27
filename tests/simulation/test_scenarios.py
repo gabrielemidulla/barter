@@ -24,7 +24,8 @@ from transactor.simulation.engine import Participant, Simulation
 from transactor.simulation.runs import Options, Result
 from transactor.templates.trade import Trade
 
-SIMULATIONS = Path(__file__).parents[2] / "simulations"
+EXAMPLES = Path(__file__).parents[2] / "examples"
+SIMULATIONS = EXAMPLES / "simulations"
 pytestmark = pytest.mark.timeout(300)
 
 
@@ -235,3 +236,12 @@ def test_the_toolbox(postgres: str) -> None:
         assert not tools.call("get_news", {"wait_seconds": 20}).refused
 
     with_agent(postgres, check)
+
+
+def test_the_simulation_of_the_ticket_shop(postgres: str) -> None:
+    content = scenario.read(EXAMPLES / "ticket-shop" / "simulation.yaml")
+    [result] = run(postgres, content)
+    assert result.problems == ()
+    sold = result.numbers["deals.event-ticket.committed"]
+    assert 10 < sold <= 20
+    assert result.numbers["hall.concert"] == 20 - sold

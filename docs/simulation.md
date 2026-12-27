@@ -1,4 +1,4 @@
-# Running a simulation
+# Run a simulation
 
 A simulation runs a real exchange with many agents in one process. Its clock
 jumps from one event to the next. You describe it in a YAML file, and get
@@ -12,7 +12,7 @@ docker compose up --detach postgres grafana
 ```
 
 ```bash
-export TRANSACTOR_SIMULATION_SERVER=postgresql+psycopg://transactor:dev@localhost:5433/transactor TRANSACTOR_TELEMETRY_URL=http://localhost:4318 && uv run transactor simulate simulations/market.yaml
+export TRANSACTOR_SIMULATION_SERVER=postgresql+psycopg://transactor:dev@localhost:5433/transactor TRANSACTOR_TELEMETRY_URL=http://localhost:4318 && uv run transactor simulate examples/simulations/market.yaml
 ```
 
 ## The scenarios that come with it
@@ -96,7 +96,7 @@ class Careful:
 `me.agent` is the connector that real agents use. `me.random` gives random
 numbers that repeat with the same seed. Inherit from
 `transactor.simulation.agents.trader:Trader` to have your deals finished for
-you. `simulations/trading.py` is a complete example. With rules only, the same
+you. `examples/simulations/trading.py` is a complete example. With rules only, the same
 seed gives the same log.
 
 ## Agents with a model
@@ -117,7 +117,7 @@ The two others also carry what their program adds.
 This runs the eleven cases with Claude Code:
 
 ```bash
-uv run transactor simulate simulations/assistants.yaml --set defaults.policy=transactor.simulation.agents.claude_code:ClaudeCode --set defaults.settings.model=haiku --output results
+uv run transactor simulate examples/simulations/assistants.yaml --set defaults.policy=transactor.simulation.agents.claude_code:ClaudeCode --set defaults.settings.model=haiku --output results
 ```
 
 A `CommandAgent` for LangGraph starts a script with the address of the tools:
@@ -146,7 +146,7 @@ schemas and one function, `call`. That fits any framework.
 ```python
 from transactor.simulation import runs, scenario
 
-content = scenario.read(Path("simulations/trading.yaml"))
+content = scenario.read(Path("examples/simulations/trading.yaml"))
 planned = runs.plan("trading", content, seeds=range(1, 21))
 for result in runs.run_all(planned, runs.Options(server), at_once=8):
     print(result.run.varied, result.numbers["wealth.follower"])

@@ -1,4 +1,4 @@
-"""The one rule of our style that no linter knows. See `AGENTS.md`."""
+"""What no linter checks. See `AGENTS.md`."""
 
 import ast
 import pathlib
@@ -35,9 +35,7 @@ def _functions_imported_by_name(file: pathlib.Path) -> list[str]:
     ]
 
 
-@pytest.mark.parametrize(
-    "folder", ["src", "tests", "evals", "examples", "benchmarks"]
-)
+@pytest.mark.parametrize("folder", ["src", "tests", "examples"])
 def test_functions_are_called_through_their_module(folder: str) -> None:
     found = {
         str(file.relative_to(_ROOT)): names
@@ -47,3 +45,9 @@ def test_functions_are_called_through_their_module(folder: str) -> None:
         and (names := _functions_imported_by_name(file))
     }
     assert found == {}
+
+
+def test_no_formatter_broke_the_code_in_the_documentation() -> None:
+    # Then the website would show this line instead of the file, silently.
+    for page in (_ROOT / "docs").rglob("*.md"):
+        assert "--8 <" not in page.read_text(), page

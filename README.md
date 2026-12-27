@@ -57,7 +57,7 @@ A simulation in which three investors trade a share, with four combinations of
 price swings and fees:
 
 ```bash
-uv run transactor simulate simulations/trading.yaml --server postgresql+psycopg://transactor:dev@localhost:5433/transactor --telemetry-url http://localhost:4318
+uv run transactor simulate examples/simulations/trading.yaml --server postgresql+psycopg://transactor:dev@localhost:5433/transactor --telemetry-url http://localhost:4318
 ```
 
 ## Guides
@@ -93,14 +93,15 @@ src/transactor/
     agents/         Rules, AI models and other programs that act for an agent.
     template_check/ Tries every situation that a deal can get into.
   cli/            The `transactor` command.
-simulations/      Scenarios to run and to copy.
-examples/         One order from start to finish, and a kind of deal of your own.
-infrastructure/
+examples/
+  first_order.py  One order from start to finish.
+  simulations/    Scenarios to run and to copy.
+  ticket-shop/    A project that uses Transactor. Copy it to start your own.
+infra/
   development/    What `docker compose up` starts here.
   production/     What runs on the two machines.
 tests/            The same folders as `src`. `vectors` has signed examples in JSON.
-benchmarks/       How fast the log can be written.
-docs/             The guides.
+docs/             The website: uv run --group docs zensical serve
 ```
 
 To read the code, start with `core/states.py`, `core/transitions.py` and

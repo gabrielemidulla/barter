@@ -1,0 +1,21 @@
+[project]
+name = "ticket-shop"
+version = "0.1.0"
+requires-python = ">=3.12"
+dependencies = ["transactor"]
+
+# The exchange finds your deals by these names.
+[project.entry-points."transactor.templates"]
+event-ticket = "ticket_shop.event_ticket:EventTicket"
+
+[dependency-groups]
+dev = ["pytest", "transactor[simulation]"]
+
+[tool.uv.sources]
+# In a project of your own, name a version instead of this folder:
+# transactor = { git = "https://github.com/gabrielemidulla/transactor", tag = "v0.1.0" }
+transactor = { path = "../..", editable = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

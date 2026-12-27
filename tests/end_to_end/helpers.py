@@ -30,8 +30,8 @@ from transactor.protocol.api import Label
 from transactor.protocol.changes import Change
 
 ROOT = Path(__file__).parents[2]
-DEVELOPMENT = ROOT / "infrastructure" / "development"
-PRODUCTION = ROOT / "infrastructure" / "production"
+DEVELOPMENT = ROOT / "infra" / "development"
+PRODUCTION = ROOT / "infra" / "production"
 HERE = Path(__file__).parent
 URL = "https://localhost:18443"
 _LINK = re.compile(re.escape(URL) + r"/confirm\?change=\S+")

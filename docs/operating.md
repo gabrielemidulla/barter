@@ -1,7 +1,7 @@
-# Operating an exchange
+# Alerts and failures
 
 Commands of the operator run on the first machine, in
-`infrastructure/production/`, and start with
+`infra/production/`, and start with
 `docker compose run --rm operator`. Below, only the rest is shown.
 
 ## What to do about each alert

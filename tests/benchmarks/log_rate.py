@@ -1,7 +1,8 @@
 """How many log entries can the exchange write each second?
 
 Entries are added one at a time, so this is the limit for the whole exchange.
-Run it with `uv run python -m benchmarks.log_rate`. It starts its own Postgres
+Run it with `uv run python -m tests.benchmarks.log_rate`. It starts its own
+Postgres
 and takes under a minute.
 """
 

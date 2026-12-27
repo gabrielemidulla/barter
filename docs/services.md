@@ -1,4 +1,4 @@
-# Connecting a service
+# Connect a service
 
 Describe it under `services` in `exchange.yaml`: its address, whether it
 recognises a repeated call, whether it can look one up, the longest a call

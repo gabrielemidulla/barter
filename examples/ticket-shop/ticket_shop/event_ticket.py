@@ -1,40 +1,29 @@
-"""A kind of deal of your own: a ticket with the visitor's name on it.
-
-Try it in every situation, with every step failing, getting lost or staying
-unclear:
-
-uv run transactor test-template examples.event_ticket:TICKET
-
-docs/templates.md explains each part.
-"""
+"""One seat at an event, with the visitor's name on the ticket."""
 
 from collections.abc import Mapping, Sequence
 from datetime import timedelta
 from typing import Annotated, override
 
-from transactor.core.template import (
+from transactor.templates import (
     PERSONAL,
     Account,
+    AccountName,
     Action,
+    Amount,
     Asset,
+    AssetName,
     AtLeast,
     Call,
+    Money,
     Move,
-    Request,
-    Template,
-    Terms,
-)
-from transactor.protocol.amounts import Amount, Money
-from transactor.protocol.ids import (
-    AccountName,
-    AssetName,
-    Currency,
     Name,
+    Request,
     RoleName,
     ServiceName,
+    Template,
     TemplateName,
+    Terms,
 )
-from transactor.simulation.template_check.checker import Example
 
 VISITOR, ORGANISER = RoleName("visitor"), RoleName("organiser")
 PAYMENTS, BOX_OFFICE = ServiceName("payments"), ServiceName("box-office")
@@ -42,6 +31,7 @@ CHARGE, PRINT = Name("charge"), Name("print")
 HOUR = timedelta(hours=1)
 
 
+# --8<-- [start:terms]
 class TicketTerms(Terms):
     """What the visitor and the organiser agree on."""
 
@@ -52,6 +42,9 @@ class TicketTerms(Terms):
     # PERSONAL: the exchange erases it once the deal is long over.
     visitor: Annotated[str, PERSONAL]
     """The name on the ticket."""
+
+
+# --8<-- [end:terms]
 
 
 class EventTicket(Template[TicketTerms]):
@@ -94,6 +87,7 @@ class EventTicket(Template[TicketTerms]):
             )
         ]
 
+    # --8<-- [start:actions]
     @override
     def actions(self, request: Request[TicketTerms]) -> Sequence[Action]:
         """In this order.
@@ -131,13 +125,4 @@ class EventTicket(Template[TicketTerms]):
             ),
         ]
 
-
-TICKET = Example(
-    EventTicket(),
-    TicketTerms(
-        event=AssetName("concert"),
-        price=Money(amount=Amount("45"), currency=Currency("EUR")),
-        visitor="Ada Example",
-    ),
-    moves_nothing=(PRINT,),
-)
+    # --8<-- [end:actions]

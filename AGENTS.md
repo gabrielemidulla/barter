@@ -73,10 +73,9 @@ nothing is lost without it, delete it. No praise, no images, no slogans.
 In `server`, `api` and `worker` use `operations`, which use `storage`.
 import-linter checks all of this.
 
-`tests` has the same folders. A scenario goes into `simulations`, with its code
-in a file of the same name. What only a developer's machine needs goes into
-`infrastructure/development`, what real machines need into
-`infrastructure/production`. We use Docker Compose, and no Kubernetes.
+`tests` has the same folders. A scenario goes into `examples/simulations`,
+with its code in a file of the same name. What only a developer's machine needs goes into
+`infra/development`, what real machines need into `infra/production`. We use Docker Compose, and no Kubernetes.
 
 Settings go into YAML: `exchange.yaml` for the exchange, a scenario for a
 simulation. Only what differs between machines is an environment variable. A

@@ -1,12 +1,10 @@
-# Writing a kind of deal
+# Write a kind of deal
 
 A template is a Python class. It says who takes part, what they agree on, and
-what happens when they commit. `examples/event_ticket.py` is a complete one, and
-this page goes through it. Try it before you change anything:
-
-```bash
-uv run transactor test-template examples.event_ticket:TICKET
-```
+what happens when they commit. This page goes through
+`examples/ticket-shop/ticket_shop/event_ticket.py`, which sells one seat at an
+event. Everything it needs is imported from `transactor.templates`, and the
+[reference](reference/templates.md) describes each part.
 
 ## 1. The terms
 
@@ -14,12 +12,7 @@ Terms are what the parties agree on. Their types do the checking, so an agent
 that sends nonsense gets a clear answer.
 
 ```python
-class TicketTerms(Terms):
-    event: AssetName
-    price: Money
-    """For one seat."""
-    visitor: Annotated[str, PERSONAL]
-    """The name on the ticket."""
+--8<-- "examples/ticket-shop/ticket_shop/event_ticket.py:terms"
 ```
 
 The text below a field is what an agent reads about it, so write it for someone
@@ -27,7 +20,7 @@ who sees nothing else. Use `AnyTimestamp` for times: agents write them in many
 ways.
 
 Use `Amount` and `Money` for quantities, never `float`. Mark personal data with
-`PERSONAL`, and read [personal-data.md](personal-data.md).
+`PERSONAL`, and read [Personal data](personal-data.md).
 
 ## 2. The declaration
 
@@ -43,6 +36,10 @@ Use `Amount` and `Money` for quantities, never `float`. Mark personal data with
 | `continues` | Set in the other template: `REVERSES` for a refund, `FOLLOWS` for a next step. |
 
 ## 3. The actions
+
+```python
+--8<-- "examples/ticket-shop/ticket_shop/event_ticket.py:actions"
+```
 
 `actions` returns what a commit does, in this order:
 
@@ -79,33 +76,35 @@ early that the event is sold out. Only the commit itself reserves anything.
 
 ## 5. Test it
 
-Write one example of the deal, and the command above tries every situation: each
-step fails, gets lost, takes long or stays unclear. The deal must always end
-completely or not at all. In your own tests, `problems(TICKET)` returns the same
-findings as a list.
+Write one example of the deal. The test tries every situation: each step fails,
+gets lost, takes long or stays unclear. The deal must always end completely or
+not at all.
+
+```python
+--8<-- "examples/ticket-shop/tests/test_event_ticket.py"
+```
+
+To see every situation by name, run `uv run transactor test-template
+tests.test_event_ticket:TICKET`.
 
 ## 6. Offer it
 
-Put the class into a Python package and announce it in the package's
-`pyproject.toml`:
+Announce the class in the `pyproject.toml` of your project:
 
 ```toml
 [project.entry-points."transactor.templates"]
-event-ticket = "my_package.event_ticket:EventTicket"
+event-ticket = "ticket_shop.event_ticket:EventTicket"
 ```
 
-Install the package into the exchange's image, for example with a `Dockerfile`
-that starts from it:
+Install your project into the image of the exchange:
 
 ```dockerfile
-FROM transactor:0.1.0
-USER root
-COPY my_package.whl /tmp/
-RUN python -m ensurepip && python -m pip install --no-deps /tmp/my_package.whl
-USER transactor
+--8<-- "examples/ticket-shop/Dockerfile"
 ```
 
 Add `event-ticket` to `templates` and its services to `services` in
-`exchange.yaml`, then run `publish`. A template runs with the rights of
-the exchange, so read the code of any that you did not write. To stop one, use
-`disable-template`: this also cancels its open deals.
+`exchange.yaml`, then run `transactor publish`. To stop offering it, use
+`transactor disable-template`: this also cancels its open deals.
+
+A template runs with the rights of the exchange, so read the code of any that
+you did not write.
