@@ -29,17 +29,17 @@ Neither holds a secret. The settings are explained in
     From the folder of Barter, on both machines. Name them in `.env`:
 
     ```bash
-    docker build -t barter:0.1.0 .
+    docker build -t barter:0.1.1 .
     ```
 
     ```bash
-    docker build -t barter-postgres:0.1.0 infra/production/postgres
+    docker build -t barter-postgres:0.1.1 infra/production/postgres
     ```
 
 Then create the secrets:
 
 ```bash
-BARTER_IMAGE=ghcr.io/gabrielemidulla/barter:0.1.0 ./create-secrets.sh
+BARTER_IMAGE=ghcr.io/gabrielemidulla/barter:0.1.1 ./create-secrets.sh
 ```
 
 This never overwrites a secret that exists. Afterwards:

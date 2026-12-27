@@ -2,7 +2,7 @@
 name = "software-release"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["barter"]
+dependencies = ["barter>=0.1.1"]
 
 # The exchange finds your deals by these names.
 [project.entry-points."barter.templates"]

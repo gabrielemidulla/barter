@@ -69,8 +69,9 @@ uv run python -m tests.vectors.generate
 
 ## Release a version
 
-Set the version in `pyproject.toml`, in `infra/production/example.env` and in the
-documentation, merge that, and push a tag. The rest happens on GitHub: the package
+Set the version in `pyproject.toml`, `infra/production/example.env`,
+`examples/ticket-shop/Dockerfile` and `docs/production.md`, run `uv lock`, merge
+that, and push a tag. The rest happens on GitHub: the package
 goes to PyPI, and both images to GitHub's registry.
 
 ```bash
