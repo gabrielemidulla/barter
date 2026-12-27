@@ -402,6 +402,8 @@ class _Planner[T: Terms]:
         )
 
     def _rule(self, rule: Unlock) -> EscrowRule:
+        if rule.not_before is not None and rule.not_before <= self._request.now:
+            raise TemplateError("the time from which escrow opens has already passed")
         return EscrowRule(
             signers=tuple(self._party(role).principal for role in rule.signers),
             to=self._party(rule.to).principal,

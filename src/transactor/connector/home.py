@@ -7,6 +7,7 @@ import tempfile
 from collections.abc import Iterator
 from contextlib import suppress
 from pathlib import Path
+from typing import Protocol
 
 from joserfc.errors import JoseError
 from joserfc.jwk import ECKey
@@ -34,6 +35,26 @@ class Known(Struct):
     login_client: str
     agent: AgentInfo | None = None
     """None until the owner has added the agent."""
+
+
+class Records(Protocol):
+    """What an agent remembers about its deals."""
+
+    def my_keys(self) -> frozenset[KeyId]: ...
+
+    def keep_deal(self, info: TransactionInfo) -> None: ...
+
+    def open_deals(self) -> Iterator[TransactionId]: ...
+
+    def kept_deal(self, transaction: TransactionId) -> TransactionInfo | None: ...
+
+    def forget_deal(self, transaction: TransactionId) -> None: ...
+
+    def keep_receipt(self, transaction: TransactionId, receipt: ReceiptInfo) -> None: ...
+
+    def kept_receipt(self, transaction: TransactionId) -> ReceiptInfo | None: ...
+
+    def receipt_file(self, transaction: TransactionId) -> Path: ...
 
 
 class Home:

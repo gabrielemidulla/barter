@@ -1,5 +1,6 @@
 """Loads the accounts a decision needs, and saves what the core made of them."""
 
+import json
 from collections.abc import Iterable
 from datetime import datetime
 
@@ -8,7 +9,18 @@ from sqlalchemy import Connection, Row, insert, select, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as upsert
 
 from transactor.core.deal import Deal
-from transactor.core.ledger import AccountId, AssetId, Balance, Change, Ledger
+from transactor.core.ledger import (
+    AccountId,
+    AssetId,
+    Balance,
+    Change,
+    Hold,
+    Issue,
+    Ledger,
+    Release,
+    Remove,
+    Transfer,
+)
 from transactor.protocol.amounts import ZERO
 from transactor.protocol.canonical import Digest, Salt, canonical_json, salted_digest
 from transactor.protocol.ids import PrincipalId, TransactionId
@@ -17,6 +29,10 @@ from transactor.server.storage.tables import assets, balances, movements
 type Slot = tuple[AccountId, AssetId]
 
 _CHANGE = TypeAdapter[Change](Change)
+_KINDS = {
+    kind.__name__.lower(): TypeAdapter[Change](kind)
+    for kind in (Issue, Remove, Hold, Release, Transfer)
+}
 
 
 def slots_of(deal: Deal) -> set[Slot]:
@@ -104,6 +120,11 @@ def _write(changes: tuple[Change, ...]) -> list[JsonValue]:
         {"kind": type(change).__name__.lower(), **_CHANGE.dump_python(change, mode="json")}
         for change in changes
     ]
+
+
+def read_changes(text: str) -> tuple[Change, ...]:
+    """What `save_movements` wrote."""
+    return tuple(_KINDS[item.pop("kind")].validate_python(item) for item in json.loads(text))
 
 
 def save_movements(

@@ -2,7 +2,7 @@
 
 import logging
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from typing import Literal
 
@@ -10,8 +10,8 @@ import httpx
 from pydantic import JsonValue
 
 from transactor.connector.checks import check_deal, check_mandate, party_to_sign, who_signed
-from transactor.connector.client import Client
-from transactor.connector.home import Home, Known
+from transactor.connector.client import Client, Connection
+from transactor.connector.home import Home, Known, Records
 from transactor.connector.login import Login
 from transactor.connector.problems import (
     ConnectorError,
@@ -45,12 +45,20 @@ _log = logging.getLogger(__name__)
 
 class Agent:
     def __init__(
-        self, client: Client, signer: Signer, home: Home, known: Known, me: AgentInfo
+        self,
+        client: Connection,
+        signer: Signer,
+        home: Records,
+        known: Known,
+        me: AgentInfo,
+        *,
+        new_salt: Callable[[], Salt] = Salt.random,
     ) -> None:
         self._client = client
         self._signer = signer
         self._home = home
         self._known = known
+        self._new_salt = new_salt
         self.me = me
         self._shown: set[Digest] = set()
 
@@ -108,7 +116,7 @@ class Agent:
     def reject(
         self, transaction: TransactionId, seen: Digest, terms: dict[str, JsonValue] | None = None
     ) -> DealView:
-        suggestion = None if terms is None else Suggestion(terms=terms, salt=Salt.random())
+        suggestion = None if terms is None else Suggestion(terms=terms, salt=self._new_salt())
         return self._view(self._sign(transaction, seen, Action.REJECT, suggestion))
 
     def commit(self, transaction: TransactionId, seen: Digest, wait_seconds: float) -> DealView:

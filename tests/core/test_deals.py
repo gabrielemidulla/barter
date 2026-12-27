@@ -466,6 +466,15 @@ def work(exchange: Exchange, atlas: Agent, nova: Agent) -> TransactionId:
     return deal
 
 
+def test_escrow_cannot_open_before_the_deal_is_drafted(
+    exchange: Exchange, atlas: Agent, nova: Agent
+) -> None:
+    """Otherwise a buyer could take its credits back as soon as the seller relies on them."""
+    terms = WorkTerms(credits=Amount(300), deadline=NOW)
+    with pytest.raises(TemplateError, match="already passed"):
+        exchange.draft(PaidWork(), terms, atlas, nova)
+
+
 def test_the_buyer_alone_confirms_delivery(exchange: Exchange, atlas: Agent, nova: Agent) -> None:
     link = (LinkKind.FOLLOWS, work(exchange, atlas, nova))
     terms = UnlockTerms(credits=Amount(300), to=SELLER)

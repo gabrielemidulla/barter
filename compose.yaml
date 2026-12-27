@@ -14,7 +14,9 @@ x-settings: &settings
   TRANSACTOR_LOGIN_PAGE_URL: http://localhost:8765/realms/transactor/protocol/openid-connect/auth
   TRANSACTOR_LOGIN_TOKEN_URL: http://auth:8080/realms/transactor/protocol/openid-connect/token
   TRANSACTOR_PUBLIC_URL: http://localhost:8000
-  TRANSACTOR_TEMPLATES: '["purchase-order", "refund"]'
+  TRANSACTOR_TEMPLATES: >-
+    ["purchase-order", "refund", "paid-work", "release-payment", "reclaim-payment", "listing",
+      "close-listing"]
   TRANSACTOR_SERVICES: >-
     {"payments": {"address": "http://fake-services:8001/payments", "longest_call_seconds": 5,
       "can_look_up": true, "recognises_repeats": true},

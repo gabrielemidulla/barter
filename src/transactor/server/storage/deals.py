@@ -1,5 +1,6 @@
 """Reads and writes deals. A loaded deal is always one of the eight state types."""
 
+from collections.abc import Iterator
 from datetime import datetime
 from typing import Any, Literal
 
@@ -75,6 +76,13 @@ def lock(
 def load(connection: Connection, transaction: TransactionId) -> Transaction | None:
     row = connection.execute(_everything().where(transactions.c.id == transaction)).one_or_none()
     return None if row is None else _state(row)
+
+
+def load_all(connection: Connection) -> Iterator[Transaction]:
+    """Oldest first, in small parts."""
+    query = _everything().order_by(transactions.c.position)
+    for row in connection.execute(query.execution_options(yield_per=500)):
+        yield _state(row)
 
 
 def add(connection: Connection, draft: Draft, results_salt: Salt) -> None:
@@ -268,7 +276,11 @@ def open_with_template(
 
 
 def open_after_deadline(connection: Connection, now: datetime) -> list[TransactionId]:
-    query = select(transactions.c.id).where(_is_open(), transactions.c.expires_at <= now)
+    query = (
+        select(transactions.c.id)
+        .where(_is_open(), transactions.c.expires_at <= now)
+        .order_by(transactions.c.position)
+    )
     return list(connection.execute(query).scalars())
 
 

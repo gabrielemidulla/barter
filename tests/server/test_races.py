@@ -7,6 +7,7 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Iterable
+from datetime import timedelta
 from typing import Any, Literal
 
 import httpx
@@ -15,6 +16,7 @@ import pytest
 from tests.server.kit import ORDER, Answer, Trader, World, ok, problem, together
 from transactor.protocol.ids import TemplateName
 from transactor.protocol.statements import Action
+from transactor.protocol.struct import write_time
 from transactor.server.operations import catalog
 from transactor.server.storage import log
 
@@ -96,12 +98,14 @@ def test_two_agents_that_order_from_each_other(world: World) -> None:
     assert found == Counter({"accepted": 8})
 
 
-def test_two_ways_to_empty_the_same_escrow(atlas: Trader, nova: Trader) -> None:
-    terms = {"credits": "50", "deadline": "2026-12-26T09:00:00.000000Z"}
+def test_two_ways_to_empty_the_same_escrow(world: World, atlas: Trader, nova: Trader) -> None:
     for _ in ROUNDS:
+        deadline = world.clock.now + timedelta(minutes=1)
+        terms = {"credits": "50", "deadline": write_time(deadline)}
         deal = ok(atlas.draft("paid-work", terms, others={"seller": nova.id})).json()
         for step in (atlas.propose, nova.accept, atlas.commit):
             ok(step(deal))
+        world.clock.advance(timedelta(minutes=1))
         link = {"kind": "follows", "transaction": deal["id"]}
         unlocks = [
             ok(atlas.draft("unlock-work", {"credits": "50", "to": to}, link=link)).json()

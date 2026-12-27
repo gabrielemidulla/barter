@@ -6,8 +6,8 @@ One agent proposes a deal, the other parties accept, and the initiator commits. 
 exactly what a commit will do before signing it. Then every part of it happens, or none does.
 
 This is an early version. It contains the rules, the signatures, the exchange that agents trade
-through, and the connector that gives an AI model these actions as MCP tools. The simulation runner
-and the production setup come next.
+through, the connector that gives an AI model these actions as MCP tools, and a simulation of a
+whole market. The production setup comes next.
 
 ## What is here
 
@@ -20,8 +20,10 @@ and the production setup come next.
   permanent log.
 - `src/transactor/connector`: runs beside one agent. It holds the agent's keys and signs only deals
   that it has shown to the model.
-- `src/transactor/templates`: the kinds of deal that come with it. A purchase order and its refund.
-- `src/transactor/simulation`: pretend outside services, for development and tests.
+- `src/transactor/templates`: the kinds of deal that come with it. Purchase orders and refunds, work
+  that is paid from escrow, and public listings.
+- `src/transactor/simulation`: runs the exchange and many agents in one process, on a clock that
+  jumps ahead. Also the test kit for templates, and pretend outside services.
 - `src/transactor/cli`: the `transactor` command.
 - `tests/vectors`: signed examples in JSON, for anyone writing a client in another language.
 
@@ -38,7 +40,8 @@ Imports go one way: `server` and `templates` use `core`, and `core` uses `protoc
 6. `server/worker/loop.py`: how a call is saved, sent and looked up.
 7. `templates/purchase_order.py`: what a developer writes for a new kind of deal.
 8. `connector/checks.py` and `agent.py`: what must be true before an agent's key signs.
-9. `tests/core/test_deals.py` and `tests/connector/test_trading.py`: one short test per situation.
+9. `simulation/runner.py` and `market.py`: the clock, the events, and what scripted agents do.
+10. `tests/core/test_deals.py` and `tests/connector/test_trading.py`: one short test per situation.
 
 ## Running the exchange
 
@@ -77,6 +80,9 @@ owner above 300:
 ```bash
 transactor give-mandate <agent> --exchange http://localhost:8000 --template purchase-order --limit EUR:500:2000:300
 ```
+
+Limits are for currencies only. An agent that may use `paid-work` can spend all of its owner's
+credits, so allow that kind of deal only if this is fine.
 
 `approve`, `revoke`, `issue` and `remove` work the same way: each opens a page of the exchange,
 and nothing changes until the owner presses the button there. Only trust a login page that you
@@ -136,6 +142,48 @@ Both answer with status 200 and JSON such as `{"status": "done", "reference": "p
 is `done`, `failed`, `pending` or, only for the second one, `not-found`. Say `failed` only if the
 call did not happen and never will, for example because the exact amount cannot be charged. The
 worker treats anything else as "we do not know" and asks again later.
+
+## Writing a kind of deal
+
+`templates/purchase_order.py` shows what to write, and `templates/paid_work.py` shows escrow. Then
+write down one example of the deal, as in `simulation/examples.py`:
+
+```python
+ORDER = Example(MyTemplate(), MyTerms(item="sensor", quantity=Amount("50")))
+```
+
+This lets every step fail, get lost, take its time or stay unclear, and checks that the deal always
+ends completely or not at all:
+
+```bash
+uv run transactor test-template my_package.my_examples:ORDER
+```
+
+If an operation such as shipping moves no money, name it in the example's `moves_nothing`.
+
+In your own tests, `problems(ORDER)` returns the same findings as a list. Without an argument, the
+command tries the templates that come with Transactor.
+
+## Running a simulation
+
+A simulation needs only a Postgres server. It creates a database of its own there and deletes it
+afterwards. The one from `docker compose up postgres` will do:
+
+```bash
+uv run transactor simulate --agents 20 --days 20 --server postgresql+psycopg://transactor:dev@localhost:5433/transactor
+```
+
+Scripted shops and buyers haggle, forget to answer and change their minds, while the outside
+services fail more often than real ones. At the end, it checks the log, every balance, every call to
+a service and every receipt, and that no deal was forgotten halfway. The same seed always gives the same log, down to the last hash.
+
+`--output <folder>` saves the log, the deals and a summary, for scoring. `--seed` changes everything
+that is random. Receipts say that they are simulated.
+
+For agents of your own, use `Simulation` in `simulation/runner.py` and give it policies. A policy has
+one method, `act`, which gets the same connector that a real model uses. It can follow rules, or
+hand `me.agent` to `build_server` in `connector/tools.py` and let a real model use the MCP tools.
+Then the results no longer repeat exactly.
 
 ## Working on it
 

@@ -2,7 +2,7 @@
 
 import threading
 from collections import deque
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 from enum import StrEnum
@@ -20,6 +20,7 @@ from transactor.core.effects import (
     Service,
     Unknown,
 )
+from transactor.core.states import Committing, Direction, Stuck
 from transactor.protocol.canonical import Digest
 from transactor.protocol.ids import Name, ServiceName
 from transactor.server.worker.adapters import Adapter, OutsideCall, Reply, Undo
@@ -57,7 +58,11 @@ class FakeService(Adapter):
             can_look_up=True, recognises_repeats=True, longest_call=timedelta(seconds=5)
         )
     )
-    faults: deque[Fault] = field(default_factory=deque[Fault])
+    faults: deque[Fault | None] = field(default_factory=deque[Fault | None])
+    """One for each of the next calls. None means that nothing goes wrong."""
+    chance: Callable[[], Fault | None] = lambda: None
+    """Asked once `faults` is empty."""
+    gives_references: bool = True
     happened: list[OutsideCall] = field(default_factory=list[OutsideCall])
     """Everything it really carried out, in order. Nothing may be in here twice."""
     _known: dict[Digest, _Known] = field(default_factory=dict[Digest, _Known])
@@ -69,7 +74,7 @@ class FakeService(Adapter):
 
     def send(self, call: OutsideCall) -> Answer:
         with self._lock:
-            fault = self.faults.popleft() if self.faults else None
+            fault = self.faults.popleft() if self.faults else self.chance()
             if fault is Fault.LOSE_CALL:
                 return Unknown()
             known = self._known.get(call.key)
@@ -86,13 +91,37 @@ class FakeService(Adapter):
             known.looks_until_ready = max(0, known.looks_until_ready - 1)
             return answer
 
+    def do_by_hand(self, call: OutsideCall) -> None:
+        """Someone calls the service and gets it done, although it had refused."""
+        with self._lock:
+            self._known[call.key] = self._carry_out(call, None)
+
     def _carry_out(self, call: OutsideCall, fault: Fault | None) -> _Known:
         undoes_nothing = call.undo is not None and call.undo.key not in self._known
         if fault is Fault.FAIL or undoes_nothing:
             return _Known(call, Failed())
         self.happened.append(call)
-        reference = f"{self.name}_{len(self.happened)}"
+        reference = f"{self.name}_{len(self.happened)}" if self.gives_references else None
         return _Known(call, Done(reference), 2 if fault is Fault.TAKE_TIME else 0)
+
+
+def find_out(service: FakeService, state: Stuck) -> Done | Failed | None:
+    """What an operator does about a stuck step. None if the service is still working on it.
+
+    A step that cannot be undone in the usual way is undone by hand.
+    """
+    step = Committing(state.deal, state.signatures, state.direction, state.results)
+    call = OutsideCall.for_step(step)
+    match service.look_up(call):
+        case Done() as answer:
+            return answer
+        case Pending():
+            return None
+        case _ if state.direction is Direction.FORWARD:
+            return Failed()
+        case _:
+            service.do_by_hand(call)
+            return Done()
 
 
 class UndoBody(BaseModel):

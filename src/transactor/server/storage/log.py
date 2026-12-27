@@ -61,7 +61,7 @@ def read(connection: Connection, up_to: int) -> Iterator[Entry]:
     """In small parts, because the log can be larger than the memory."""
     connection.execute(text("SET LOCAL statement_timeout = 0"))
     query = select(log.c.entry).where(log.c.position <= up_to).order_by(log.c.position)
-    for entry in connection.execution_options(yield_per=1000).execute(query).scalars():
+    for entry in connection.execute(query.execution_options(yield_per=1000)).scalars():
         yield Entry.model_validate_json(entry)
 
 

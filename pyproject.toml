@@ -24,6 +24,7 @@ server = [
     "structlog>=25.1",
     "uvicorn>=0.32",
 ]
+simulation = ["cryptography>=45", "transactor[server]"]
 
 [project.scripts]
 transactor = "transactor.cli:app"
@@ -31,6 +32,11 @@ transactor = "transactor.cli:app"
 [project.entry-points."transactor.templates"]
 purchase-order = "transactor.templates.purchase_order:PurchaseOrder"
 refund = "transactor.templates.purchase_order:Refund"
+paid-work = "transactor.templates.paid_work:PaidWork"
+release-payment = "transactor.templates.paid_work:ReleasePayment"
+reclaim-payment = "transactor.templates.paid_work:ReclaimPayment"
+listing = "transactor.templates.listing:Listing"
+close-listing = "transactor.templates.listing:CloseListing"
 
 [dependency-groups]
 dev = [
@@ -73,6 +79,9 @@ max-returns = 10  # A list of plain checks reads better than one long condition.
 
 [tool.ruff.lint.per-file-ignores]
 "src/transactor/server/storage/columns.py" = ["ARG002"]  # SQLAlchemy sets these signatures.
+"src/transactor/simulation/**" = ["S311"]  # Repeatable, so not secret.
+"src/transactor/simulation/market.py" = ["PLR2004", "S311"]  # Habits, as likelihoods.
+"src/transactor/simulation/memory.py" = ["S101"]  # Its callers are tests.
 "tests/**" = ["S101", "PLR2004"]
 "benchmarks/**" = ["T201"]
 "tests/server/test_races.py" = ["B023"]  # Every function runs before its loop moves on.

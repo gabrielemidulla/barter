@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from psycopg import Connection as Driver
-from sqlalchemy import Connection, delete, select, text, update
+from sqlalchemy import Connection, delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as upsert
 
 from transactor.protocol.ids import ServiceName, TransactionId
@@ -55,7 +55,7 @@ def take(
     found = connection.execute(
         select(jobs.c.transaction, jobs.c.number, jobs.c.service)
         .where(jobs.c.due_at <= now, jobs.c.service.not_in(but_not))
-        .order_by(jobs.c.due_at)
+        .order_by(jobs.c.due_at, jobs.c.transaction)
         .limit(1)
         .with_for_update(skip_locked=True)
     ).one_or_none()
@@ -78,6 +78,11 @@ def keep(connection: Connection, job: Job, until: datetime) -> bool:
         .values(due_at=until)
     )
     return done.rowcount == 1
+
+
+def next_due(connection: Connection) -> datetime | None:
+    """When there is something to do again. None if every job waits for an operator."""
+    return connection.execute(select(func.min(jobs.c.due_at))).scalar_one()
 
 
 def lock(connection: Connection, job: Job) -> bool:

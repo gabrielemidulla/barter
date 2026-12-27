@@ -1,0 +1,295 @@
+"""Short simulations on a real Postgres, and mistakes that the audit must notice."""
+
+import json
+import signal
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from datetime import timedelta
+from pathlib import Path
+
+import pytest
+from pydantic import JsonValue
+from sqlalchemy import Connection, create_engine, select, text, update
+from typer.testing import CliRunner, Result
+
+from transactor.cli import app
+from transactor.core import effects, transitions
+from transactor.core.deal import Deal
+from transactor.core.ledger import Release
+from transactor.protocol.amounts import Amount
+from transactor.protocol.ids import AssetName, TransactionId
+from transactor.server.operations import agreements
+from transactor.server.storage import jobs
+from transactor.server.storage.log import START, Entry
+from transactor.server.storage.tables import balances, movements
+from transactor.simulation import market, report
+from transactor.simulation.audit import audit
+from transactor.simulation.runner import EXCHANGE, Participant, Simulation
+from transactor.simulation.services import Fault
+from transactor.templates.listing import Listing
+from transactor.templates.purchase_order import PAYMENTS
+
+TROUBLE = {
+    Fault.FAIL: 0.25,
+    Fault.LOSE_CALL: 0.1,
+    Fault.LOSE_ANSWER: 0.1,
+    Fault.TAKE_TIME: 0.1,
+}
+
+
+def trade(
+    server: str,
+    check: Callable[[Simulation], None],
+    *,
+    seed: int = 1,
+    days: int = 12,
+    steps: int = 1,
+) -> dict[str, JsonValue]:
+    """A small market where a lot goes wrong. Every short run ends with an audit."""
+    with report.fresh_database(server) as database:
+        simulation = Simulation(
+            database, market.TEMPLATES, market.SERVICES, seed=seed, faults=TROUBLE
+        )
+        market.open_market(simulation, 12)
+        for _ in range(steps):
+            simulation.run(timedelta(days=days) / steps)
+        assert audit(simulation) == []
+        check(simulation)
+        return report.summary(simulation)
+
+
+def nothing(_: Simulation) -> None: ...
+
+
+def test_a_market_where_much_goes_wrong(postgres: str) -> None:
+    def check(simulation: Simulation) -> None:
+        assert simulation.faults.keys() == TROUBLE.keys()
+        assert simulation.settled > 0
+        receipts = [r for each in simulation.participants for r in each.records.receipts]
+        assert len(receipts) > 100
+
+    found = trade(postgres, check, seed=2, days=18)
+    deals = found["deals"]
+    assert isinstance(deals, dict)
+    assert deals.keys() == {template.name for template in market.TEMPLATES}
+    orders = deals["purchase-order"]
+    assert isinstance(orders, dict)
+    assert {"committed", "cancelled", "rolled-back"} <= orders.keys()
+
+
+def test_the_same_seed_repeats_exactly(postgres: str) -> None:
+    first = trade(postgres, nothing, days=6)
+    assert trade(postgres, nothing, days=6, steps=144) == first
+    assert trade(postgres, nothing, days=6, seed=2)["last_hash"] != first["last_hash"]
+
+
+def test_the_audit_notices_mistakes(postgres: str) -> None:
+    def spoil(simulation: Simulation) -> None:
+        payments = simulation.services[PAYMENTS]
+        payments.happened.append(payments.happened[0])
+        assert audit(simulation) == ["an outside service did the same thing twice"]
+        payments.happened.pop()
+
+        lost = payments.happened.pop()
+        assert any("than the outside services" in problem for problem in audit(simulation))
+        payments.happened.append(lost)
+
+        records = next(p.records for p in simulation.participants if p.records.receipts)
+        transaction, receipt = records.receipts.popitem()
+        assert [
+            problem for problem in audit(simulation) if f"no receipt of {transaction}" in problem
+        ]
+        records.receipts[transaction] = receipt
+        assert audit(simulation) == []
+
+        def steal(connection: Connection) -> None:
+            connection.execute(
+                update(balances)
+                .where(balances.c.asset == "credits", balances.c.total > Amount(1))
+                .values(total=balances.c.total - Amount(1))
+            )
+
+        simulation.exchange.database.run(steal)
+        found = audit(simulation)
+        assert "the balances do not follow from the movements" in found
+        assert any("credits of prn_operator do not add up" in problem for problem in found)
+
+        def rewrite(connection: Connection) -> None:
+            connection.execute(
+                text("UPDATE log SET entry = replace(entry, 'proposed', 'accepted')")
+            )
+
+        simulation.exchange.database.run(rewrite)
+        assert "the log is broken" in audit(simulation)[0]
+
+    trade(postgres, spoil)
+
+
+def found_after(server: str, days: int = 8) -> str:
+    """What the audit says about a short run on a server that has a mistake."""
+    with report.fresh_database(server) as database:
+        simulation = Simulation(database, market.TEMPLATES, market.SERVICES)
+        market.open_market(simulation, 8)
+        simulation.run(timedelta(days=days))
+        return "\n".join(audit(simulation))
+
+
+def test_the_audit_notices_deals_that_move_nothing(
+    postgres: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def give_back(deal: Deal) -> tuple[Release, ...]:
+        return tuple(Release(h.asset, h.source, h.quantity) for h in deal.plan.holds)
+
+    monkeypatch.setattr(transitions, "transfers", give_back)
+    monkeypatch.setattr(effects, "transfers", give_back)
+    assert "did not move what it says" in found_after(postgres)
+
+
+def test_the_audit_notices_forgotten_deals(postgres: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    def forget(*_: object) -> None: ...
+
+    monkeypatch.setattr(jobs, "add", forget)
+    monkeypatch.setattr(agreements, "expire_due", forget)
+    text = found_after(postgres)
+    assert "was forgotten halfway" in text
+
+
+def test_the_audit_compares_movements_with_the_log(postgres: str) -> None:
+    def rewrite(simulation: Simulation) -> None:
+        def work(connection: Connection) -> None:
+            text_of = movements.c.changes
+            row = connection.execute(select(movements).where(text_of.contains("credits"))).first()
+            assert row is not None
+            changed = row.changes.replace('"quantity":"1000"', '"quantity":"2000"')
+            assert changed != row.changes
+            connection.execute(
+                update(movements)
+                .where(movements.c.position == row.position)
+                .values(changes=changed)
+            )
+
+        simulation.exchange.database.run(work)
+        assert "are not what was logged" in audit(simulation)[0]
+
+    trade(postgres, rewrite, days=2)
+
+
+class Lister:
+    """The smallest useful agent: it puts one thing on show."""
+
+    def __init__(self) -> None:
+        self.listing: TransactionId | None = None
+
+    def act(self, me: Participant) -> timedelta:
+        if self.listing is None:
+            terms: dict[str, JsonValue] = {
+                "item": "sensor",
+                "unit_price": {"amount": "27", "currency": "EUR"},
+            }
+            deal = me.create(Listing.name, terms)
+            assert deal is not None
+            self.listing = deal.transaction
+            me.issue(AssetName("sensor"), Amount(5))
+            me.agent.propose(deal.transaction, deal.hash)
+            me.agent.commit(deal.transaction, deal.hash, 0)
+        return timedelta(days=1)
+
+
+def test_an_agent_of_your_own(postgres: str) -> None:
+    with report.fresh_database(postgres) as database:
+        simulation = Simulation(database, [Listing()])
+        policy = Lister()
+        mandate: dict[str, JsonValue] = {
+            "templates": ["listing"],
+            "limits": [],
+            "period": "day",
+            "expires_at": "2030-01-01T00:00:00.000000Z",
+        }
+        me = simulation.add("lister", policy, mandate)
+        simulation.run(timedelta(days=2))
+        assert audit(simulation) == []
+        assert policy.listing is not None
+        receipt, _, _ = me.agent.receipt(policy.listing)
+        assert receipt.simulated
+        assert receipt.envelope.exchange == EXCHANGE
+
+
+def databases(server: str) -> set[str]:
+    admin = create_engine(server)
+    with admin.connect() as connection:
+        names = set(connection.execute(text("SELECT datname FROM pg_database")).scalars())
+    admin.dispose()
+    return names
+
+
+@pytest.mark.parametrize("ending", [signal.SIGTERM, signal.SIGINT])
+def test_stopping_it_leaves_no_database(postgres: str, ending: signal.Signals) -> None:
+    before = databases(postgres)
+    command = [sys.executable, "-c", "from transactor.cli import app; app()"]
+    process = subprocess.Popen([*command, "simulate", "--server", postgres])  # noqa: S603
+    until = time.monotonic() + 30
+    while databases(postgres) == before and time.monotonic() < until:
+        time.sleep(0.1)
+    assert databases(postgres) > before
+    time.sleep(1)
+    process.send_signal(ending)
+    assert process.wait(30) != 0
+    assert databases(postgres) == before
+
+
+def simulate(server: str, *options: str) -> Result:
+    command = ["simulate", "--server", server, "--agents", "4", "--days", "3", *options]
+    return CliRunner().invoke(app, command)
+
+
+def test_the_command_leaves_files_but_no_database(postgres: str, tmp_path: Path) -> None:
+    before, folder = databases(postgres), tmp_path / "result"
+    result = simulate(postgres, "--output", str(folder))
+    assert result.exit_code == 0, result.output
+    assert "Everything adds up." in result.output
+    assert databases(postgres) == before
+
+    last = START
+    lines = (folder / "log.jsonl").read_text().splitlines()
+    for entry in map(Entry.model_validate_json, lines):
+        assert entry.previous == last
+        last = entry.hash()
+    found = json.loads((folder / "summary.json").read_text())
+    assert (found["last_hash"], found["log_entries"]) == (last, len(lines))
+    deals = [json.loads(line) for line in (folder / "deals.jsonl").read_text().splitlines()]
+    assert {"listing"} <= {deal["template"] for deal in deals}
+
+    again = simulate(postgres, "--output", str(folder))
+    assert again.exit_code != 0
+    assert "exists already" in again.output
+
+
+def test_a_server_that_cannot_be_used() -> None:
+    for server in ("localhost:5432", "postgresql+psycopg://nobody:x@127.0.0.1:9/x"):
+        result = simulate(server)
+        assert result.exit_code == 1
+        assert result.output.startswith("Not possible: cannot use this Postgres server.")
+
+
+def test_the_template_command(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    good = CliRunner().invoke(app, ["test-template"])
+    assert good.exit_code == 0, good.output
+    assert "purchase-order version 1" in good.output
+
+    (tmp_path / "my_deals.py").write_text(
+        "from dataclasses import replace\n"
+        "from transactor.simulation.examples import LISTING, REFUND\n"
+        "GOOD = LISTING\n"
+        "BAD = replace(REFUND, after=LISTING)\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    one = CliRunner().invoke(app, ["test-template", "my_deals:GOOD"])
+    assert one.exit_code == 0, one.output
+    both = CliRunner().invoke(app, ["test-template", "my_deals:BAD"])
+    assert both.exit_code == 1
+    assert "FAILED" in both.output
+    missing = CliRunner().invoke(app, ["test-template", "my_deals:NOTHING"])
+    assert missing.exit_code == 1
+    assert "there is no Example" in missing.output
