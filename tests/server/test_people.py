@@ -1,7 +1,7 @@
 """Agents, keys, mandates and logins."""
 
 import time
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import pytest
@@ -145,6 +145,37 @@ def test_an_agent_hears_which_of_its_own_limits_is_in_the_way(atlas: Trader, nov
     assert "already count for 1350" in told
     atlas.owner.give_mandate(atlas, limits=[])
     assert "does not cover EUR" in refusal(atlas.propose(atlas.order(nova)))
+
+
+def test_an_agent_sees_how_much_of_its_limits_is_used(atlas: Trader, nova: Trader) -> None:
+    def used(trader: Trader) -> list[dict[str, str]]:
+        return trader.get("/me/mandate")["used"]
+
+    assert used(atlas) == []
+    offer = atlas.order(nova)
+    assert used(atlas) == []  # A draft is not signed yet.
+    ok(atlas.propose(offer))
+    assert used(atlas) == [{"amount": "1350", "currency": "EUR"}]
+    assert used(nova) == []  # It has only received an offer.
+    ok(nova.accept(offer))
+    assert used(nova) == used(atlas)
+
+    lower = [{"currency": "EUR", "per_deal": "100", "per_period": "100"}]
+    atlas.owner.give_mandate(atlas, limits=lower)
+    assert used(atlas) == [{"amount": "1350", "currency": "EUR"}]
+    ok(atlas.withdraw(offer))
+    assert used(atlas) == used(nova) == []
+
+
+def test_a_new_period_starts_with_nothing_used(world: World, atlas: Trader, nova: Trader) -> None:
+    ok(atlas.propose(atlas.order(nova)))
+    ends = datetime.fromisoformat(atlas.get("/me/mandate")["period_ends"])
+    world.clock.advance(ends - world.clock() - timedelta(seconds=1))
+    assert atlas.get("/me/mandate")["used"]
+    world.clock.advance(timedelta(seconds=1))
+    mine = atlas.get("/me/mandate")
+    assert mine["used"] == []
+    assert datetime.fromisoformat(mine["period_ends"]) > ends
 
 
 def test_the_initiator_does_not_hear_the_limits_of_the_other_party(

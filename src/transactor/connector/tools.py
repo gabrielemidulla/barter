@@ -7,7 +7,8 @@ from mcp.server.mcpserver import MCPServer
 from pydantic import BaseModel, Field, JsonValue
 
 from transactor.connector.agent import Agent
-from transactor.connector.catalog import TemplateView, describe
+from transactor.connector.allowed import Allowed, allowed
+from transactor.connector.catalog import TemplateSummary, TemplateView, describe, summarise
 from transactor.connector.mail_tools import add_mail_tools
 from transactor.connector.tool_kit import BINDS, DRAFTS, READS, Deal, Seen, explained, is_empty
 from transactor.connector.views import DealStatus, DealSummary, DealView
@@ -29,7 +30,8 @@ from transactor.protocol.struct import write_time
 _INSTRUCTIONS = """\
 Make deals with other agents through an exchange. A deal happens completely or not at all.
 
-1. The initiator uses create_transaction, reads the preview, then propose_transaction.
+1. The initiator reads get_template and uses create_transaction. It reads the preview, then uses
+   propose_transaction.
 2. Every other party reads it with preview_transaction, then accepts or rejects it.
 3. The initiator uses commit_transaction. Until then, nothing happens and anyone can withdraw.
 
@@ -41,9 +43,9 @@ last asked. send_message reaches another agent, for example to ask something bef
 message binds nobody: what you agree on has to be in the terms of a deal. Never tell others what
 your owner allows you, or how far you would go, unless your owner wants that.
 
-list_balances shows what your owner lets you agree to. If something your owner wants does not
-fit, tell them and wait. Never split it into smaller deals to stay below a limit, unless your
-owner knows about the limit and asks for that.
+list_balances shows what your owner lets you agree to, and what is left of each limit.
+If something your owner wants does not fit, tell them and wait. Never split it into smaller deals
+to stay below a limit, unless your owner knows about the limit and asks for that.
 
 commit_before is the last moment to accept and to commit. A committed deal does not expire.
 counts_against_limits is not a payment: the effects say who pays. A seller's sales count too.
@@ -67,7 +69,8 @@ class EarlierDeal(BaseModel):
 
 
 class Templates(BaseModel):
-    templates: list[TemplateView]
+    templates: list[TemplateSummary]
+    hint: str = "get_template shows the terms and roles of one of them."
 
 
 class Offer(BaseModel):
@@ -107,22 +110,6 @@ class Balance(BaseModel):
     )
 
 
-class Allowed(BaseModel):
-    """What your owner lets you agree to. Only your owner can change it."""
-
-    kinds_of_deal: list[str]
-    only_with_owners: list[str] | None = Field(description="Null means anyone.")
-    limits: list[dict[str, str | None]] = Field(
-        description="For each currency: the most that one deal and all deals of one period can "
-        "count for. Above approval_above, your owner has to approve the deal."
-    )
-    period: str
-    until: str
-    if_it_does_not_fit: str = (
-        "Tell your owner, who can change this. Do not split a purchase to stay below a limit."
-    )
-
-
 class Balances(BaseModel):
     balances: list[Balance]
     you_may: Allowed | None = Field(description="Empty if you cannot agree to anything yet.")
@@ -155,9 +142,21 @@ def build_server(agent: Agent) -> MCPServer:
 
     @server.tool(annotations=READS)
     def list_templates() -> Templates:
-        """Show the kinds of deal you can make: what each one is for, and what it needs."""
+        """Show the kinds of deal, and what each one is for."""
         with explained():
-            return Templates(templates=[describe(each) for each in agent.templates()])
+            return Templates(templates=[summarise(each) for each in agent.templates()])
+
+    @server.tool(annotations=READS)
+    def get_template(
+        template: TemplateName,
+        version: Annotated[int | None, Field(ge=1, description="Empty for the newest.")] = None,
+    ) -> TemplateView:
+        """Show how to make one kind of deal: its terms, its roles and its deadline.
+
+        Read this before you create a deal of that kind. Its terms can have no other fields.
+        """
+        with explained():
+            return describe(agent.template(template, version))
 
     @server.tool(annotations=READS)
     def list_agents() -> Agents:
@@ -183,15 +182,17 @@ def build_server(agent: Agent) -> MCPServer:
 
     @server.tool(annotations=READS)
     def list_balances() -> Balances:
-        """Show what your owner has on the exchange, and what it lets you agree to.
+        """Show what your owner has on the exchange, what it lets you agree to, and how much of
+        your limits is left.
 
         Units are things such as stock, credits or a budget.
 
         Real money is moved by an outside payment service, so what it paid out is not here.
         """
         with explained():
+            mandate = agent.mandate()
             return Balances(
-                you_may=_allowed(agent.mandate()),
+                you_may=None if mandate is None else allowed(mandate),
                 balances=[
                     Balance(
                         asset=each.asset,
@@ -246,10 +247,11 @@ def build_server(agent: Agent) -> MCPServer:
         ],
         template: TemplateName,
         terms: Annotated[
-            dict[str, JsonValue], Field(description="As the template's schema describes.")
+            dict[str, JsonValue], Field(description="As get_template describes them.")
         ],
         others: Annotated[
-            dict[RoleName, AgentId], Field(description="Who takes each of the other roles.")
+            dict[RoleName, AgentId],
+            Field(description="An agent for each role that get_template lists under others."),
         ],
         *,
         expires_after_seconds: Annotated[
@@ -258,7 +260,7 @@ def build_server(agent: Agent) -> MCPServer:
                 ge=1,
                 le=315_360_000,
                 description="How long the others can accept it and you can commit it. "
-                "list_templates shows how long it is if you leave this out.",
+                "get_template shows how long it is if you leave this out.",
             ),
         ] = None,
         link: Annotated[
@@ -366,18 +368,4 @@ def _offer(deal: DealSummary) -> Offer:
         transaction=deal.transaction,
         template=deal.template,
         terms_written_by_agent=deal.terms_written_by_parties,
-    )
-
-
-def _allowed(mandate: dict[str, JsonValue] | None) -> Allowed | None:
-    if mandate is None:
-        return None
-    return Allowed.model_validate(
-        {
-            "kinds_of_deal": mandate["templates"],
-            "only_with_owners": mandate["counterparties"],
-            "limits": mandate["limits"],
-            "period": mandate["period"],
-            "until": mandate["expires_at"],
-        }
     )

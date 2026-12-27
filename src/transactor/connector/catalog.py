@@ -1,4 +1,4 @@
-"""How the kinds of deal look to the model. It reads all of them at once, so each is short."""
+"""How the kinds of deal look to the model: a short list, and all about one of them."""
 
 from typing import Any, cast
 
@@ -8,10 +8,13 @@ from transactor.protocol.api import TemplateInfo
 from transactor.protocol.ids import RoleName, TemplateName
 
 
-class TemplateView(BaseModel):
+class TemplateSummary(BaseModel):
     template: TemplateName
     version: int
     about: str
+
+
+class TemplateView(TemplateSummary):
     whoever_creates_it_is: RoleName
     others: list[RoleName] = Field(description="Name an agent for each of these roles.")
     needs_link: str | None = Field(description="The kind of link to an earlier deal, if needed.")
@@ -21,6 +24,10 @@ class TemplateView(BaseModel):
         "It says nothing about the time after the commit."
     )
     terms: dict[str, Any] = Field(description="A JSON Schema. No other fields are allowed.")
+
+
+def summarise(info: TemplateInfo) -> TemplateSummary:
+    return TemplateSummary(template=info.name, version=info.version, about=info.about)
 
 
 def describe(info: TemplateInfo) -> TemplateView:

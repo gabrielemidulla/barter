@@ -28,6 +28,7 @@ from transactor.protocol.api import (
     BalanceInfo,
     CreateTransaction,
     HandIn,
+    MandateInfo,
     ReceiptInfo,
     RequestId,
     SignTransaction,
@@ -75,13 +76,24 @@ class Agent:
     def templates(self) -> tuple[TemplateInfo, ...]:
         return self._client.templates()
 
+    def template(self, name: TemplateName, version: int | None = None) -> TemplateInfo:
+        """The newest version, unless you name another."""
+        found = [
+            each
+            for each in self.templates()
+            if each.name == name and version in (None, each.version)
+        ]
+        if not found:
+            raise ConnectorError("There is no such kind of deal. list_templates shows them all.")
+        return max(found, key=lambda each: each.version)
+
     def agents(self) -> tuple[AgentInfo, ...]:
         return self._client.agents()
 
     def balances(self) -> tuple[BalanceInfo, ...]:
         return self._client.balances()
 
-    def mandate(self) -> dict[str, JsonValue] | None:
+    def mandate(self) -> MandateInfo | None:
         """What the owner allows, or None if that is nothing yet."""
         try:
             info = self._client.mandate()
@@ -90,7 +102,7 @@ class Agent:
                 return None
             raise
         check_mandate(info, self.me)
-        return info.mandate
+        return info
 
     def deals(
         self,

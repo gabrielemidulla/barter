@@ -16,6 +16,7 @@ _LONGEST_START = 40
 """Seconds."""
 _READS = {
     "list_templates",
+    "get_template",
     "list_agents",
     "list_balances",
     "list_transactions",

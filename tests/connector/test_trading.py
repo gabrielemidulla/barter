@@ -21,6 +21,7 @@ from transactor.simulation.services import FakeService, Fault
 
 TOOLS = {
     "list_templates",
+    "get_template",
     "list_agents",
     "list_balances",
     "list_transactions",
@@ -79,6 +80,14 @@ def test_two_agents_in_their_own_processes_complete_a_purchase_order(
 
             kinds = (await atlas.call("list_templates"))["templates"]
             assert "purchase-order" in {kind["template"] for kind in kinds}
+            assert all(kind.keys() == {"template", "version", "about"} for kind in kinds)
+            order = await atlas.call("get_template", template="purchase-order")
+            assert set(order["terms"]["properties"]) == set(ORDER)
+            assert (order["whoever_creates_it_is"], order["others"]) == ("buyer", ["seller"])
+            assert "list_templates" in await atlas.fail("get_template", template="gift")
+            assert "list_templates" in await atlas.fail(
+                "get_template", template="purchase-order", version=999
+            )
             found = (await atlas.call("list_agents"))["agents"]
             [other] = [each["agent"] for each in found if not each["is_you"]]
             deal = await atlas.call(
@@ -168,7 +177,7 @@ def test_the_owner_approves_through_the_link_the_agent_shows(world: World, tmp_p
         async with model(buyer) as one:
             atlas = Model(one)
             may = (await atlas.call("list_balances"))["you_may"]
-            assert may["limits"] == [limit]
+            assert may["limits"] == [limit | {"used_this_period": "0", "left_this_period": "3000"}]
             assert "purchase-order" in may["kinds_of_deal"]
             waiting = await _offer(atlas, seller)
             assert waiting["state"] == "draft"
@@ -180,6 +189,8 @@ def test_the_owner_approves_through_the_link_the_agent_shows(world: World, tmp_p
                 "your owner has approved this deal: propose_transaction to sign it"
             ]
             assert (await atlas.step("propose_transaction", waiting))["state"] == "proposed"
+            [after] = (await atlas.call("list_balances"))["you_may"]["limits"]
+            assert (after["used_this_period"], after["left_this_period"]) == ("1350", "1650")
 
     anyio.run(trade)
 

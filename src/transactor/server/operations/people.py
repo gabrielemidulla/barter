@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert as upsert
 from transactor.core.deal import Deal
 from transactor.core.decisions import Problem
 from transactor.core.mandates import Mandate
+from transactor.protocol.amounts import Money
 from transactor.protocol.api import (
     AgentInfo,
     ApproveTransaction,
@@ -180,7 +181,7 @@ def give_mandate(exchange: Exchange, agent: AgentId, wanted: dict[str, JsonValue
         identity.retire_mandate(connection, agent)
         identity.add_mandate(connection, mandate, now)
         _write_log(connection, now, "mandate-given", {"agent": agent, "mandate": mandate.hash()})
-        return _mandate_info(mandate)
+        return _mandate_info(connection, mandate, now)
 
     return exchange.database.run(work)
 
@@ -221,10 +222,13 @@ def find_mandate(exchange: Exchange, agent: AgentId) -> Mandate | None:
 
 
 def read_mandate(exchange: Exchange, agent: AgentId) -> MandateInfo:
-    mandate = find_mandate(exchange, agent)
-    if mandate is None:
-        raise not_found()
-    return _mandate_info(mandate)
+    def work(connection: Connection) -> MandateInfo:
+        mandate = identity.active_mandate(connection, agent)
+        if mandate is None:
+            raise not_found()
+        return _mandate_info(connection, mandate, exchange.clock())
+
+    return exchange.database.run(work)
 
 
 def revoke(exchange: Exchange, agent: AgentId, item: Item) -> None:
@@ -475,8 +479,14 @@ def _check_claim(
         raise invalid(f"The key's proof is not valid: {error}.") from error
 
 
-def _mandate_info(mandate: Mandate) -> MandateInfo:
-    return MandateInfo(hash=mandate.hash(), mandate=mandate.model_dump(mode="json"))
+def _mandate_info(connection: Connection, mandate: Mandate, now: datetime) -> MandateInfo:
+    used = identity.used(connection, mandate, now, but_not=())
+    return MandateInfo(
+        hash=mandate.hash(),
+        mandate=mandate.model_dump(mode="json"),
+        used=tuple(Money(amount=used[currency], currency=currency) for currency in sorted(used)),
+        period_ends=mandate.period.end(now),
+    )
 
 
 def _write_log(connection: Connection, now: datetime, kind: str, body: dict[str, JsonValue]) -> int:

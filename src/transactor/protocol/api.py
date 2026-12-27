@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import Field, JsonValue, model_validator
 
-from transactor.protocol.amounts import Amount
+from transactor.protocol.amounts import Amount, Money
 from transactor.protocol.canonical import Digest, Salt, salted_digest
 from transactor.protocol.envelope import Content, Envelope, Link, LinkKind, Suggestion
 from transactor.protocol.ids import (
@@ -264,6 +264,9 @@ class MandateInfo(Struct):
     hash: Digest
     """An agent names this in the statements it signs."""
     mandate: dict[str, JsonValue]
+    used: tuple[Money, ...]
+    """What the agent has signed in the period that runs now. The mandate limits this."""
+    period_ends: Timestamp
 
     def is_genuine(self) -> bool:
         """Whether the hash belongs to this mandate."""
