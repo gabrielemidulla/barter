@@ -173,7 +173,7 @@ def _check_ledger(
     Balances must add up to what was issued.
     """
     stored = {
-        ledger.slot(row): Balance(row.total, row.held)
+        ledger.slot_of(row): Balance(row.total, row.held)
         for row in connection.execute(select(tables.balances))
     }
     replayed = Ledger()

@@ -85,7 +85,7 @@ def load(
     if lock:
         query = query.with_for_update()
     rows = connection.execute(query)
-    return Ledger({slot(row): Balance(row.total, row.held) for row in rows})
+    return Ledger({slot_of(row): Balance(row.total, row.held) for row in rows})
 
 
 def save(connection: Connection, before: Ledger, after: Ledger) -> None:
@@ -196,7 +196,7 @@ def save_movements(
     )
 
 
-def slot(row: Row[tuple[object, ...]]) -> Slot:
+def slot_of(row: Row[tuple[object, ...]]) -> Slot:
     """The account and asset that a row of `balances` is about."""
     owner = row.owner
     kind = TransactionId if owner.startswith("txn_") else PrincipalId
