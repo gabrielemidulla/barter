@@ -84,6 +84,7 @@ def _steps(state: Committing | Stuck | Committed | RolledBack) -> list[str]:
         if result is not None:
             status = "done" if result.done else "failed"
             status += f", reference {result.reference}" if result.reference else ""
+            status += f", because: {result.reason}" if result.reason else ""
             status += ", according to an operator" if result.by_operator else ""
         elif step == current:
             waiting = isinstance(state, Committing) and state.started_at is None

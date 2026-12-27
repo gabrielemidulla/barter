@@ -22,6 +22,7 @@ from transactor.core.effects import (
     Service,
     Step,
     Unknown,
+    as_reason,
     current_step,
     is_reference,
     planned_call,
@@ -87,6 +88,8 @@ class Reply(BaseModel):
 
     status: Literal["done", "failed", "pending", "not-found"]
     reference: str | None = None
+    reason: str | None = None
+    """Why it failed. Every party of the deal can read it."""
 
     @field_validator("reference")
     @classmethod
@@ -144,7 +147,7 @@ class HttpAdapter:
             case "done":
                 return Done(reply.reference)
             case "failed":
-                return Failed()
+                return Failed(None if reply.reason is None else as_reason(reply.reason))
             case "pending":
                 return Pending()
 

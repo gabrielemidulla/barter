@@ -27,9 +27,10 @@ from transactor.core.states import (
 )
 from transactor.protocol.api import ReceiptInfo
 from transactor.protocol.canonical import Salt, digest
+from transactor.protocol.ids import AgentId, TransactionId
 from transactor.protocol.keys import PrivateKey
 from transactor.protocol.receipts import issue
-from transactor.server.storage import deals, jobs, ledger, log
+from transactor.server.storage import deals, jobs, ledger, log, news
 from transactor.server.storage.tables import receipts
 
 
@@ -48,13 +49,15 @@ class Recorder:
         accounts: Ledger,
         now: datetime,
         *,
+        by: AgentId | None = None,
         recovering: bool = False,
     ) -> S:
+        """`by` is the party that made this decision. Everyone else hears about it."""
         ledger.save(connection, accounts, accounts.apply(decision.ledger))
         if decision.replaced is not None:
             deals.save(connection, decision.replaced)
         deals.save(connection, decision.state)
-        transaction = decision.state.deal.envelope.transaction
+        transaction = _id(decision.state)
         if decision.start_worker and isinstance(decision.state, Committing):
             jobs.add(connection, transaction, planned_call(decision.state).service, now)
         elif isinstance(decision.state, Stuck):
@@ -67,8 +70,14 @@ class Recorder:
         if decision.replaced is not None:
             known = len(_tokens(decision.replaced))
             head = self._log(connection, head, decision.replaced, known=known, changes=(), now=now)
+            news.tell(connection, _id(decision.replaced), head.position, but_not=by)
         known = len(_tokens(before))
-        self._log(connection, head, decision.state, known=known, changes=decision.ledger, now=now)
+        end = self._log(
+            connection, head, decision.state, known=known, changes=decision.ledger, now=now
+        )
+        # A draft that is thrown away has no entry, and is nobody else's business.
+        if end != head and type(before) is not type(decision.state):
+            news.tell(connection, transaction, end.position, but_not=by)
         return decision.state
 
     def restore(
@@ -110,6 +119,7 @@ class Recorder:
             ledger.save_movements(
                 connection, head.position, now, changes, salt=salt, transaction=transaction
             )
+        news.tell(connection, transaction, head.position)
 
     def _log(
         self,
@@ -141,9 +151,9 @@ class Recorder:
         if isinstance(state, Cancelled):
             body["reason"] = str(state.reason)
         if isinstance(state, Committing | Stuck | Committed | RolledBack) and state.deal.plan.calls:
-            # The service's own references are readable, so they stay out of the log.
+            # What the service wrote is readable, so it stays out of the log.
             body["steps"] = [
-                r.model_dump(mode="json", exclude={"reference"}) for r in state.results
+                r.model_dump(mode="json", exclude={"reference", "reason"}) for r in state.results
             ]
             body["started"] = isinstance(state, Committing) and state.started_at is not None
         salt = self.new_salt()
@@ -178,6 +188,10 @@ class Recorder:
             insert(receipts).values(transaction=transaction, token=token, key=self.key.public)
         )
         return digest("transactor.receipt.v1", str(token))
+
+
+def _id(state: Transaction) -> TransactionId:
+    return state.deal.envelope.transaction
 
 
 def _tokens(state: Transaction) -> tuple[str, ...]:

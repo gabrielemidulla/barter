@@ -77,6 +77,21 @@ def connect(home: Home = _HOME) -> None:
 
 
 @app.command(rich_help_panel=_PANEL)
+def watch(
+    command: Annotated[
+        list[str] | None,
+        typer.Argument(help="What to run each time, after `--`. Without it, only print a line."),
+    ] = None,
+    home: Home = _HOME,
+) -> None:
+    """Wake the agent when others make it an offer, answer, or write to it."""
+    from transactor.connector.start import watch as run  # noqa: PLC0415
+
+    with explain():
+        run(home.expanduser(), command or [])
+
+
+@app.command(rich_help_panel=_PANEL)
 def replace_key(
     lost: Annotated[
         bool, typer.Option("--lost", help="The old key is gone or stolen, so the owner confirms.")

@@ -63,6 +63,8 @@ class FakeService(Adapter):
     chance: Callable[[], Fault | None] = lambda: None
     """Asked once `faults` is empty."""
     gives_references: bool = True
+    why: str | None = "refused, as a test asked for"
+    """What it says when it fails."""
     happened: list[OutsideCall] = field(default_factory=list[OutsideCall])
     """Everything it really carried out, in order. Nothing may be in here twice."""
     _known: dict[Digest, _Known] = field(default_factory=dict[Digest, _Known])
@@ -98,8 +100,10 @@ class FakeService(Adapter):
 
     def _carry_out(self, call: OutsideCall, fault: Fault | None) -> _Known:
         undoes_nothing = call.undo is not None and call.undo.key not in self._known
-        if fault is Fault.FAIL or undoes_nothing:
-            return _Known(call, Failed())
+        if undoes_nothing:
+            return _Known(call, Failed("there is nothing to undo"))
+        if fault is Fault.FAIL:
+            return _Known(call, Failed(self.why))
         self.happened.append(call)
         reference = f"{self.name}_{len(self.happened)}" if self.gives_references else None
         return _Known(call, Done(reference), 2 if fault is Fault.TAKE_TIME else 0)
@@ -177,8 +181,8 @@ def _reply(answer: Answer) -> Reply:
     match answer:
         case Done(reference=reference):
             return Reply(status="done", reference=reference)
-        case Failed():
-            return Reply(status="failed")
+        case Failed(reason=reason):
+            return Reply(status="failed", reason=reason)
         case Pending():
             return Reply(status="pending")
         case NotFound():

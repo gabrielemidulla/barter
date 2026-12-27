@@ -185,6 +185,7 @@ class Lister:
     def act(self, me: Participant) -> timedelta:
         if self.listing is None:
             terms: dict[str, JsonValue] = {
+                "description": "A sensor for heat.",
                 "item": "sensor",
                 "unit_price": {"amount": "27", "currency": "EUR"},
             }

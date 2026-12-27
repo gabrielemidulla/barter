@@ -30,7 +30,7 @@ docker compose run --rm operator show
 
 This lists the deals that wait for you. `show <transaction>` shows each step and the commands that
 fit. Either let the worker ask again, or find out yourself and record it. What you record is in
-the receipt, with your reason, so only say what you know.
+the receipt, with your reason, and every party can read it. So only say what you know.
 
 ## The main machine is lost
 

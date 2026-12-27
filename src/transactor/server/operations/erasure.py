@@ -13,7 +13,7 @@ from transactor.protocol.envelope import LinkKind
 from transactor.protocol.ids import PrincipalId, TransactionId
 from transactor.server.exchange import Exchange
 from transactor.server.problems import ProblemError, not_found
-from transactor.server.storage import deals, erasures, log
+from transactor.server.storage import deals, erasures, log, messages
 from transactor.server.storage.tables import principals
 
 _AT_ONCE = 100
@@ -48,7 +48,7 @@ def erase(exchange: Exchange, transaction: TransactionId, *, early: bool = False
 
 
 def erase_due(exchange: Exchange) -> int:
-    """Erase the deals with personal data that ended long enough ago.
+    """Erase old messages, and the deals with personal data that ended long enough ago.
 
     Also those that a restored backup brought back, and that have ended by now.
     """
@@ -88,6 +88,7 @@ def erase_due(exchange: Exchange) -> int:
     now = exchange.clock()
     no_limit_needs = min(period.start(now) for period in Period)
     exchange.database.run(lambda c: erasures.forget_amounts(c, no_limit_needs))
+    exchange.database.run(lambda c: messages.delete_before(c, now - exchange.keep_messages))
     if done:
         _log.info("erased old deals", count=done)
     return done

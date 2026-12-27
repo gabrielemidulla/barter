@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
 
+from pydantic import Field
+
 from transactor.core.deal import Deal
 from transactor.protocol.receipts import RecordedSignature
 from transactor.protocol.struct import Struct
@@ -25,6 +27,8 @@ class StepResult(Struct):
     done: bool
     reference: str | None = None
     """What the outside service calls it, such as a payment ID."""
+    reason: str | None = Field(default=None, exclude_if=lambda reason: reason is None)
+    """Why it failed, if the service says so. Left out if empty, so older hashes stay the same."""
     by_operator: bool = False
 
 

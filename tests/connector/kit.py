@@ -4,6 +4,7 @@ import re
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,7 @@ import httpx
 from mcp import Client as McpClient
 from mcp.types import TextContent
 
+from tests.kit import NOW
 from tests.server.kit import Principal, World, ok
 from transactor.connector import joining
 from transactor.connector.agent import Agent, open_agent
@@ -61,12 +63,13 @@ class Machine:
     owner: Principal
     name: str
     wire: Wire = field(default_factory=Wire)
+    clock: Callable[[], datetime] = lambda: NOW
 
     def __post_init__(self) -> None:
         self.http = httpx.Client(transport=self.wire, timeout=10)
 
     def open(self) -> Agent:
-        return open_agent(self.home, self.http)
+        return open_agent(self.home, self.http, clock=self.clock)
 
     @property
     def id(self) -> AgentId:
@@ -85,7 +88,7 @@ def change_in(text: str) -> Change:
 def join(world: World, folder: Path, name: str, **mandate: Any) -> Machine:
     """The agent asks, and its owner opens the link and confirms."""
     owner = world.principal(f"{name}-owner")
-    machine = Machine(Home(folder / name), owner, name)
+    machine = Machine(Home(folder / name), owner, name, clock=world.exchange.clock)
 
     def confirm(text: str) -> None:
         change = change_in(text)
@@ -138,6 +141,9 @@ class Model:
         self.read.append(text)
         assert answer.is_error, text
         return text
+
+    async def news(self) -> dict[str, Any]:
+        return await self.call("get_news")
 
     async def step(self, tool: str, deal: dict[str, Any], **more: Any) -> dict[str, Any]:
         return await self.call(tool, transaction=deal["transaction"], hash=deal["hash"], **more)

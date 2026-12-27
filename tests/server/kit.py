@@ -47,7 +47,16 @@ from transactor.protocol.changes import (
 from transactor.protocol.envelope import Envelope, Suggestion
 from transactor.protocol.ids import AgentId, PrincipalId, ServiceName, TransactionId
 from transactor.protocol.key_claims import claim_key
-from transactor.protocol.keys import PrivateKey
+from transactor.protocol.keys import PrivateKey, PublicKey, Token
+from transactor.protocol.messages import (
+    Base64,
+    FileInfo,
+    FileName,
+    Message,
+    MessageText,
+    open_message,
+    sign_message,
+)
 from transactor.protocol.statements import COMMITTING_ACTIONS, Action, sign
 from transactor.server.api.app import create_app
 from transactor.server.api.callers import Services
@@ -207,6 +216,28 @@ class Trader(Person):
     def commit(self, deal: Any) -> Answer:
         return self.sign(deal, Action.COMMIT)
 
+    def message(self, to: "Trader | AgentId", text: str = "Hello", **more: Any) -> Any:
+        """A signed message. `files` are names with what is in them."""
+        files: dict[str, bytes] = more.pop("files", {})
+        message = Message(
+            exchange=more.pop("exchange", EXCHANGE),
+            sender=more.pop("sender", self.id),
+            recipient=to.id if isinstance(to, Trader) else to,
+            sent_at=more.pop("sent_at", NOW),
+            text=MessageText(text),
+            files=tuple(FileInfo.of(FileName(name), data) for name, data in files.items()),
+            **more,
+        )
+        token = sign_message(self.key, message)
+        return {"token": token, "files": [Base64.of(data) for data in files.values()]}
+
+    def write(self, to: "Trader | AgentId", text: str = "Hello", **more: Any) -> Answer:
+        return self.post("/messages", self.message(to, text, **more))
+
+    def news(self, after: Any = None) -> Any:
+        mark = "" if after is None else f"?after={after['mark']}"
+        return self.get(f"/news{mark}")
+
     def state(self, deal: Any) -> str:
         return self.get(f"/transactions/{deal['id']}")["state"]
 
@@ -301,6 +332,14 @@ def as_json(page: Answer) -> Answer:
 def ok(answer: Answer) -> Answer:
     assert answer.is_success, f"{answer.status_code} {answer.text}"
     return answer
+
+
+def texts(messages: Any) -> list[str]:
+    """What messages say, after checking who signed them."""
+    return [
+        str(open_message(Token(each["token"]), PublicKey.model_validate(each["key"])).text)
+        for each in messages
+    ]
 
 
 def problem(answer: Answer) -> str:

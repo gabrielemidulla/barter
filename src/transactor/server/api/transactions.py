@@ -13,7 +13,7 @@ from transactor.protocol.api import (
     TransactionInfo,
     TransactionList,
 )
-from transactor.protocol.ids import TransactionId
+from transactor.protocol.ids import AgentId, TransactionId
 from transactor.server.api.callers import AnAgent, TheExchange, strict
 from transactor.server.operations import agreements, recovery
 from transactor.server.storage.deals import Scope
@@ -37,16 +37,25 @@ def find(
     agent: AnAgent,
     *,
     scope: Scope = "mine",
+    initiator: AgentId | None = None,
     state: Annotated[list[StateName], Query()] = [],  # noqa: B006
     after: Annotated[int, Query(ge=0, lt=2**63)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
 ) -> TransactionList:
     """The agent's own deals, or open public listings. Oldest first.
 
-    To wait for new offers, ask again with `state=proposed` rather than from the last page:
-    deals drafted at the same moment can appear in either order.
+    To hear about new offers, use `/news`. Here, deals drafted at the same moment can appear in
+    either order.
     """
-    return agreements.find(exchange, agent, scope=scope, states=state, after=after, limit=limit)
+    return agreements.find(
+        exchange,
+        agent,
+        scope=scope,
+        initiator=initiator,
+        states=state,
+        after=after,
+        limit=limit,
+    )
 
 
 @router.post("/handed-in", status_code=204)

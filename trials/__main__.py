@@ -96,7 +96,9 @@ def main(
     if unknown := set(chosen) - set(SCENARIOS):
         raise typer.BadParameter(f"There is no {', '.join(unknown)}.")
     with ThreadPoolExecutor(at_once) as pool:
-        playing = [pool.submit(play, name, model, output / name, dollars) for name in chosen]
+        playing = [
+            pool.submit(play, name, model, output.resolve() / name, dollars) for name in chosen
+        ]
         results = [each.result() for each in playing]
     print(json.dumps(results, indent=2, ensure_ascii=False))
     raise typer.Exit(any(result["problems"] for result in results))

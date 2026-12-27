@@ -7,6 +7,7 @@ from sqlalchemy.dialects.postgresql import insert as upsert
 
 from transactor.protocol.amounts import ZERO
 from transactor.protocol.ids import AgentId, PrincipalId, TransactionId
+from transactor.server.storage import messages
 from transactor.server.storage.tables import (
     agents,
     balances,
@@ -33,6 +34,7 @@ def erase_content(connection: Connection, transaction: TransactionId, now: datet
     connection.execute(delete(contents).where(contents.c.transaction == transaction))
     connection.execute(delete(movements).where(movements.c.transaction == transaction))
     connection.execute(delete(handed_in).where(handed_in.c.transaction == transaction))
+    messages.delete_about(connection, transaction)
     put_off(connection, transaction, None)
 
 
@@ -119,6 +121,7 @@ def erase_identity(connection: Connection, principal: PrincipalId) -> None:
     subjects = select(logins.c.subject).where(logins.c.principal == principal).scalar_subquery()
     connection.execute(update(keys).where(keys.c.agent.in_(mine)).values(active=False))
     connection.execute(delete(mandates).where(mandates.c.agent.in_(mine)))
+    messages.delete_of(connection, principal)
     connection.execute(delete(joins).where(joins.c.login.in_(subjects)))
     connection.execute(
         delete(logins).where(or_(logins.c.principal == principal, logins.c.agent.in_(mine)))

@@ -359,6 +359,33 @@ def is_on_show(connection: Connection, transaction: TransactionId) -> bool:
     return connection.execute(query).one_or_none() is not None
 
 
+def changed(
+    connection: Connection,
+    agent: AgentId,
+    after: int,
+    up_to: int,
+    *,
+    limit: int,
+    ended_after: datetime | None,
+) -> list[tuple[int, Transaction]]:
+    """The agent's deals that someone else changed between two entries of the log.
+
+    `ended_after` leaves out those that ended before.
+    """
+    news = transaction_parties.c.news
+    query = (
+        _everything()
+        .add_columns(news)
+        .join(transaction_parties)
+        .where(transaction_parties.c.agent == agent, news > after, news <= up_to)
+    )
+    if ended_after is not None:
+        ended = transactions.c.ended_at
+        query = query.where(or_(ended.is_(None), ended > ended_after))
+    rows = connection.execute(query.order_by(news).limit(limit))
+    return [(row.news, _state(row)) for row in rows]
+
+
 type Scope = Literal["mine", "public"]
 
 
@@ -367,6 +394,7 @@ def find(
     agent: AgentId,
     *,
     scope: Scope,
+    initiator: AgentId | None,
     states: list[StateName],
     after: int,
     limit: int,
@@ -380,6 +408,11 @@ def find(
         )
     else:
         query = query.where(_is_on_show())
+    if initiator is not None:
+        started = transaction_parties.alias()
+        query = query.join(started, started.c.transaction == transactions.c.id).where(
+            started.c.agent == initiator, started.c.initiator
+        )
     if states:
         query = query.where(transactions.c.state.in_(states))
     rows = connection.execute(query.order_by(transactions.c.position).limit(limit))

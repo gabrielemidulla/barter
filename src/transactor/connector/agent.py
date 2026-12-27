@@ -14,6 +14,7 @@ from transactor.connector.checks import check_deal, check_mandate, party_to_sign
 from transactor.connector.client import Client, Connection
 from transactor.connector.home import Home, Known, Records
 from transactor.connector.login import Login
+from transactor.connector.mail import Mail, real_time
 from transactor.connector.problems import (
     ConnectorError,
     DishonestError,
@@ -58,6 +59,7 @@ class Agent:
         me: AgentInfo,
         *,
         new_salt: Callable[[], Salt] = Salt.random,
+        clock: Callable[[], datetime] = real_time,
     ) -> None:
         self._client = client
         self._signer = signer
@@ -65,6 +67,7 @@ class Agent:
         self._known = known
         self._new_salt = new_salt
         self.me = me
+        self.mail = Mail(client, signer, home, known, me, clock=clock)
         self._shown: set[Digest] = set()
         self._handed_in: set[TransactionId] = set()
         self._recovery: Digest | None = None
@@ -90,12 +93,19 @@ class Agent:
         return info.mandate
 
     def deals(
-        self, scope: Literal["mine", "public"], states: Sequence[StateName], after: int
+        self,
+        scope: Literal["mine", "public"],
+        states: Sequence[StateName],
+        after: int,
+        *,
+        initiator: AgentId | None = None,
+        limit: int = 50,
     ) -> tuple[list[DealSummary], int | None]:
-        found = self._client.find(scope, states, after, limit=50)
-        return [
-            summarise(info, self.me.id, self._known.exchange_url) for info in found.items
-        ], found.next
+        found = self._client.find(scope, states, after, limit=limit, initiator=initiator)
+        return [self.summary(info) for info in found.items], found.next
+
+    def summary(self, info: TransactionInfo) -> DealSummary:
+        return summarise(info, self.me.id, self._known.exchange_url)
 
     def create(
         self,
@@ -350,7 +360,9 @@ class Agent:
         return "This deal is committed, and this kind of deal has no refund."
 
 
-def open_agent(home: Home, http: httpx.Client) -> Agent:
+def open_agent(
+    home: Home, http: httpx.Client, *, clock: Callable[[], datetime] = real_time
+) -> Agent:
     known = home.known()
     if known is None:
         raise ConnectorError("This agent has not joined an exchange yet. Run: transactor join")
@@ -365,4 +377,4 @@ def open_agent(home: Home, http: httpx.Client) -> Agent:
             ) from error
         home.remember(known)
     assert known.agent is not None  # noqa: S101
-    return Agent(client, home.signing_key(), home, known, known.agent)
+    return Agent(client, home.signing_key(), home, known, known.agent, clock=clock)

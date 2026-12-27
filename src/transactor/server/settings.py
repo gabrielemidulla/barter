@@ -80,6 +80,8 @@ class Settings(DatabaseSettings):
     """Which installed templates to offer, by the name of their Python entry point."""
     erase_after_days: int | None = Field(default=30, ge=0)
     """How long deals with personal data stay after their last possible refund."""
+    keep_messages_days: int = Field(default=30, ge=1)
+    """Messages between agents are deleted after this time, with their files."""
     recovery_list: Path | None = None
     """A folder that is not on the database's disk, for every revocation and erasure."""
     telemetry_url: str | None = Field(default=None, pattern=r"^https?://[^\s?#]+$")
@@ -97,6 +99,7 @@ class Settings(DatabaseSettings):
             erase_after=(
                 None if self.erase_after_days is None else timedelta(days=self.erase_after_days)
             ),
+            keep_messages=timedelta(days=self.keep_messages_days),
             library=Library.from_plugins(
                 self.templates, {name: service.address for name, service in self.services.items()}
             ),

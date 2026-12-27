@@ -45,7 +45,7 @@ def test_a_call_and_its_undo(payments: FakeService, adapter: HttpAdapter) -> Non
 @pytest.mark.parametrize(
     ("fault", "sent", "looked_up"),
     [
-        (Fault.FAIL, Failed(), Failed()),
+        (Fault.FAIL, Failed("no such card"), Failed("no such card")),
         (Fault.LOSE_CALL, Unknown(), NotFound()),
         (Fault.LOSE_ANSWER, Unknown(), Done("payments_1")),
         (Fault.TAKE_TIME, Pending(), Pending()),
@@ -54,9 +54,22 @@ def test_a_call_and_its_undo(payments: FakeService, adapter: HttpAdapter) -> Non
 def test_each_answer(
     payments: FakeService, adapter: HttpAdapter, fault: Fault, sent: Answer, looked_up: Answer
 ) -> None:
+    payments.why = "no such card"
     payments.faults.append(fault)
     assert adapter.send(CHARGE) == sent
     assert adapter.look_up(CHARGE) == looked_up
+
+
+@pytest.mark.parametrize(
+    ("said", "kept"),
+    [(None, None), (" \n", None), ("two\nlines\x1b", "two lines"), ("x" * 9000, "x" * 500)],
+)
+def test_a_strange_reason_never_hides_a_clear_answer(
+    payments: FakeService, adapter: HttpAdapter, said: str | None, kept: str | None
+) -> None:
+    payments.why = said
+    payments.faults.append(Fault.FAIL)
+    assert adapter.send(CHARGE) == Failed(kept)
 
 
 def test_a_service_that_is_not_there() -> None:

@@ -144,7 +144,13 @@ def _save(
 
 
 def settle(
-    exchange: Exchange, transaction: TransactionId, step: str, *, done: bool, reference: str | None
+    exchange: Exchange,
+    transaction: TransactionId,
+    step: str,
+    *,
+    done: bool,
+    reference: str | None = None,
+    reason: str | None = None,
 ) -> None:
     """An operator found out what happened to the step that nobody could explain.
 
@@ -152,13 +158,14 @@ def settle(
     """
     if reference is not None and not fx.is_reference(reference):
         raise invalid("The reference must be plain text of 1 to 500 characters.")
+    reason = None if reason is None else fx.as_reason(reason)
 
     def work(connection: Connection) -> None:
         state = _stuck(connection, transaction)
         if str(fx.current_step(state)) != step:
             raise refused(Problem.WRONG_STATE)
         now = exchange.clock()
-        match fx.settle(state, done=done, now=now, reference=reference):
+        match fx.settle(state, done=done, now=now, reference=reference, reason=reason):
             case Refused(problem=problem):
                 raise refused(problem)
             case Decision() as decision:

@@ -38,8 +38,7 @@ CREDITS = Asset(OPERATOR, AssetName("credits"))
 
 class WorkTerms(Terms):
     task: str = Field(min_length=1, max_length=2000)
-    """What to do. No files or messages go through the exchange, so if the seller does not know
-    where the material is and where to deliver, say it here."""
+    """What to do, with everything that counts. Messages to the seller are not part of the deal."""
     credits: Amount
     """The price of all the work."""
     deadline: AnyTimestamp
@@ -48,13 +47,13 @@ class WorkTerms(Terms):
 
 class PaidWork(Template[WorkTerms]):
     name = TemplateName("paid-work")
-    version = 1
+    version = 2
     about = (
         "Pay credits for work that is delivered later. The buyer creates it. At the commit, the "
         "credits go into escrow, where neither side can spend them. The buyer pays the seller "
         "from there with one or more release-payment deals. After the deadline, it can take back "
         "the rest with a reclaim-payment. Nothing is released by itself, and the seller cannot "
-        "force a payment. The exchange does not carry files or see whether work was delivered."
+        "force a payment. The exchange does not see whether work was delivered."
     )
     initiator = BUYER
     others = (SELLER,)
@@ -84,7 +83,7 @@ class ReleasePayment(Template[PaymentTerms]):
     """The buyer confirms the work, or a part of it, and the seller is paid."""
 
     name = TemplateName("release-payment")
-    version = 1
+    version = 2
     about = (
         "Pay the seller of a paid-work deal, for all of the work or a part of it. The credits "
         "come from that deal's escrow. The buyer does this alone, and cannot get them back."

@@ -137,7 +137,11 @@ class Shop(_Trader):
                 self.listing = None
         if self.listing is None:
             self.price = Decimal(random.randint(500, 20_000)) / 100
-            terms: dict[str, JsonValue] = {"item": item, "unit_price": self._price()}
+            terms: dict[str, JsonValue] = {
+                "description": f"Our {item}, new and boxed.",
+                "item": item,
+                "unit_price": self._price(),
+            }
             self.listing = self.start(me, me.create(Listing.name, terms))
         elif self.listing not in self.started and random.random() < 0.03:
             link = Link(kind=LinkKind.REVERSES, transaction=self.listing)
@@ -232,6 +236,7 @@ class Buyer(_Trader):
             return
         listing = me.agent.look(me.random.choice(on_show).transaction)
         terms = dict(listing.written_by_parties.terms)
+        del terms["description"]
         price = Decimal(terms["unit_price"]["amount"])
         if me.random.random() < 0.25:
             price = (price * Decimal("0.9")).quantize(Decimal("0.01"))

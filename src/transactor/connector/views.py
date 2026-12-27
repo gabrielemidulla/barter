@@ -1,5 +1,6 @@
 """How a deal looks to the model: short, complete, and clear about who wrote what."""
 
+import json
 from typing import Any
 
 from pydantic import BaseModel, Field, JsonValue
@@ -82,6 +83,7 @@ class DealView(DealStatus):
 
 class DealSummary(DealStatus):
     template: str
+    initiator: AgentId
     you_are: RoleName | None
     others: dict[RoleName, AgentId]
     linked_to: str | None
@@ -96,6 +98,7 @@ def summarise(info: TransactionInfo, me: AgentId, url: str) -> DealSummary:
     return DealSummary(
         **_status(info, party, me, url).model_dump(),
         template=_template(info),
+        initiator=info.envelope.initiator,
         you_are=None if party is None else party.role,
         others={each.role: each.agent for each in info.envelope.parties if each.agent != me},
         linked_to=_linked_to(info),
@@ -163,15 +166,17 @@ def approval_link(info: TransactionInfo, me: AgentId, url: str) -> str:
 def _reason(info: TransactionInfo) -> str | None:
     if info.state != "rolled-back":
         return info.reason
-    failed = [f"{step.service} {step.operation}" for step in info.steps if not step.done]
-    what = f"{failed[0]} failed" if failed else "a step failed"
-    return f"{what}, so everything before it was undone. No units moved."
+    failed = [_step(step) for step in info.steps if not step.done]
+    what = failed[0] if failed else "A step failed"
+    return f"{what}. Everything before it was undone. No units moved."
 
 
 def _step(step: StepInfo) -> str:
     what = f"{'undo ' if step.undo else ''}{step.service} {step.operation}"
     reference = f", reference {step.reference}" if step.reference else ""
-    return f"{what}: {'done' if step.done else 'failed'}{reference}"
+    # The quotes show the model where someone else's words begin and end.
+    reason = f". The service says: {json.dumps(step.reason, ensure_ascii=False)}"
+    return f"{what}: {'done' if step.done else 'failed'}{reference}{reason if step.reason else ''}"
 
 
 def _template(info: TransactionInfo) -> str:

@@ -23,12 +23,18 @@ from transactor.core.transitions import transfers
 from transactor.protocol.canonical import Digest, digest
 from transactor.protocol.envelope import Envelope
 
-_LONGEST_REFERENCE = 500
+_LONGEST_TEXT = 500
 
 
 def is_reference(text: str) -> bool:
     """People read it on a screen and services get it back, so only plain text will do."""
-    return 0 < len(text.strip()) <= len(text) <= _LONGEST_REFERENCE and text.isprintable()
+    return 0 < len(text.strip()) <= len(text) <= _LONGEST_TEXT and text.isprintable()
+
+
+def as_reason(text: str) -> str | None:
+    """Made to fit instead of refused, because the answer that it explains counts either way."""
+    words = "".join(each if each.isprintable() else " " for each in text).split()
+    return " ".join(words)[:_LONGEST_TEXT] or None
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +45,9 @@ class Done:
 @dataclass(frozen=True, slots=True)
 class Failed:
     """The service is certain that it did not and will not happen."""
+
+    reason: str | None = None
+    """In the words of the service. Every party can read it."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,10 +144,10 @@ def after_answer(
     match answer:
         case Done(reference=reference):
             return _finish_step(state, now, done=True, reference=reference)
-        case Failed():
+        case Failed(reason=reason):
             if state.direction is Direction.UNDOING:
                 return stuck
-            return _finish_step(state, now, done=False)
+            return _finish_step(state, now, done=False, reason=reason)
         case Pending() | Unknown():
             return Next.LOOK_UP if in_time and service.can_look_up else stuck
         case NotFound():
@@ -157,7 +166,12 @@ def ask_again(state: Stuck, now: datetime) -> Decision[Committing]:
 
 
 def settle(
-    state: Stuck, *, done: bool, now: datetime, reference: str | None = None
+    state: Stuck,
+    *,
+    done: bool,
+    now: datetime,
+    reference: str | None = None,
+    reason: str | None = None,
 ) -> Progress | Refused:
     """An operator found out what happened to the one step nobody could explain.
 
@@ -167,7 +181,7 @@ def settle(
         return Refused(Problem.TOO_EARLY)
     if state.direction is Direction.UNDOING and not done:
         return Refused(Problem.NOT_ALLOWED)
-    return _finish_step(state, now, done=done, reference=reference, by_operator=True)
+    return _finish_step(state, now, done=done, reference=reference, reason=reason, by_operator=True)
 
 
 def _finish_step(
@@ -176,11 +190,17 @@ def _finish_step(
     *,
     done: bool,
     reference: str | None = None,
+    reason: str | None = None,
     by_operator: bool = False,
 ) -> Progress:
     step = current_step(state)
     result = StepResult(
-        call=step.call, undo=step.undo, done=done, reference=reference, by_operator=by_operator
+        call=step.call,
+        undo=step.undo,
+        done=done,
+        reference=reference,
+        reason=reason,
+        by_operator=by_operator,
     )
     results = (*state.results, result)
     deal, signatures = state.deal, state.signatures

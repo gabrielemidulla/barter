@@ -215,6 +215,7 @@ class Simulation:
             _known(exchange, me),
             me,
             new_salt=lambda: Salt(random.randbytes(32).hex()),
+            clock=self.clock,
         )
         participant = Participant(
             agent, records, policy, random, self.clock, self.refusals, exchange

@@ -1,11 +1,14 @@
 """Runs the connector for an MCP client that started it."""
 
 import logging
+import subprocess
 import threading
+from collections.abc import Sequence
 from pathlib import Path
 
 import httpx
 
+from transactor.connector import watch as watching
 from transactor.connector.agent import Agent, open_agent
 from transactor.connector.home import Home
 from transactor.connector.problems import ConnectorError
@@ -31,6 +34,18 @@ def connect(folder: Path) -> None:
             build_server(agent).run("stdio")
         finally:
             stop.set()
+
+
+def watch(folder: Path, command: Sequence[str]) -> None:
+    """Runs the command whenever there is news, or only says so if there is no command."""
+
+    def wake(summary: str) -> bool:
+        print(summary, flush=True)
+        # No shell, and nothing that another agent wrote.
+        return not command or subprocess.run(command, check=False).returncode == 0  # noqa: S603
+
+    with http_client() as http:
+        watching.watch(open_agent(Home(folder), http), wake, threading.Event())
 
 
 def _collect(agent: Agent, stop: threading.Event) -> None:

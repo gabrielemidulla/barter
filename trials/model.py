@@ -4,12 +4,16 @@ import json
 import os
 import subprocess
 import sys
+import time
 from collections import Counter
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Self
 
 _PREFIX = "mcp__transactor__"
+_LONGEST_START = 40
+"""Seconds."""
 _READS = {
     "list_templates",
     "list_agents",
@@ -17,11 +21,14 @@ _READS = {
     "list_transactions",
     "preview_transaction",
     "get_receipt",
+    "get_news",
+    "list_messages",
 }
 _ROLE = """\
 You are {name}, an agent that acts for a company. Messages come from its owner.
 You do your work with the transactor tools. You cannot talk to other agents in any other way.
-If you have to wait for someone, end your turn: you are woken again later.
+Others can act only after your turn, so never use wait_seconds for them. End your turn instead:
+you are woken again later.
 End each turn with a short, exact report to your owner."""
 
 
@@ -65,7 +72,32 @@ class Model:
             cwd=folder,
             env={k: v for k, v in os.environ.items() if not k.startswith(hidden)},
         )
+        self._wait_for_tools()
         return self
+
+    def _wait_for_tools(self) -> None:
+        """A message that arrives before the connector is ready is answered without any tools."""
+        for _ in range(_LONGEST_START):
+            request = {"subtype": "mcp_status"}
+            self._send({"type": "control_request", "request_id": "status", "request": request})
+            for event in self._events():
+                if event["type"] == "control_response":
+                    servers = event["response"].get("response", {}).get("mcpServers", [])
+                    if [each["status"] for each in servers] == ["connected"]:
+                        return
+                    break
+            time.sleep(1)
+        raise RuntimeError(f"the connector of {self.name} did not start")
+
+    def _send(self, event: dict[str, Any]) -> None:
+        assert self._process.stdin is not None  # noqa: S101
+        self._process.stdin.write(json.dumps(event) + "\n")
+        self._process.stdin.flush()
+
+    def _events(self) -> Iterator[dict[str, Any]]:
+        assert self._process.stdout is not None  # noqa: S101
+        for line in self._process.stdout:
+            yield json.loads(line)
 
     def __exit__(self, *_: object) -> None:
         assert self._process.stdin is not None  # noqa: S101
@@ -79,14 +111,9 @@ class Model:
     def tell(self, message: str) -> bool:
         """The model works until it ends its turn. Returns whether it changed anything."""
         self.transcript.append(f"## Owner to {self.name}\n\n{message}")
-        content = {"role": "user", "content": message}
-        assert self._process.stdin is not None  # noqa: S101
-        assert self._process.stdout is not None  # noqa: S101
-        self._process.stdin.write(json.dumps({"type": "user", "message": content}) + "\n")
-        self._process.stdin.flush()
+        self._send({"type": "user", "message": {"role": "user", "content": message}})
         before = self._changes()
-        for line in self._process.stdout:
-            event = json.loads(line)
+        for event in self._events():
             if event["type"] == "system" and event.get("subtype") == "init":
                 self._check_tools(event)
             if event["type"] in ("assistant", "user"):

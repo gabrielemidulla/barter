@@ -32,7 +32,12 @@ TOOLS = {
     "commit_transaction",
     "rollback_transaction",
     "get_receipt",
+    "get_news",
+    "send_message",
+    "list_messages",
+    "save_files",
 }
+FAILED = 'failed. The service says: "refused, as a test asked for"'
 
 
 @contextmanager
@@ -239,10 +244,10 @@ def test_a_rollback_says_what_failed(world: World, tmp_path: Path) -> None:
             seen = await nova.call("preview_transaction", transaction=deal["transaction"])
             for told in (done, seen):
                 assert told["state"] == "rolled-back"
-                assert told["reason"].startswith("fulfilment ship failed")
+                assert told["reason"].startswith(f"fulfilment ship: {FAILED}. Everything before")
                 assert [step.split(",")[0] for step in told["steps"]] == [
                     "payments charge: done",
-                    "fulfilment ship: failed",
+                    f"fulfilment ship: {FAILED}".split(",")[0],
                     "undo payments charge: done",
                 ]
 

@@ -72,6 +72,14 @@ class Mandate(Struct):
         return next((limit for limit in self.limits if limit.currency == currency), None)
 
 
+def allows_contact(mandate: Mandate, other: PrincipalId, now: datetime) -> bool:
+    """Whoever may only deal with some owners also hears and says nothing outside of them."""
+    known = mandate.counterparties
+    return now < mandate.expires_at and (
+        known is None or other == mandate.principal or other in known
+    )
+
+
 def objection(
     mandate: Mandate, deal: Deal, used: Mapping[Currency, Amount], now: datetime
 ) -> str | None:

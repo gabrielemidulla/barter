@@ -7,7 +7,14 @@ from tests.kit import LONGEST_CALL, NOW, SALT, SERVICE, Agent, Exchange, Purchas
 from transactor.core import effects as fx
 from transactor.core.decisions import Decision, Problem, Refused
 from transactor.core.receipts import receipt_for
-from transactor.core.states import Committed, Committing, Direction, RolledBack, Stuck
+from transactor.core.states import (
+    Committed,
+    Committing,
+    Direction,
+    RolledBack,
+    StepResult,
+    Stuck,
+)
 from transactor.protocol.canonical import Digest
 
 FULL = SERVICE
@@ -72,9 +79,10 @@ def test_what_the_worker_does_next(
 
 def test_a_failed_shipment_refunds_the_charge(started: Committing) -> None:
     shipping = _start(_after(started, fx.Done("pay_1")))
-    undoing = _after(shipping, fx.Failed())
+    undoing = _after(shipping, fx.Failed("out of boxes"))
     assert isinstance(undoing, Committing)
     assert undoing.direction is Direction.UNDOING
+    assert undoing.results[-1].reason == "out of boxes"
     assert undoing.started_at is None
     assert fx.current_step(undoing) == fx.Step(call=0, undo=True)
     assert fx.repeat_key(undoing.deal.envelope, fx.current_step(undoing)) != fx.repeat_key(
@@ -124,3 +132,14 @@ def test_an_operator_can_record_the_payment_reference(started: Committing) -> No
     assert isinstance(result, Decision)
     assert isinstance(result.state, Committing)
     assert result.state.results[0].reference == "pay_1"
+
+
+def test_a_result_without_a_reason_has_the_same_hash_as_before_there_were_reasons() -> None:
+    result = StepResult(call=0, undo=False, done=True, reference="pay_1")
+    assert result.model_dump(mode="json") == {
+        "call": 0,
+        "undo": False,
+        "done": True,
+        "reference": "pay_1",
+        "by_operator": False,
+    }

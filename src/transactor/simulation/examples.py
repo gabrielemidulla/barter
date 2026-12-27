@@ -25,7 +25,9 @@ _PRICE = Money(amount=Amount("27"), currency=Currency("EUR"))
 _SENSOR = AssetName("sensor")
 _DEADLINE = START + timedelta(days=14)
 
-LISTING = Example(Listing(), ListingTerms(item=_SENSOR, unit_price=_PRICE))
+LISTING = Example(
+    Listing(), ListingTerms(description="A sensor for heat.", item=_SENSOR, unit_price=_PRICE)
+)
 CLOSE_LISTING = Example(CloseListing(), CloseTerms(), after=LISTING)
 PURCHASE_ORDER = Example(
     PurchaseOrder(),

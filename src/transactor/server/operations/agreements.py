@@ -188,7 +188,9 @@ def sign(
                 identity.ask_approval(connection, agent, transaction, envelope, known.now)
                 return describe(connection, agent, state)
             case Decision() as decision:
-                new = exchange.recorder.save(connection, state, decision, known.ledger, known.now)
+                new = exchange.recorder.save(
+                    connection, state, decision, known.ledger, known.now, by=agent
+                )
                 if request.suggestion is not None:
                     deals.save_suggestion(connection, transaction, request.suggestion)
                 return describe(connection, agent, new)
@@ -275,11 +277,21 @@ def read(exchange: Exchange, agent: AgentId, transaction: TransactionId) -> Tran
     return exchange.database.run(lambda connection: _read(connection, agent, transaction))
 
 
+def can_read(connection: Connection, agent: AgentId, transaction: TransactionId) -> bool:
+    state = deals.load(connection, transaction)
+    return state is not None and _can_read(connection, agent, state)
+
+
+def _can_read(connection: Connection, agent: AgentId, state: Transaction) -> bool:
+    transaction = state.deal.envelope.transaction
+    return _can_see(state, agent) or deals.is_on_show(connection, transaction)
+
+
 def _read(connection: Connection, agent: AgentId, transaction: TransactionId) -> TransactionInfo:
     state = deals.load(connection, transaction)
     if state is None and erasures.was_party(connection, transaction, agent):
         raise ProblemError(410, "erased", "The exchange has erased what this deal said.")
-    if state is None or not (_can_see(state, agent) or deals.is_on_show(connection, transaction)):
+    if state is None or not _can_read(connection, agent, state):
         raise not_found()
     return describe(connection, agent, state)
 
@@ -289,12 +301,21 @@ def find(
     agent: AgentId,
     *,
     scope: Scope,
+    initiator: AgentId | None = None,
     states: list[StateName],
     after: int,
     limit: int,
 ) -> TransactionList:
     def work(connection: Connection) -> TransactionList:
-        found = deals.find(connection, agent, scope=scope, states=states, after=after, limit=limit)
+        found = deals.find(
+            connection,
+            agent,
+            scope=scope,
+            initiator=initiator,
+            states=states,
+            after=after,
+            limit=limit,
+        )
         return TransactionList(
             items=tuple(describe(connection, agent, state) for _, state in found),
             next=found[-1][0] if len(found) == limit else None,
@@ -365,6 +386,7 @@ def _steps(state: Transaction) -> tuple[StepInfo, ...]:
             undo=result.undo,
             done=result.done,
             reference=result.reference,
+            reason=result.reason,
         )
         for result in state.results
     )

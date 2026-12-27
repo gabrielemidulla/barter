@@ -10,6 +10,7 @@ from sqlalchemy import (
     Identity,
     Index,
     Integer,
+    LargeBinary,
     MetaData,
     String,
     Table,
@@ -29,6 +30,7 @@ from transactor.protocol.ids import (
     Currency,
     KeyId,
     MandateId,
+    MessageId,
     PrincipalId,
     RoleName,
     ServiceName,
@@ -194,8 +196,11 @@ transaction_parties = Table(
     Column("role", TextOf(RoleName), nullable=False),
     Column("initiator", Boolean, nullable=False),
     Column("signed", Boolean, nullable=False, server_default=false()),
+    # The log entry with the last thing that someone else did. Empty if there was none.
+    Column("news", BigInteger),
 )
 Index("transactions_by_agent", transaction_parties.c.agent)
+Index("news_by_agent", transaction_parties.c.agent, transaction_parties.c.news)
 
 contents = Table(
     "contents",
@@ -240,6 +245,41 @@ jobs = Table(
     Column("due_at", Moment),
     # Goes up whenever the job changes hands, so a worker that froze can no longer save.
     Column("number", BigInteger, nullable=False, server_default="0"),
+)
+
+# Messages
+
+messages = Table(
+    "messages",
+    metadata,
+    Column("id", TextOf(MessageId), primary_key=True),
+    # Rises for each recipient in the order in which its messages were saved.
+    Column("position", BigInteger, Identity(), nullable=False, unique=True),
+    Column("sender", TextOf(AgentId), ForeignKey("agents.id"), nullable=False),
+    Column("recipient", TextOf(AgentId), ForeignKey("agents.id"), nullable=False),
+    Column("about", TextOf(TransactionId), ForeignKey("transactions.id")),
+    Column("at", Moment, nullable=False),
+    Column("size", Integer, nullable=False),
+    Column("token", TextOf(Token), nullable=False),
+    # Kept with each message, because agents can change their keys.
+    Column("key", Document[PublicKey](PublicKey), nullable=False),
+)
+Index("messages_by_recipient", messages.c.recipient, messages.c.position)
+Index("messages_by_sender", messages.c.sender, messages.c.position)
+Index("messages_by_time", messages.c.at)
+Index("messages_by_deal", messages.c.about)
+
+message_files = Table(
+    "message_files",
+    metadata,
+    Column(
+        "message",
+        TextOf(MessageId),
+        ForeignKey("messages.id", ondelete="CASCADE"),
+        primary_key=True,
+    ),
+    Column("number", Integer, primary_key=True),
+    Column("content", LargeBinary, nullable=False),
 )
 
 # Ledger

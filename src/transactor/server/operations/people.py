@@ -29,7 +29,7 @@ from transactor.protocol.keys import InvalidSignatureError, PublicKey, Token
 from transactor.server.exchange import Exchange
 from transactor.server.operations import agreements
 from transactor.server.problems import ProblemError, invalid, not_found, refused
-from transactor.server.storage import deals, history, identity, log
+from transactor.server.storage import deals, history, identity, log, news
 from transactor.server.storage.tables import (
     agents,
     approvals,
@@ -271,6 +271,7 @@ def finish_revoking(exchange: Exchange, agent: AgentId) -> None:
 def approve(exchange: Exchange, principal: PrincipalId, wanted: ApproveTransaction) -> None:
     def work(connection: Connection) -> None:
         _own_agent(connection, principal, wanted.agent)
+        deals.lock(connection, wanted.transaction)  # First, as everyone else does.
         identity.lock_agents(connection, [wanted.agent])
         now = exchange.clock()
         known = identity.is_approved(connection, wanted.agent, wanted.envelope)
@@ -279,7 +280,8 @@ def approve(exchange: Exchange, principal: PrincipalId, wanted: ApproveTransacti
         if known:
             return
         body: dict[str, JsonValue] = {"agent": wanted.agent, "envelope": wanted.envelope}
-        _write_log(connection, now, "approved", body)
+        entry = _write_log(connection, now, "approved", body)
+        news.tell(connection, wanted.transaction, entry, only=wanted.agent)
 
     exchange.database.run(work)
 
@@ -477,8 +479,7 @@ def _mandate_info(mandate: Mandate) -> MandateInfo:
     return MandateInfo(hash=mandate.hash(), mandate=mandate.model_dump(mode="json"))
 
 
-def _write_log(
-    connection: Connection, now: datetime, kind: str, body: dict[str, JsonValue]
-) -> None:
+def _write_log(connection: Connection, now: datetime, kind: str, body: dict[str, JsonValue]) -> int:
+    """Returns the position of the new entry."""
     head = log.lock_head(connection, recovering=True)
-    log.append(connection, head, now, kind, body)
+    return log.append(connection, head, now, kind, body).position

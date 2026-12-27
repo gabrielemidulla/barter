@@ -14,15 +14,19 @@ from joserfc.jwk import ECKey
 from pydantic import ValidationError
 
 from transactor.connector.problems import ConnectorError
-from transactor.protocol.api import AgentInfo, ReceiptInfo, TransactionInfo
-from transactor.protocol.ids import ExchangeId, KeyId, TransactionId
+from transactor.protocol.api import AgentInfo, NewsMark, ReceiptInfo, TransactionInfo
+from transactor.protocol.ids import ExchangeId, KeyId, MessageId, TransactionId
 from transactor.protocol.keys import PrivateKey, PublicKey
+from transactor.protocol.messages import MOST_BYTES, FileName
 from transactor.protocol.struct import Struct
 
 _OTHERS = 0o077
 _KEY = "signing-key.json"
 _NEXT_KEY = "next-signing-key.json"
 _MY_KEYS = "my-keys.txt"
+_NEWS = "news.txt"
+# A pipe without a writer would block us. Windows has neither flag.
+_NO_LINKS = getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
 
 
 class Known(Struct):
@@ -62,14 +66,22 @@ class Records(Protocol):
 
     def receipt_file(self, transaction: TransactionId) -> Path: ...
 
+    def news_mark(self) -> NewsMark | None: ...
+
+    def keep_news_mark(self, mark: NewsMark) -> None: ...
+
+    def outgoing_file(self, name: FileName) -> bytes: ...
+
+    def keep_incoming(self, message: MessageId, name: FileName, data: bytes) -> Path: ...
+
 
 class Home:
     """Files are written whole or not at all, and only the owner of the folder can read them."""
 
     def __init__(self, folder: Path) -> None:
         self.folder = folder
-        for part in (folder, folder / "deals", folder / "receipts"):
-            part.mkdir(mode=0o700, parents=True, exist_ok=True)
+        for part in ("", "deals", "receipts", "outbox", "inbox"):
+            (folder / part).mkdir(mode=0o700, parents=True, exist_ok=True)
         _check_private(folder, "700")
 
     def known(self) -> Known | None:
@@ -153,6 +165,40 @@ class Home:
         self._write(f"receipts/{transaction}.json", receipt.model_dump_json())
         self.forget_deal(transaction)
 
+    def news_mark(self) -> NewsMark | None:
+        """How far this agent has read what others did."""
+        text = self._read(_NEWS)
+        try:
+            return None if text is None else NewsMark(text)
+        except ValueError:
+            return None  # Then it hears about everything that is open once more.
+
+    def keep_news_mark(self, mark: NewsMark) -> None:
+        self._write(_NEWS, mark)
+
+    def outgoing_file(self, name: FileName) -> bytes:
+        """Only from the outbox, and never through a link to somewhere else."""
+        path = self.folder / "outbox" / name
+        try:
+            number = os.open(path, os.O_RDONLY | _NO_LINKS)
+            with os.fdopen(number, "rb") as file:
+                if not stat.S_ISREG(os.fstat(number).st_mode):
+                    raise OSError("not a plain file")
+                data = file.read(MOST_BYTES + 1)
+        except OSError as error:
+            raise ConnectorError(
+                f"There is no file {name} in {path.parent}. Files can only be sent from there."
+            ) from error
+        if len(data) > MOST_BYTES:
+            raise ConnectorError(f"{name} is too large. The limit is {MOST_BYTES} bytes.")
+        return data
+
+    def keep_incoming(self, message: MessageId, name: FileName, data: bytes) -> Path:
+        folder = self.folder / "inbox" / message
+        folder.mkdir(mode=0o700, exist_ok=True)
+        self._write(f"inbox/{message}/{name}", data)
+        return folder / name
+
     def _read_saved[T: Struct](self, name: str, kind: type[T]) -> T | None:
         text = self._read(name)
         try:
@@ -170,13 +216,14 @@ class Home:
             _check_private(self.folder / name, "600")
         return self._read(name)
 
-    def _write(self, name: str, text: str, *, new: bool = False) -> None:
+    def _write(self, name: str, content: str | bytes, *, new: bool = False) -> None:
+        data = content.encode() if isinstance(content, str) else content
         target = self.folder / name
         # `mkstemp` creates files that only we can read.
         number, temporary = tempfile.mkstemp(dir=target.parent, prefix=".new-")
         try:
-            with os.fdopen(number, "w") as file:
-                file.write(text)
+            with os.fdopen(number, "wb") as file:
+                file.write(data)
                 file.flush()
                 os.fsync(file.fileno())
             if new:

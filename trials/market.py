@@ -59,8 +59,9 @@ class Market:
             ok(given)
         return machine
 
-    def break_next(self, service: str, fault: Fault) -> None:
-        self.services[ServiceName(service)].faults = deque([fault])
+    def break_next(self, service: str, fault: Fault, why: str) -> None:
+        found = self.services[ServiceName(service)]
+        found.why, found.faults = why, deque([fault])
 
     def approve_all(self, machine: Machine) -> int:
         exchange, owner = self.world.exchange, machine.owner.id

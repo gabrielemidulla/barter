@@ -17,17 +17,23 @@ from transactor.protocol.api import (
     JoinInfo,
     KeyInfo,
     MandateInfo,
+    MessageInfo,
+    MessageList,
+    News,
+    NewsMark,
     ProblemReport,
     ReceiptInfo,
     ReplaceKey,
     RequestJoin,
+    SendMessage,
     SignTransaction,
     StateName,
     TemplateInfo,
     TransactionInfo,
     TransactionList,
+    WholeMessage,
 )
-from transactor.protocol.ids import TransactionId
+from transactor.protocol.ids import AgentId, MessageId, TransactionId
 from transactor.protocol.struct import Struct
 
 _PAUSES = (0.2, 1.0, 3.0)
@@ -57,7 +63,13 @@ class Connection(Protocol):
     def create(self, wanted: CreateTransaction) -> TransactionInfo: ...
 
     def find(
-        self, scope: Literal["mine", "public"], states: Sequence[StateName], after: int, limit: int
+        self,
+        scope: Literal["mine", "public"],
+        states: Sequence[StateName],
+        after: int,
+        limit: int,
+        *,
+        initiator: AgentId | None = None,
     ) -> TransactionList: ...
 
     def read(self, transaction: TransactionId) -> TransactionInfo: ...
@@ -68,12 +80,20 @@ class Connection(Protocol):
 
     def receipt(self, transaction: TransactionId) -> ReceiptInfo: ...
 
+    def news(self, after: NewsMark | None) -> News: ...
+
+    def send_message(self, wanted: SendMessage) -> MessageInfo: ...
+
+    def messages(self, other: AgentId | None, before: int | None, limit: int) -> MessageList: ...
+
+    def message(self, message: MessageId) -> WholeMessage: ...
+
 
 class Client:
     """The connection over HTTP. Repeats a request that may not have arrived.
 
     That is safe, because the exchange recognises everything it has seen: drafts by their
-    request ID and signatures by their content.
+    request ID, signatures and messages by their content.
     """
 
     def __init__(self, http: httpx.Client, url: str, tokens: Tokens | None = None) -> None:
@@ -109,9 +129,21 @@ class Client:
         return self._ask("POST", "/transactions", TransactionInfo, wanted)
 
     def find(
-        self, scope: Literal["mine", "public"], states: Sequence[StateName], after: int, limit: int
+        self,
+        scope: Literal["mine", "public"],
+        states: Sequence[StateName],
+        after: int,
+        limit: int,
+        *,
+        initiator: AgentId | None = None,
     ) -> TransactionList:
-        params = {"scope": scope, "state": list(states), "after": after, "limit": limit}
+        params = {
+            "scope": scope,
+            "state": list(states),
+            "after": after,
+            "limit": limit,
+            "initiator": initiator,
+        }
         return self._ask("GET", "/transactions", TransactionList, params=params)
 
     def read(self, transaction: TransactionId) -> TransactionInfo:
@@ -127,6 +159,19 @@ class Client:
     def receipt(self, transaction: TransactionId) -> ReceiptInfo:
         return self._ask("GET", f"/transactions/{transaction}/receipt", ReceiptInfo)
 
+    def news(self, after: NewsMark | None) -> News:
+        return self._ask("GET", "/news", News, params={"after": after})
+
+    def send_message(self, wanted: SendMessage) -> MessageInfo:
+        return self._ask("POST", "/messages", MessageInfo, wanted)
+
+    def messages(self, other: AgentId | None, before: int | None, limit: int) -> MessageList:
+        params = {"other": other, "before": before, "limit": limit}
+        return self._ask("GET", "/messages", MessageList, params=params)
+
+    def message(self, message: MessageId) -> WholeMessage:
+        return self._ask("GET", f"/messages/{message}", WholeMessage)
+
     def hand_in(self, item: HandIn) -> None:
         self._ask("POST", "/transactions/handed-in", type(None), item)
 
@@ -139,6 +184,7 @@ class Client:
         params: Mapping[str, Any] | None = None,
     ) -> T:
         content = None if body is None else body.model_dump_json().encode()
+        params = {name: value for name, value in (params or {}).items() if value is not None}
         answer = self._send(method, path, content, params)
         if answer.is_success:
             try:

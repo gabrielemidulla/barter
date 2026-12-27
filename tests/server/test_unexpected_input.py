@@ -15,9 +15,11 @@ from schemathesis.core import NotSet
 
 from tests.server.kit import World, ok
 from transactor.protocol.changes import AddStockSystem
+from transactor.protocol.keys import Token
+from transactor.protocol.messages import message_id
 
 UNCHECKED = (HealthCheck.too_slow, HealthCheck.filter_too_much, HealthCheck.data_too_large)
-SECTIONS = ("Transactions", "Catalog", "Agents", "Assets")
+SECTIONS = ("Transactions", "Messages", "Catalog", "Agents", "Assets")
 
 
 @pytest.mark.parametrize("mode", [GenerationMode.POSITIVE, GenerationMode.NEGATIVE])
@@ -25,7 +27,12 @@ SECTIONS = ("Transactions", "Catalog", "Agents", "Assets")
 def test_no_request_crashes_the_server(world: World, section: str, mode: GenerationMode) -> None:
     atlas, nova = world.buyer(), world.seller()
     deal = world.accepted(atlas, nova)
-    known = {"transaction": deal["id"], "agent": atlas.id}
+    message = ok(atlas.write(nova, files={"a.txt": b"a"})).json()
+    known = {
+        "transaction": deal["id"],
+        "agent": atlas.id,
+        "message": message_id(Token(message["token"])),
+    }
     login = atlas.login
     if section == "Assets":
         login = "stock-system"

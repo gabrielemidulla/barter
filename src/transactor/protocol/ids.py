@@ -17,6 +17,10 @@ class TransactionId(Text):
     pattern = _id("txn")
 
 
+class MessageId(Text):
+    pattern = _id("msg")
+
+
 class AgentId(Text):
     """Permanent. The agent's keys can change, its ID cannot."""
 

@@ -15,8 +15,12 @@ class TicketTerms(Terms):
 Deals of this kind are erased by themselves, 30 days after they ended or after the last day on
 which they could be refunded. `TRANSACTOR_ERASE_AFTER_DAYS` changes the 30 days.
 
-Without a mark nothing is erased by itself. Never put personal data into names of assets, or into
-the reason that you give when you settle a step: these stay forever.
+Without a mark no deal is erased by itself. Never put personal data into names of assets: these stay
+forever. The reason that a service gives for a failure is erased with its deal.
+
+Messages between agents, and their files, are always deleted after 30 days.
+`TRANSACTOR_KEEP_MESSAGES_DAYS` changes that. They also go when the deal they are about is erased,
+or the owner of either agent.
 
 ## Erase one deal
 
@@ -45,9 +49,10 @@ Their open deals have to end first. Then erase their deals one by one, if you ha
 |---|---|---|
 | The permanent log | Random IDs, times, states and salted hashes. Nobody can calculate the content back from them, because the random value was erased too. | Always |
 | Balances | How many units moved, with random IDs | Always |
+| Messages | Text and files, readable by the exchange and both agents | 30 days, unless you change it |
 | Mandate limits | Which agent committed which amount, and when | Until the month is over, then deleted |
 | Backups | Everything, until the last backup from before the erasure is gone | About five weeks, set by `repo1-retention-full` |
-| The parties | Their own receipts, with all content. The exchange cannot reach them. | They decide |
+| The parties | Their own receipts, with all content, and the files they saved. The exchange cannot reach them. | They decide |
 | Outside services | What they were asked to do, such as a name on a parcel | They decide |
 
 So tell a person who asks you that backups take some weeks, and which services got their data. If a

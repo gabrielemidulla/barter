@@ -13,7 +13,7 @@ from typing import Literal
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 from transactor.connector.home import Known
-from transactor.connector.problems import ExchangeError
+from transactor.connector.problems import ConnectorError, ExchangeError
 from transactor.protocol.api import (
     AgentInfo,
     BalanceInfo,
@@ -22,17 +22,32 @@ from transactor.protocol.api import (
     HandIn,
     LoginInfo,
     MandateInfo,
+    MessageInfo,
+    MessageList,
+    News,
+    NewsMark,
     ReceiptInfo,
+    SendMessage,
     SignTransaction,
     StateName,
     TemplateInfo,
     TransactionInfo,
     TransactionList,
+    WholeMessage,
 )
-from transactor.protocol.ids import KeyId, TransactionId
+from transactor.protocol.ids import AgentId, KeyId, MessageId, TransactionId
 from transactor.protocol.keys import PrivateKey
+from transactor.protocol.messages import FileName
 from transactor.server.exchange import Exchange
-from transactor.server.operations import agreements, assets, catalog, people, recovery
+from transactor.server.operations import (
+    agreements,
+    assets,
+    catalog,
+    messages,
+    news,
+    people,
+    recovery,
+)
 from transactor.server.problems import ProblemError
 
 
@@ -52,6 +67,9 @@ class MemoryRecords:
         self._key = key
         self._deals: dict[TransactionId, TransactionInfo] = {}
         self.kept: dict[TransactionId, ReceiptInfo] = {}
+        self.outbox: dict[FileName, bytes] = {}
+        self.inbox: dict[tuple[MessageId, FileName], bytes] = {}
+        self._mark: NewsMark | None = None
 
     def my_keys(self) -> frozenset[KeyId]:
         return frozenset({self._key})
@@ -80,6 +98,21 @@ class MemoryRecords:
 
     def remember(self, known: Known) -> None:
         del known  # A simulated exchange never changes its key.
+
+    def news_mark(self) -> NewsMark | None:
+        return self._mark
+
+    def keep_news_mark(self, mark: NewsMark) -> None:
+        self._mark = mark
+
+    def outgoing_file(self, name: FileName) -> bytes:
+        if name not in self.outbox:
+            raise ConnectorError(f"There is no file {name} in the outbox.")
+        return self.outbox[name]
+
+    def keep_incoming(self, message: MessageId, name: FileName, data: bytes) -> Path:
+        self.inbox[message, name] = data
+        return Path("in-memory") / message / name
 
     def receipt_file(self, transaction: TransactionId) -> Path:
         return Path("in-memory") / f"{transaction}.json"
@@ -127,13 +160,20 @@ class LocalConnection:
             return agreements.create(self._exchange, self._me.id, wanted)
 
     def find(
-        self, scope: Literal["mine", "public"], states: Sequence[StateName], after: int, limit: int
+        self,
+        scope: Literal["mine", "public"],
+        states: Sequence[StateName],
+        after: int,
+        limit: int,
+        *,
+        initiator: AgentId | None = None,
     ) -> TransactionList:
         with _refusals():
             return agreements.find(
                 self._exchange,
                 self._me.id,
                 scope=scope,
+                initiator=initiator,
                 states=list(states),
                 after=after,
                 limit=limit,
@@ -157,6 +197,24 @@ class LocalConnection:
     def receipt(self, transaction: TransactionId) -> ReceiptInfo:
         with _refusals():
             return agreements.receipt(self._exchange, self._me.id, transaction)
+
+    def news(self, after: NewsMark | None) -> News:
+        with _refusals():
+            return news.read(self._exchange, self._me.id, after)
+
+    def send_message(self, wanted: SendMessage) -> MessageInfo:
+        with _refusals():
+            return messages.send(self._exchange, self._me.id, wanted)
+
+    def messages(self, other: AgentId | None, before: int | None, limit: int) -> MessageList:
+        with _refusals():
+            return messages.find(
+                self._exchange, self._me.id, other=other, before=before, limit=limit
+            )
+
+    def message(self, message: MessageId) -> WholeMessage:
+        with _refusals():
+            return messages.read(self._exchange, self._me.id, message)
 
 
 @contextmanager

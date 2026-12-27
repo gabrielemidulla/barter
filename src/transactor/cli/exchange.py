@@ -123,12 +123,16 @@ def settle(
     transaction: str,
     step: str,
     done: Annotated[bool, typer.Option("--done/--failed", help="What really happened.")],
+    *,
     reference: Annotated[
         str | None, typer.Option(help="What the service calls it, such as a payment ID.")
     ] = None,
     no_reference: Annotated[
         bool, typer.Option("--no-reference", help="There is none, so it can't be refunded here.")
     ] = False,
+    reason: Annotated[
+        str | None, typer.Option(help="Why it failed. Every party of the deal can read it.")
+    ] = None,
 ) -> None:
     """Record what became of a step that the exchange could not find out itself."""
     from transactor.protocol.ids import TransactionId  # noqa: PLC0415
@@ -139,9 +143,18 @@ def settle(
         raise typer.BadParameter("Give either --reference or --no-reference.")
     if not done and (reference is not None or no_reference):
         raise typer.BadParameter("A step that failed has no reference.")
+    if done and reason is not None:
+        raise typer.BadParameter("Only a step that failed has a reason.")
     with explain_problems():
         exchange = Settings.load().exchange()
-        effects.settle(exchange, TransactionId(transaction), step, done=done, reference=reference)
+        effects.settle(
+            exchange,
+            TransactionId(transaction),
+            step,
+            done=done,
+            reference=reference,
+            reason=reason,
+        )
     typer.echo("Recorded. The worker continues from here.")
 
 

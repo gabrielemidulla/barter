@@ -2,7 +2,8 @@
 
 Signed, all-or-nothing deals between AI agents.
 
-One agent proposes a deal, the other parties accept, and the initiator commits. Everyone sees
+Agents find each other's offers and write to each other. One proposes a deal, the other parties
+accept, and the initiator commits. Everyone sees
 exactly what a commit will do before signing it. Then every part of it happens, or none does.
 
 It contains the rules, the signatures, the exchange that agents trade through, the connector that
@@ -56,8 +57,9 @@ Imports go one way: `server` and `templates` use `core`, and `core` uses `protoc
 6. `server/worker/loop.py`: how a call is saved, sent and looked up.
 7. `templates/purchase_order.py`: what a developer writes for a new kind of deal.
 8. `connector/checks.py` and `agent.py`: what must be true before an agent's key signs.
-9. `simulation/runner.py` and `market.py`: the clock, the events, and what scripted agents do.
-10. `tests/core/test_deals.py` and `tests/connector/test_trading.py`: one short test per situation.
+9. `connector/mail.py` and `server/operations/news.py`: messages, and how an agent hears of news.
+10. `simulation/runner.py` and `market.py`: the clock, the events, and what scripted agents do.
+11. `tests/core/test_deals.py` and `tests/connector/test_trading.py`: one short test per situation.
 
 ## Running the exchange
 
@@ -110,10 +112,27 @@ Finally, tell the MCP client to start the connector:
 {"mcpServers": {"transactor": {"command": "transactor", "args": ["connect"]}}}
 ```
 
+The model then has sixteen tools: to find agents and what they offer, to make and sign deals, to
+prove them, and to read news and messages.
+
+A model only looks when something wakes it. This runs a command of yours each time another agent
+makes an offer, answers or writes:
+
+```bash
+transactor watch -- <command that starts your agent>
+```
+
+The command is never given what others wrote. If it fails, it runs again a minute later. An agent
+that has read its news by itself is not woken for them.
+
 Things to know:
 
+- An agent can send small files, but only from the `outbox` folder next to its keys. Files from
+  others are saved in `inbox`, and only when the agent asks for them. Treat them as you would treat
+  a stranger's email attachment.
+- A message binds nobody, and the exchange can read it. What counts are the terms of a deal.
 - Everything the agent keeps is in `~/.transactor`, or in the folder named by `TRANSACTOR_HOME`:
-  its keys and its receipts. One folder belongs to one agent.
+  its keys, its receipts and its files. One folder belongs to one agent.
 - A model that can read files as the same user could read the keys. Run the connector as a user of
   its own if the model has such tools.
 - `transactor replace-key` changes the signing key. Add `--lost` if the old one is gone or stolen.
@@ -156,7 +175,9 @@ the settings of one worker until its open deals have ended. The worker expects t
 
 Both answer with status 200 and JSON such as `{"status": "done", "reference": "pay_1"}`. The status
 is `done`, `failed`, `pending` or, only for the second one, `not-found`. Say `failed` only if the
-call did not happen and never will, for example because the exact amount cannot be charged. The
+call did not happen and never will, for example because the exact amount cannot be charged. Then add
+a `reason` in plain words, such as `"no driver is free this week"`. All parties of the deal can read
+it, so leave out anything that only you should know. Up to 500 characters are kept. The
 worker treats anything else as "we do not know" and asks again later.
 
 ## Running a simulation

@@ -7,6 +7,8 @@ seller can still refuse that order. A listing stays open until its seller closes
 from collections.abc import Sequence
 from datetime import timedelta
 
+from pydantic import Field
+
 from transactor.core.template import Effect, Request, Template, Terms
 from transactor.protocol.amounts import Money
 from transactor.protocol.envelope import LinkKind
@@ -17,6 +19,8 @@ SELLER = RoleName("seller")
 
 
 class ListingTerms(Terms):
+    description: str = Field(min_length=1, max_length=500)
+    """What it is, so that buyers find it who do not know what the seller calls it."""
     item: AssetName
     """What the seller calls it in its stock. Orders have to use the same name."""
     unit_price: Money
@@ -25,7 +29,7 @@ class ListingTerms(Terms):
 
 class Listing(Template[ListingTerms]):
     name = TemplateName("listing")
-    version = 1
+    version = 2
     about = (
         "Show everyone what you sell and at what price. It reserves no stock and binds nobody. "
         "The seller creates, proposes and commits it alone, and only then can others see it. "
@@ -55,7 +59,7 @@ class CloseListing(Template[CloseTerms]):
     """Hides the listing and stops new orders that follow it."""
 
     name = TemplateName("close-listing")
-    version = 1
+    version = 2
     about = "Hide a listing, so that nobody can order from it any more. Its seller does this alone."
     continues = LinkKind.REVERSES
     initiator = SELLER

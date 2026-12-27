@@ -22,6 +22,7 @@ from transactor.protocol.ids import (
     TransactionId,
 )
 from transactor.protocol.keys import PublicKey, Token
+from transactor.protocol.messages import MOST_FILES, Base64
 from transactor.protocol.receipts import RecordedSignature
 from transactor.protocol.struct import Struct, Timestamp
 from transactor.protocol.text import Text
@@ -149,6 +150,8 @@ class StepInfo(Struct):
     done: bool
     reference: str | None = None
     """What the service calls it, such as a payment ID."""
+    reason: str | None = None
+    """Why it failed, in the words of the service."""
 
 
 class EscrowInfo(Struct):
@@ -178,6 +181,54 @@ class TransactionList(Struct):
     items: tuple[TransactionInfo, ...]
     next: int | None = None
     """Send this as `after` to read on."""
+
+
+class SendMessage(Struct):
+    token: Token
+    """The signed message. It names its files and their hashes."""
+    files: tuple[Base64, ...] = Field(default=(), max_length=MOST_FILES)
+    """What is in them, in the same order."""
+
+
+class MessageInfo(Struct):
+    """Everything about the message itself is in the token."""
+
+    token: Token
+    key: PublicKey
+    """The sender's key at that time. That it is the sender's, only the exchange can say."""
+    sender_principal: PrincipalId
+
+
+class WholeMessage(Struct):
+    info: MessageInfo
+    files: tuple[Base64, ...]
+    """In the order in which the message names them."""
+
+
+class MessageList(Struct):
+    """Oldest first."""
+
+    items: tuple[MessageInfo, ...]
+    earlier: int | None = None
+    """Send this as `before` to read what came before."""
+
+
+class NewsMark(Text):
+    """How far an agent has read. Only the exchange knows what is in it."""
+
+    pattern = re.compile(r"[0-9a-f]{16}\.[0-9]{1,18}\.[0-9]{1,18}")
+
+
+class News(Struct):
+    """What others did since an agent last asked."""
+
+    deals: tuple[TransactionInfo, ...]
+    """As they are now, even if more than one thing happened to them."""
+    messages: tuple[MessageInfo, ...]
+    more: bool
+    """There is more. Ask again at once."""
+    mark: NewsMark
+    """Send this as `after` next time."""
 
 
 class ReceiptInfo(Struct):

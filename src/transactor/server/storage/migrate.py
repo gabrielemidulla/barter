@@ -11,7 +11,8 @@ from transactor.server.storage.tables import metadata
 
 _NEVER_CHANGED = {"log"}
 _DELETABLE = {
-    "commitments", "contents", "handed_in", "jobs", "joins", "logins", "mandates", "movements",
+    "commitments", "contents", "handed_in", "jobs", "joins", "logins", "mandates",
+    "message_files", "messages", "movements",
 }  # fmt: skip
 
 
