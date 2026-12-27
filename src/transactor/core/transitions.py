@@ -11,7 +11,7 @@ from transactor.core.decisions import Decision, Problem, Refused, WaitsForApprov
 from transactor.core.facts import Facts, PartyFacts
 from transactor.core.ledger import Hold, NotEnoughError, Transfer
 from transactor.core.links import link_allows
-from transactor.core.mandates import needs_approval, objection
+from transactor.core.mandates import allows_contact, needs_approval, objection
 from transactor.core.states import (
     Accepted,
     Cancelled,
@@ -35,6 +35,8 @@ def propose(draft: Draft, agent: AgentId, signed: SignedStatement, facts: Facts)
     deal = draft.deal
     if agent != deal.envelope.initiator:
         return Refused(Problem.NOT_YOUR_TURN)
+    if not _reaches_all(deal, facts):
+        return Refused(Problem.NOT_REACHABLE)
     decision = _agree(deal, (), agent, signed, action=Action.PROPOSE, facts=facts)
     link = deal.envelope.link
     if (
@@ -48,6 +50,17 @@ def propose(draft: Draft, agent: AgentId, signed: SignedStatement, facts: Facts)
         replaced = cancel(facts.linked.transaction, "replaced", facts.now).state
         return Decision(decision.state, replaced=replaced)
     return decision
+
+
+def _reaches_all(deal: Deal, facts: Facts) -> bool:
+    """An offer can say as much as a message, so the same agents are safe from it."""
+    offering = deal.envelope.initiator
+    principal = next(each.principal for each in deal.envelope.parties if each.agent == offering)
+    return all(
+        party.mandate is not None and allows_contact(party.mandate, principal, facts.now)
+        for agent, party in facts.parties.items()
+        if agent != offering
+    )
 
 
 def accept(offer: Proposed, agent: AgentId, signed: SignedStatement, facts: Facts) -> Agreement:

@@ -92,6 +92,10 @@ def test_an_agent_with_few_partners_hears_only_from_them(
     assert problem(eve.write(nova)) == nobody == "not-reachable"
     assert problem(nova.write(eve)) == "mandate-does-not-allow-it"
     ok(nova.write(atlas))
+    ok(world.operator.issue("credits", "5", owner=eve.owner.id))
+    offer = eve.order(nova)
+    assert problem(eve.propose(offer)) == "not-reachable"  # Its terms could say as much.
+    assert nova.news()["deals"] == []
     assert texts(nova.news()["messages"]) == ["Hello"]
 
 

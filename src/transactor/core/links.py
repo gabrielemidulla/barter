@@ -48,10 +48,18 @@ def _right_kind(deal: Deal, kind: LinkKind | None) -> bool:
 
 
 def taken_role(deal: Deal, original: Deal) -> RoleName | None:
-    """A role that has to stay with the agent that has it in the original deal."""
-    before = {party.role: party for party in original.envelope.parties}
+    """A role that has to stay with the owner that has it in the original deal.
+
+    Its agent can change. Otherwise nobody could finish what a lost agent has begun.
+    """
+    before = {party.role: party.principal for party in original.envelope.parties}
     return next(
-        (each.role for each in deal.envelope.parties if before.get(each.role, each) != each), None
+        (
+            each.role
+            for each in deal.envelope.parties
+            if before.get(each.role, each.principal) != each.principal
+        ),
+        None,
     )
 
 
@@ -75,7 +83,7 @@ def _can_follow(deal: Deal, linked: LinkedFacts) -> bool:
     # Units still in escrow must always be able to leave, even after a refund.
     if _fully_reversed(original, linked) and not _uses_escrow(deal):
         return False
-    return original.deal.public or deal.envelope.agents <= original.deal.envelope.agents
+    return original.deal.public or deal.envelope.principals <= original.deal.envelope.principals
 
 
 def _can_reverse(deal: Deal, linked: LinkedFacts, now: datetime) -> bool:
@@ -84,7 +92,7 @@ def _can_reverse(deal: Deal, linked: LinkedFacts, now: datetime) -> bool:
         return False
     if deal.envelope.template.name != original.deal.reversed_by:
         return False
-    if not deal.envelope.agents <= original.deal.envelope.agents:
+    if not deal.envelope.principals <= original.deal.envelope.principals:
         return False
     if not original.deal.refundable(original.ended_at, now):
         return False

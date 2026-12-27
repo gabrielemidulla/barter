@@ -33,7 +33,7 @@ def test_the_migrations_create_exactly_our_tables(owner_url: str) -> None:
         "UPDATE log SET entry = ''",
         "DELETE FROM log",
         "TRUNCATE log",
-        "DELETE FROM transactions",
+        "DELETE FROM receipts",
         "DROP TABLE log",
         "ALTER TABLE log DISABLE TRIGGER ALL",
     ],

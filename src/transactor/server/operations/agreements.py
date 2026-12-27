@@ -131,9 +131,9 @@ def _draft(
         raise invalid("The template cannot handle these terms or this link.") from error
     taken = None if linked is None else taken_role(deal, linked.deal)
     if taken is not None:
-        only = f" Only that agent can create this {template.name}."
+        only = f" Only its agents can create this {template.name}."
         raise invalid(
-            f"The {taken} must be the same agent as in the linked deal."
+            f"The {taken} must have the same owner as in the linked deal."
             + (only if taken == template.initiator else "")
         )
     return deal

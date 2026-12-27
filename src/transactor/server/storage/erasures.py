@@ -2,14 +2,15 @@
 
 from datetime import datetime
 
-from sqlalchemy import Connection, delete, or_, select, update
+from sqlalchemy import Connection, String, cast, delete, not_, or_, select, update
 from sqlalchemy.dialects.postgresql import insert as upsert
 
 from transactor.protocol.amounts import ZERO
 from transactor.protocol.ids import AgentId, PrincipalId, TransactionId
-from transactor.server.storage import messages
+from transactor.server.storage import messages, requests
 from transactor.server.storage.tables import (
     agents,
+    approvals,
     balances,
     commitments,
     contents,
@@ -35,6 +36,7 @@ def erase_content(connection: Connection, transaction: TransactionId, now: datet
     connection.execute(delete(movements).where(movements.c.transaction == transaction))
     connection.execute(delete(handed_in).where(handed_in.c.transaction == transaction))
     messages.delete_about(connection, transaction)
+    requests.forget_body(connection, transaction)
     put_off(connection, transaction, None)
 
 
@@ -80,13 +82,12 @@ def was_party(connection: Connection, transaction: TransactionId, agent: AgentId
     )
 
 
-def due(connection: Connection, before: datetime, limit: int) -> list[TransactionId]:
+def due(connection: Connection, before: datetime) -> list[TransactionId]:
     """Deals with personal data that nobody can refund any more since then."""
     query = (
         select(transactions.c.id)
         .where(transactions.c.erase_from <= before)
         .order_by(transactions.c.erase_from)
-        .limit(limit)
     )
     return list(connection.execute(query).scalars())
 
@@ -105,14 +106,47 @@ def holds_units(connection: Connection, transaction: TransactionId) -> bool:
     return connection.execute(query.limit(1)).one_or_none() is not None
 
 
-def has_running_deals(connection: Connection, principal: PrincipalId) -> bool:
+def is_needed(connection: Connection, principal: PrincipalId) -> bool:
+    """Whether a deal that its agents signed still runs, or still has units in escrow.
+
+    Offers that they did not sign do not count, or a stranger could prevent an erasure.
+    """
+    in_escrow = select(balances.c.owner).where(
+        balances.c.owner == cast(transactions.c.id, String), balances.c.total > ZERO
+    )
     query = (
         select(transactions.c.id)
         .join(transaction_parties, transaction_parties.c.transaction == transactions.c.id)
         .join(agents, agents.c.id == transaction_parties.c.agent)
-        .where(agents.c.principal == principal, transactions.c.state.not_in(_ENDED))
+        .where(
+            agents.c.principal == principal,
+            transaction_parties.c.signed,
+            or_(transactions.c.state.not_in(_ENDED), in_escrow.exists()),
+        )
     )
     return connection.execute(query.limit(1)).first() is not None
+
+
+def delete_drafts(connection: Connection, before: datetime, limit: int) -> int:
+    """Delete drafts that ended unsigned before this time. Nobody but their author saw them."""
+    later = transactions.alias()
+    found = list(
+        connection.execute(
+            select(transactions.c.id)
+            .where(
+                transactions.c.state == "cancelled",
+                not_(transactions.c.proposed),
+                transactions.c.ended_at < before,
+                not_(select(later.c.id).where(later.c.link_to == transactions.c.id).exists()),
+            )
+            .limit(limit)
+        ).scalars()
+    )
+    for table in (contents, approvals, transaction_parties):
+        connection.execute(delete(table).where(table.c.transaction.in_(found)))
+    requests.forget(connection, found)
+    connection.execute(delete(transactions).where(transactions.c.id.in_(found)))
+    return len(found)
 
 
 def erase_identity(connection: Connection, principal: PrincipalId) -> None:

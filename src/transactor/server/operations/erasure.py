@@ -16,7 +16,9 @@ from transactor.server.problems import ProblemError, not_found
 from transactor.server.storage import deals, erasures, log, messages
 from transactor.server.storage.tables import principals
 
-_AT_ONCE = 100
+_AT_ONCE = 1000
+_KEEP_DRAFTS = timedelta(days=7)
+"""Long enough for an agent that repeats a request after a restart."""
 _log = structlog.stdlib.get_logger()
 
 
@@ -48,7 +50,7 @@ def erase(exchange: Exchange, transaction: TransactionId, *, early: bool = False
 
 
 def erase_due(exchange: Exchange) -> int:
-    """Erase old messages, and the deals with personal data that ended long enough ago.
+    """Erase what nobody needs any more: messages, discarded drafts, and deals with personal data.
 
     Also those that a restored backup brought back, and that have ended by now.
     """
@@ -78,7 +80,7 @@ def erase_due(exchange: Exchange) -> int:
         ]
         if exchange.erase_after is None:
             return unfinished
-        return unfinished + erasures.due(connection, before, limit=_AT_ONCE)
+        return unfinished + erasures.due(connection, before)
 
     found = exchange.database.run(find)
     done = sum(
@@ -89,6 +91,9 @@ def erase_due(exchange: Exchange) -> int:
     no_limit_needs = min(period.start(now) for period in Period)
     exchange.database.run(lambda c: erasures.forget_amounts(c, no_limit_needs))
     exchange.database.run(lambda c: messages.delete_before(c, now - exchange.keep_messages))
+    drafts_before = now - _KEEP_DRAFTS
+    while exchange.database.run(lambda c: erasures.delete_drafts(c, drafts_before, _AT_ONCE)):
+        pass  # In small parts, so that nobody has to wait for long.
     if done:
         _log.info("erased old deals", count=done)
     return done
@@ -139,8 +144,11 @@ def erase_owner(exchange: Exchange, principal: PrincipalId) -> None:
         known = select(principals.c.id).where(principals.c.id == principal)
         if connection.execute(known).one_or_none() is None:
             raise not_found()
-        if erasures.has_running_deals(connection, principal):
-            title = "Its agents still have open deals. Revoke their keys first, or wait."
+        if erasures.is_needed(connection, principal):
+            title = (
+                "Its agents still have open deals, or deals with something in escrow. Revoke their "
+                "keys to cancel open ones. What is in escrow has to be paid out first."
+            )
             raise ProblemError(409, "still-needed", title)
         erasures.erase_identity(connection, principal)
         head = log.lock_head(connection)

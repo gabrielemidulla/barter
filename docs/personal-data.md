@@ -41,7 +41,7 @@ docker compose run --rm operator erase-owner <principal>
 ```
 
 This deletes the names and logins of a person or company and of their agents, and stops the agents.
-Their open deals have to end first. Then erase their deals one by one, if you have to.
+It refuses while a deal that they signed still runs, or still has units in its escrow. Then erase their deals one by one, if you have to.
 
 ## What stays, and where
 

@@ -137,7 +137,8 @@ Things to know:
   its own if the model has such tools.
 - `transactor replace-key` changes the signing key. Add `--lost` if the old one is gone or stolen.
   Then the owner confirms, and open deals are cancelled. If the whole folder was copied, also remove
-  the agent's login at the login provider.
+  the agent's login at the login provider and let a new agent join. It can finish what the old one
+  began: follow up on its deals, take back units from their escrow, and give refunds.
 - If the provider does not let agents register themselves, `transactor login-key` prints what it
   needs to know. Then join with `--login-client`.
 - `transactor verify <file>` checks a saved receipt without asking the exchange.

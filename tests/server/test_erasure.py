@@ -4,7 +4,7 @@ from datetime import timedelta
 from typing import Annotated, Any
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import Connection, select, text
 
 from tests.kit import Refund as SmallRefund
 from tests.server.kit import Trader, World, ok, problem
@@ -14,7 +14,7 @@ from transactor.protocol.ids import TransactionId
 from transactor.server.operations import erasure, overview
 from transactor.server.problems import ProblemError
 from transactor.server.storage import log
-from transactor.server.storage.tables import commitments
+from transactor.server.storage.tables import commitments, requests
 
 MONTH = timedelta(days=31)
 
@@ -117,6 +117,35 @@ def test_running_deals_and_full_escrows_cannot_be_erased(
     ok(atlas.commit(work))
     with pytest.raises(ProblemError, match="escrow"):
         erasure.erase(world.exchange, TransactionId(work["id"]), early=True)
+    for owner in (atlas.owner, nova.owner):
+        with pytest.raises(ProblemError, match="escrow"):
+            erasure.erase_owner(world.exchange, owner.id)
+
+
+def test_nobody_can_check_a_guess_about_an_erased_deal(shop: Shop) -> None:
+    deal = _done(shop)
+
+    def bodies(connection: Connection) -> list[Any]:
+        query = select(requests.c.body).where(requests.c.result == deal["id"])
+        return list(connection.execute(query).scalars())
+
+    database = shop.world.exchange.database
+    assert None not in database.run(bodies)
+    _erase(shop, deal, early=True)
+    assert database.run(bodies) == [None]
+
+
+def test_discarded_drafts_are_deleted(shop: Shop) -> None:
+    atlas, exchange = shop.atlas, shop.world.exchange
+    draft, kept = atlas.order(shop.nova), _done(shop)
+    ok(atlas.send("POST", f"/transactions/{draft['id']}/discard"))
+    erasure.erase_due(exchange)
+    assert atlas.state(draft) == "cancelled"
+    shop.world.clock.advance(timedelta(days=8))
+    erasure.erase_due(exchange)
+    assert problem(atlas.send("GET", f"/transactions/{draft['id']}")) == "not-found"
+    assert atlas.state(kept) == "committed"
+    assert draft["id"] not in _everything(shop.world)
 
 
 class _Address(Terms):
@@ -154,10 +183,12 @@ def test_personal_data_goes_by_itself(shop: Shop, monkeypatch: pytest.MonkeyPatc
 def test_an_owner_is_forgotten(shop: Shop) -> None:
     deal = _done(shop)
     exchange, owner = shop.world.exchange, shop.nova.owner
-    offer = shop.atlas.order(shop.nova)
+    offer = shop.world.accepted(shop.atlas, shop.nova)
     with pytest.raises(ProblemError, match="open deals"):
         erasure.erase_owner(exchange, owner.id)
-    ok(shop.atlas.send("POST", f"/transactions/{offer['id']}/discard"))
+    ok(shop.atlas.withdraw(offer))
+    # Anyone could make these, so they prevent nothing.
+    ok(shop.atlas.propose(shop.atlas.order(shop.nova)))
     erasure.erase_owner(exchange, owner.id)
 
     left = _everything(shop.world)

@@ -32,7 +32,7 @@ class Watch:
         )
         self._jobs = meter.create_gauge("transactor.jobs.waiting", description="Due, not taken")
         self._late = meter.create_gauge(
-            "transactor.jobs.lateness", unit="s", description="How long the oldest job is due"
+            "transactor.jobs.lateness", unit="s", description="How long the oldest job gets nowhere"
         )
         self._open = meter.create_gauge(
             "transactor.open", description="0 while the database is being restored"
@@ -66,7 +66,7 @@ class Watch:
             self._deals.set(count, {"state": state})
         waiting, oldest = jobs.count_due(connection, now := self._exchange.clock())
         self._jobs.set(waiting)
-        self._late.set(0 if oldest is None else (now - oldest).total_seconds())
+        self._late.set(0 if oldest is None else max(0, (now - oldest).total_seconds()))
         failing = connection.execute(text(_ARCHIVE_FAILS)).scalar_one()
         self._archive.set(1 if failing else 0)
         mode = history.mode(connection)

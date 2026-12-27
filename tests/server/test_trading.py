@@ -61,6 +61,23 @@ def test_escrow_is_released_by_a_linked_deal(atlas: Trader, nova: Trader) -> Non
     assert nova.balance("credits") == ("100", "0")
 
 
+def test_a_new_agent_finishes_what_a_lost_one_began(
+    world: World, atlas: Trader, nova: Trader
+) -> None:
+    deal = _paid_work(atlas, nova)
+    ok(atlas.commit(deal))
+    ok(atlas.owner.revoke(atlas, "key"))
+    link = {"kind": "follows", "transaction": deal["id"]}
+    terms = {"credits": "100", "to": "seller"}
+    stranger = world.buyer("eve")
+    assert problem(stranger.draft("unlock-work", terms, link=link)) == "invalid"
+    heir = world.trader("heir", owner=atlas.owner)
+    unlock = ok(heir.draft("unlock-work", terms, link=link)).json()
+    ok(heir.propose(unlock))
+    assert ok(heir.commit(unlock)).json()["state"] == "committed"
+    assert nova.balance("credits") == ("100", "0")
+
+
 def test_a_deal_shows_its_parties_what_is_left_in_escrow(world: World) -> None:
     atlas, nova, stranger = world.buyer(), world.seller(), world.seller("mallory")
     deal = _paid_work(atlas, nova)

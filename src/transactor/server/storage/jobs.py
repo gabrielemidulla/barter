@@ -30,10 +30,15 @@ def add(
     """There is something to do now, for whichever worker is first."""
     connection.execute(
         upsert(jobs)
-        .values(transaction=transaction, service=service, due_at=now)
+        .values(transaction=transaction, service=service, due_at=now, waiting_since=now)
         .on_conflict_do_update(
             index_elements=[jobs.c.transaction],
-            set_={"service": service, "due_at": now, "number": jobs.c.number + 1},
+            set_={
+                "service": service,
+                "due_at": now,
+                "waiting_since": now,
+                "number": jobs.c.number + 1,
+            },
         )
     )
     connection.execute(text("SELECT pg_notify('jobs', '')"))
@@ -80,14 +85,25 @@ def keep(connection: Connection, job: Job, until: datetime) -> bool:
     return done.rowcount == 1
 
 
+def ask_later(connection: Connection, job: Job, at: datetime) -> None:
+    """The service has answered, but it is not done yet. Until then nothing is late."""
+    connection.execute(
+        update(jobs)
+        .where(jobs.c.transaction == job.transaction, jobs.c.number == job.number)
+        .values(due_at=at, waiting_since=at)
+    )
+
+
 def next_due(connection: Connection) -> datetime | None:
     """When there is something to do again. None if every job waits for an operator."""
     return connection.execute(select(func.min(jobs.c.due_at))).scalar_one()
 
 
 def count_due(connection: Connection, now: datetime) -> tuple[int, datetime | None]:
-    """How many jobs nobody has taken yet, and since when the oldest one is due."""
-    query = select(func.count(), func.min(jobs.c.due_at)).where(jobs.c.due_at <= now)
+    """How many jobs nobody has taken yet, and since when the oldest of all gets nowhere."""
+    query = select(func.count().filter(jobs.c.due_at <= now), func.min(jobs.c.waiting_since)).where(
+        jobs.c.due_at.is_not(None)
+    )
     count, oldest = connection.execute(query).one()
     return count, oldest
 

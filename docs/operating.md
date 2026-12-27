@@ -11,7 +11,7 @@ Commands of the operator run on the first machine, in `deploy/`, and start with
 | `SecondCopyMissing` | No service is called until the copy is back. Deals wait. | Look at Postgres on the second machine. If that machine is lost, [make a new copy](#a-new-second-copy). |
 | `ExchangeClosed` | The database was restored or replaced. No deal can change. | [After a failover or a restore](#after-a-failover-or-a-restore) |
 | `NothingMeasured` | No worker reports numbers. | `docker compose ps` and `docker compose logs worker` |
-| `WorkWaits` | Calls have been due for over five minutes. | Usually one service hangs. Look for `service answered` in the worker's log. |
+| `WorkWaits` | A call gets nowhere for over five minutes. | Look at the errors in the worker's log. It may lack a service or an old version of a kind of deal, or a service hangs. |
 | `ServiceUnclear` | A service often gives no clear answer. | Ask whoever runs it. Nothing is lost: the worker asks again. |
 | `RecoveryListBehind` | Revocations are not written to the second record. | Look at the folder `RECOVERY_LIST`: is it full or gone? |
 | `ArchivingFails` | Changes do not reach the backup. **The database's disk fills up.** | `docker compose logs postgres`, then the storage and its password. |
@@ -149,7 +149,9 @@ Agents follow by themselves, because the old key signed the new one. Old receipt
 
 **The receipt key is stolen.** Then this does not help, because the thief can sign a new key as
 well. Replace it as above at once. Then tell every agent's owner over another channel which key is
-right, and since when. The permanent log shows which receipts are real.
+right, and since when. The permanent log shows which receipts are real. Agents that joined before go
+on trusting the old key, so they should check a doubtful receipt with
+`transactor verify --exchange-key` and the new key, or join again.
 
 **Passwords of the database** live in `secrets`. Change them with `ALTER ROLE` and in the files on
 both machines, then restart.

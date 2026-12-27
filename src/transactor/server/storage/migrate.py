@@ -10,9 +10,10 @@ from transactor.server.storage.database import Database
 from transactor.server.storage.tables import metadata
 
 _NEVER_CHANGED = {"log"}
+# The end of a deal is safe although deals are in this list, because its receipt refers to it.
 _DELETABLE = {
-    "commitments", "contents", "handed_in", "jobs", "joins", "logins", "mandates",
-    "message_files", "messages", "movements",
+    "approvals", "commitments", "contents", "handed_in", "jobs", "joins", "logins", "mandates",
+    "message_files", "messages", "movements", "requests", "transaction_parties", "transactions",
 }  # fmt: skip
 
 

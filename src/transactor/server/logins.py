@@ -6,10 +6,9 @@ import math
 import secrets
 import time
 from collections.abc import Callable
-from contextlib import suppress
 from dataclasses import dataclass, field
 from datetime import timedelta
-from threading import Lock
+from threading import BoundedSemaphore, Lock
 from typing import Any
 from urllib.parse import urlencode
 
@@ -24,6 +23,8 @@ _FRESH = timedelta(minutes=5)
 _KEEP_KEYS = 3600
 _ASK_AGAIN = 30
 _AFTER_FAILURE = 2
+_WASTE_AT_ONCE = 4
+"""Anyone can cause these calls, so they must not keep every thread busy."""
 
 
 class LoginError(Exception):
@@ -124,6 +125,9 @@ class LoginPage:
     client: str
     public_url: str
     secret: str | None = field(default=None, repr=False)
+    _wasting: BoundedSemaphore = field(
+        default_factory=lambda: BoundedSemaphore(_WASTE_AT_ONCE), repr=False
+    )
 
     @property
     def return_to(self) -> str:
@@ -148,9 +152,13 @@ class LoginPage:
 
     def waste(self, code: str) -> None:
         """Make a code useless. It works once, and the provider sees that the verifier is wrong."""
-        if code:
-            with suppress(LoginError, ProviderError):
+        if code and self._wasting.acquire(blocking=False):
+            try:
                 self.finish(code, secrets.token_urlsafe(48))
+            except (LoginError, ProviderError):
+                pass
+            finally:
+                self._wasting.release()
 
     def finish(self, code: str, verifier: str) -> str:
         """The access token of whoever logged in."""

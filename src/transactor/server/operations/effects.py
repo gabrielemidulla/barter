@@ -81,7 +81,7 @@ def record(exchange: Exchange, job: Job, answer: fx.Answer, service: fx.Service)
             case fx.Next.SEND_AGAIN:
                 return True
             case fx.Next.LOOK_UP:
-                jobs.keep(connection, job, _next_look(state, now))
+                jobs.ask_later(connection, job, _next_look(state, now))
             case Decision() as decision:
                 _save(connection, exchange, state, decision, now)
         return False

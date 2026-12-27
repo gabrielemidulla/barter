@@ -14,7 +14,9 @@ from tests.server.restore import Backup
 from tests.server.test_worker import Shop
 from transactor.protocol.changes import Revoke
 from transactor.server.storage.database import Database
+from transactor.server.worker.loop import Worker
 from transactor.server.worker.watch import Watch
+from transactor.simulation.services import Fault
 
 
 @pytest.fixture
@@ -64,6 +66,35 @@ def test_the_numbers_behind_the_alerts(
     assert found["transactor.deals.committing"] == 0
     assert found["transactor.open"] == 0
     assert found["transactor.recovery_list.age"] < 5
+
+
+def test_a_job_that_no_worker_can_do_gets_late(
+    world: World, atlas: Trader, nova: Trader, reader: InMemoryMetricReader
+) -> None:
+    shop = Shop(world, atlas, nova)
+    watch, worker = Watch(world.exchange), Worker(world.exchange, {}, threads=1)
+    shop.commit()
+    for _ in range(10):
+        worker.work_once()  # Puts it off each time.
+        world.clock.advance(timedelta(minutes=1))
+    watch.measure()
+    assert _numbers(reader)["transactor.jobs.lateness"] == 600
+
+
+def test_a_slow_service_is_not_late(
+    world: World, atlas: Trader, nova: Trader, reader: InMemoryMetricReader
+) -> None:
+    """It may take as long as the deal says. After that the deal is stuck."""
+    shop = Shop(world, atlas, nova)
+    watch, worker = Watch(world.exchange), shop.worker(threads=1)
+    shop.payments.faults.extend([Fault.LOSE_CALL] * 100)
+    deal = shop.commit()
+    for _ in range(20):
+        worker.work_once()
+        watch.measure()
+        assert _numbers(reader)["transactor.jobs.lateness"] <= 60
+        world.clock.advance(timedelta(minutes=1))
+    assert atlas.state(deal) == "committing"
 
 
 def test_a_revocation_that_the_copy_does_not_confirm(

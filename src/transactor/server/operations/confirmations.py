@@ -88,7 +88,8 @@ def review(exchange: Exchange, principal: PrincipalId, change: Change) -> tuple[
                     "Give the mandate",
                     change,
                     "The agent can agree to anything within these limits without asking you. "
-                    "They only count money: your other units, such as stock, have no limit.",
+                    "They only count money: your other units, such as stock, have no limit. "
+                    "Neither has giving back what you got in a deal, if it covers refunds.",
                 ),
             )
         case Revoke():

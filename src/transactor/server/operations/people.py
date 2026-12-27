@@ -123,7 +123,10 @@ def replace_key(exchange: Exchange, agent: AgentId, wanted: ReplaceKey) -> KeyId
             raise refused(Problem.WRONG_SIGNATURE) from error
         return _change_key(connection, exchange, agent, wanted)
 
-    return exchange.database.run(work)
+    key = exchange.database.run(work)
+    # The agent forgets its old key once we say yes, so no failover may bring that one back.
+    exchange.confirm()
+    return key
 
 
 def replace_lost_key(exchange: Exchange, wanted: ReplaceLostKey) -> KeyId:

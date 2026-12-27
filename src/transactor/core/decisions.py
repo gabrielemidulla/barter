@@ -23,6 +23,7 @@ class Problem(StrEnum):
     NOT_ENOUGH = "not-enough-units"
     NOT_ALLOWED = "not-allowed"
     TOO_EARLY = "too-early"
+    NOT_REACHABLE = "not-reachable"
 
 
 @dataclass(frozen=True, slots=True)

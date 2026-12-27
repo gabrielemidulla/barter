@@ -14,7 +14,9 @@ from sqlalchemy import (
     MetaData,
     String,
     Table,
+    and_,
     false,
+    not_,
     true,
 )
 
@@ -178,6 +180,16 @@ Index(
 )
 
 Index(
+    "listings",
+    transactions.c.position,
+    postgresql_where=and_(transactions.c.public, transactions.c.state == "committed"),
+)
+Index(
+    "discarded_drafts",
+    transactions.c.ended_at,
+    postgresql_where=and_(transactions.c.state == "cancelled", not_(transactions.c.proposed)),
+)
+Index(
     "running_transactions",
     transactions.c.state,
     postgresql_where=transactions.c.ended_at.is_(None),
@@ -243,6 +255,8 @@ jobs = Table(
     # A worker that takes the job moves this into the future. If the worker dies, the job is
     # simply due again. Empty while the deal is stuck.
     Column("due_at", Moment),
+    # When the next answer should have come. A worker that only tries does not change it.
+    Column("waiting_since", Moment, nullable=False),
     # Goes up whenever the job changes hands, so a worker that froze can no longer save.
     Column("number", BigInteger, nullable=False, server_default="0"),
 )
@@ -378,6 +392,8 @@ requests = Table(
     # Whoever sent it, so two clients can pick the same request ID.
     Column("sender", String, primary_key=True),
     Column("request", TextOf(RequestId), primary_key=True),
-    Column("body", TextOf(Digest), nullable=False),
+    # Empty once the result was erased.
+    Column("body", TextOf(Digest)),
     Column("result", String, nullable=False),
 )
+Index("requests_by_result", requests.c.result)

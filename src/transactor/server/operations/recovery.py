@@ -202,11 +202,13 @@ def hand_in(exchange: Exchange, agent: AgentId, item: HandIn) -> None:
     """Keep it for the operator. Sending the same deal again changes nothing."""
 
     def work(connection: Connection) -> None:
+        # Slow if there are many receipts, so before everyone else waits for the lock.
+        trusted = _own_keys(connection, exchange)
         # With this lock, `finish` cannot delete something that it has not looked at.
         log.lock_head(connection, recovering=True)
         if history.mode(connection) is not history.Mode.RECOVERING:
             raise ProblemError(409, "not-recovering", "The exchange is not being restored.")
-        envelope = _check(item, _own_keys(connection, exchange))
+        envelope = _check(item, trusted)
         if envelope.exchange != exchange.id or envelope.party(agent) is None:
             raise not_found()
         if item.unfinished is not None:

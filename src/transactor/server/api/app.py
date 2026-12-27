@@ -23,13 +23,13 @@ def _is_health(scope: MutableMapping[str, Any]) -> bool:
     return scope["path"] == "/health"
 
 
-def _write_request(request: Request, response: Response, seconds: float) -> None:
+def _write_request(request: Request, status: int, seconds: float) -> None:
     _log.info(
         "request",
         method=request.method,
         path=request.url.path,
         transaction=request.path_params.get("transaction"),
-        status=response.status_code,
+        status=status,
         milliseconds=round(seconds * 1000, 1),
     )
 
@@ -63,13 +63,16 @@ def create_app(services: Services, *, largest_request: int = 1_000_000) -> FastA
             return await proceed(request)
         started = time.perf_counter()
         with _tracer.start_as_current_span("request") as span:
-            response = await proceed(request)
-            # The pattern and not the address, which would be different for every deal.
-            route = getattr(request.scope.get("route"), "path", "unknown")
-            seconds = time.perf_counter() - started
-            span.update_name(f"{request.method} {route}")
-            span.set_attribute("status", response.status_code)
-            _write_request(request, response, seconds)
+            status = 500  # What the caller gets if something here fails.
+            try:
+                response = await proceed(request)
+                status = response.status_code
+            finally:
+                # The pattern and not the address, which would be different for every deal.
+                route = getattr(request.scope.get("route"), "path", "unknown")
+                span.update_name(f"{request.method} {route}")
+                span.set_attribute("status", status)
+                _write_request(request, status, time.perf_counter() - started)
         return response
 
     return app

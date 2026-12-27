@@ -100,8 +100,9 @@ docker compose run --rm operator add-principal --operator <your ID at the login 
 docker compose up --detach
 ```
 
-`publish` records the code of each kind of deal, so it can never change unnoticed. From here on,
-every command of the operator starts with `docker compose run --rm operator`.
+`publish` records the code of each kind of deal, so it can never change unnoticed. That covers the
+files that define it, its terms and what they inherit from. If it uses a file of your own besides
+these, raise the version when you change that file. From here on, every command of the operator starts with `docker compose run --rm operator`.
 
 Before the first real deal:
 

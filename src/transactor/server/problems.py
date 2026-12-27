@@ -51,4 +51,5 @@ _TITLES = {
     Problem.NOT_ENOUGH: "There are not enough free units.",
     Problem.NOT_ALLOWED: "This is not allowed.",
     Problem.TOO_EARLY: "It is too early for this.",
+    Problem.NOT_REACHABLE: "Another party takes no offers from you.",
 }

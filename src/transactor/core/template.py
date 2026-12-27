@@ -303,8 +303,7 @@ def _original[T: Terms](request: DraftRequest[T]) -> Original | None:
     if request.linked is None:
         raise error
     envelope = request.linked.deal.envelope
-    agents = {party.agent for party in request.parties}
-    is_party = agents <= envelope.agents
+    is_party = {party.principal for party in request.parties} <= envelope.principals
     if envelope.transaction != request.link.transaction:
         raise error
     if not is_party and not (request.linked.deal.public and kind is LinkKind.FOLLOWS):

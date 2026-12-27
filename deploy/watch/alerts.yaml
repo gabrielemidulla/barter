@@ -27,7 +27,7 @@ groups:
       - alert: WorkWaits
         expr: max(transactor_jobs_lateness_seconds) > 300
         annotations:
-          summary: Calls to services have been due for more than five minutes.
+          summary: A call to a service gets nowhere for more than five minutes.
       - alert: ServiceUnclear
         expr: sum by (service) (increase(transactor_answers_total{answer="Unknown"}[10m])) > 10
         annotations:

@@ -6,7 +6,7 @@ import json
 import threading
 import time
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 
 import httpx2
 import pytest
@@ -15,7 +15,7 @@ from joserfc.jwk import KeySet, OKPKey, RSAKey
 
 from tests.server.kit import AUDIENCE, ISSUER, Trader, World, ok, problem
 from transactor.server.api.limits import RateLimit
-from transactor.server.logins import LoginError, Logins, ProviderError, PublishedKeys
+from transactor.server.logins import LoginError, LoginPage, Logins, ProviderError, PublishedKeys
 
 
 @pytest.mark.parametrize(
@@ -142,6 +142,30 @@ def test_large_requests_stop_early(world: World, atlas: Trader) -> None:
     except httpx2.TransportError:
         pass  # The server hung up while we were still sending.
     ok(atlas.send("GET", "/transactions"))
+
+
+def test_strangers_cannot_keep_the_page_for_logins_busy() -> None:
+    """Each made-up code is asked about at the login provider, which can be slow."""
+    asked: list[str] = []
+    gate = threading.Event()
+    page = LoginPage(
+        address="https://login.test",
+        token_url="https://login.test/token",  # noqa: S106
+        client="x",
+        public_url="https://exchange.test",
+    )
+
+    def slow(url: str, **_: object) -> httpx2.Response:
+        asked.append(url)
+        gate.wait(10)
+        return httpx2.Response(400)
+
+    with pytest.MonkeyPatch.context() as patch, ThreadPoolExecutor(20) as pool:
+        patch.setattr(httpx2, "post", slow)
+        waiting = [pool.submit(page.waste, "code") for _ in range(20)]
+        done, _ = wait(waiting, timeout=1)
+        gate.set()
+    assert (len(done), len(asked)) == (16, 4)
 
 
 def test_requests_per_login_are_limited() -> None:
