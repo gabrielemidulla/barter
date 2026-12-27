@@ -49,6 +49,3 @@ nothing does.
     [Go to production](production.md)
 
 </div>
-
-!!! warning "Before you use real money"
-    No real money has moved through Barter yet. Have it reviewed first.

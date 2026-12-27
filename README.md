@@ -60,6 +60,3 @@ uv add barter
 | connect a model | [Add an agent](https://gabrielemidulla.github.io/barter/agents/) |
 | run an exchange | [Go to production](https://gabrielemidulla.github.io/barter/production/) |
 | change the code | [Contribute](https://gabrielemidulla.github.io/barter/contributing/) |
-
-> [!WARNING]
-> No real money has moved through Barter yet. Have it reviewed first.
