@@ -155,7 +155,7 @@ services:
     profiles: [main]
     image: otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
     command: [--config=/etc/collector.yaml]
-    volumes: ["./watch/collector.yaml:/etc/collector.yaml:ro"]
+    volumes: ["./monitoring/collector.yaml:/etc/collector.yaml:ro"]
     networks: [telemetry]
     mem_limit: 300m
 
@@ -164,8 +164,8 @@ services:
     profiles: [alerts]
     image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     volumes:
-      - ./watch/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
-      - ./watch/alerts.yaml:/etc/prometheus/alerts.yaml:ro
+      - ./monitoring/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+      - ./monitoring/alerts.yaml:/etc/prometheus/alerts.yaml:ro
       - numbers:/prometheus
     networks: [telemetry]
     mem_limit: 1g

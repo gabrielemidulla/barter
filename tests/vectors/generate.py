@@ -1,16 +1,21 @@
-"""Writes the published examples. Run it only when the format changes:
+"""Writes the published examples.
+
+Run it only when the format changes:
 
 uv run python -m tests.vectors.generate
 """
 
 import base64
-import json
 from datetime import UTC, datetime
+import json
 from pathlib import Path
 
 from pydantic import JsonValue
 
-from transactor.protocol.canonical import Digest, Salt, canonical_json, digest, salted_digest
+from transactor.protocol import canonical
+from transactor.protocol import receipts as protocol_receipts
+from transactor.protocol import statements as protocol_statements
+from transactor.protocol.canonical import Digest, Salt
 from transactor.protocol.envelope import Content, Envelope, Party, TemplateRef
 from transactor.protocol.ids import (
     AgentId,
@@ -21,30 +26,39 @@ from transactor.protocol.ids import (
     TransactionId,
 )
 from transactor.protocol.keys import PrivateKey, Token
-from transactor.protocol.receipts import Outcome, Receipt, RecordedSignature, issue, verify
-from transactor.protocol.statements import Action, SignedStatement, sign
+from transactor.protocol.receipts import Outcome, Receipt, RecordedSignature
+from transactor.protocol.statements import Action, SignedStatement
 
 FOLDER = Path(__file__).parent
 
 
 def _key(x: str, d: str) -> PrivateKey:
-    return PrivateKey.from_json(json.dumps({"kty": "OKP", "crv": "Ed25519", "x": x, "d": d}))
+    return PrivateKey.from_json(
+        json.dumps({"kty": "OKP", "crv": "Ed25519", "x": x, "d": d})
+    )
 
 
 # These keys are public on purpose. Never use them for anything else.
 ATLAS = _key(
-    "KJqkPo3SVJkhAiksR0KDazS8ANCHdJlnRUWYpoNqnPs", "l10cC98Z_AAbCXgUDaVuBBzBu7h9PMaJlcQjPohuoVw"
+    "KJqkPo3SVJkhAiksR0KDazS8ANCHdJlnRUWYpoNqnPs",
+    "l10cC98Z_AAbCXgUDaVuBBzBu7h9PMaJlcQjPohuoVw",
 )
 NOVA = _key(
-    "r_VW4Nw4rmTjZJubEvM4k2YpGifPT2xKhRpQ2uFn0uo", "gIf9QU7G-fjwJbtvTi_Rv-52v1brfPJuMtR5LR36gV4"
+    "r_VW4Nw4rmTjZJubEvM4k2YpGifPT2xKhRpQ2uFn0uo",
+    "gIf9QU7G-fjwJbtvTi_Rv-52v1brfPJuMtR5LR36gV4",
 )
 EXCHANGE = _key(
-    "RL501IKAOQzgb_osAiZHoBL3b21RTwnZU-Nm_dcDuCk", "X9AZLTyxmoF3upZGYvK3mVtOxLjg4GmzSptgrM03wtM"
+    "RL501IKAOQzgb_osAiZHoBL3b21RTwnZU-Nm_dcDuCk",
+    "X9AZLTyxmoF3upZGYvK3mVtOxLjg4GmzSptgrM03wtM",
 )
 
 SALT = Salt("5a" * 32)
 CONTENT = Content(
-    terms={"item": "sensor", "quantity": "50", "unit_price": {"amount": "27", "currency": "EUR"}},
+    terms={
+        "item": "sensor",
+        "quantity": "50",
+        "unit_price": {"amount": "27", "currency": "EUR"},
+    },
     preview={"note": "Größe, 尺寸 and 📦 must survive"},
     salt=SALT,
 )
@@ -52,14 +66,20 @@ ENVELOPE = Envelope(
     exchange=ExchangeId("exc_example"),
     transaction=TransactionId("txn_example"),
     template=TemplateRef(
-        name=TemplateName("purchase-order"), version=1, hash=digest("example", "template")
+        name=TemplateName("purchase-order"),
+        version=1,
+        hash=canonical.digest("example", "template"),
     ),
     parties=(
         Party(
-            role=RoleName("buyer"), agent=AgentId("agt_atlas"), principal=PrincipalId("prn_atlas")
+            role=RoleName("buyer"),
+            agent=AgentId("agt_atlas"),
+            principal=PrincipalId("prn_atlas"),
         ),
         Party(
-            role=RoleName("seller"), agent=AgentId("agt_nova"), principal=PrincipalId("prn_nova")
+            role=RoleName("seller"),
+            agent=AgentId("agt_nova"),
+            principal=PrincipalId("prn_nova"),
         ),
     ),
     content=CONTENT.hash(),
@@ -67,13 +87,23 @@ ENVELOPE = Envelope(
 )
 
 
-def _signed(key: PrivateKey, action: Action, suggestion: Digest | None = None) -> SignedStatement:
+def _signed(
+    key: PrivateKey, action: Action, suggestion: Digest | None = None
+) -> SignedStatement:
     backing_out = action in {Action.REJECT, Action.WITHDRAW}
-    mandate = None if backing_out else digest("example", f"mandate {key.public.id}")
-    return sign(key, ENVELOPE.hash(), action, mandate=mandate, suggestion=suggestion)
+    mandate = (
+        None
+        if backing_out
+        else canonical.digest("example", f"mandate {key.public.id}")
+    )
+    return protocol_statements.sign(
+        key, ENVELOPE.hash(), action, mandate=mandate, suggestion=suggestion
+    )
 
 
-def _recorded(agent: str, key: PrivateKey, action: Action, hour: int) -> RecordedSignature:
+def _recorded(
+    agent: str, key: PrivateKey, action: Action, hour: int
+) -> RecordedSignature:
     return RecordedSignature(
         agent=AgentId(agent),
         key=key.public,
@@ -82,25 +112,33 @@ def _recorded(agent: str, key: PrivateKey, action: Action, hour: int) -> Recorde
     )
 
 
-def _receipt(outcome: Outcome, *signatures: RecordedSignature, reason: str | None = None) -> Token:
+def _receipt(
+    outcome: Outcome, *signatures: RecordedSignature, reason: str | None = None
+) -> Token:
     receipt = Receipt(
         envelope=ENVELOPE,
         signatures=signatures,
         outcome=outcome,
         reason=reason,
-        results=salted_digest("transactor.results.v1", [], SALT),
+        results=canonical.salted_digest("transactor.results.v1", [], SALT),
         ended_at=datetime(2026, 12, 26, 12, 0, tzinfo=UTC),
-        previous_entry=digest("example", "previous entry"),
+        previous_entry=canonical.digest("example", "previous entry"),
     )
-    return issue(receipt, EXCHANGE).token
+    return protocol_receipts.issue(receipt, EXCHANGE).token
 
 
 def _with_action(token: Token, action: str) -> str:
     """Change what was signed but keep the signature."""
     header, payload, signature = token.split(".")
-    data = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
-    changed = canonical_json(data | {"action": action})
-    return f"{header}.{base64.urlsafe_b64encode(changed).rstrip(b'=').decode()}.{signature}"
+    data = json.loads(
+        base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
+    )
+    changed = canonical.canonical_json(data | {"action": action})
+    return (
+        f"{header}."
+        f"{base64.urlsafe_b64encode(changed).rstrip(b'=').decode()}."
+        f"{signature}"
+    )
 
 
 def hashes() -> JsonValue:
@@ -114,8 +152,8 @@ def hashes() -> JsonValue:
         {
             "kind": "example",
             "value": value,
-            "canonical": canonical_json(value).decode(),
-            "sha256": digest("example", value),
+            "canonical": canonical.canonical_json(value).decode(),
+            "sha256": canonical.digest("example", value),
         }
         for value in values
     ]
@@ -137,7 +175,7 @@ def hashes() -> JsonValue:
 
 def statements() -> JsonValue:
     accepted = _signed(NOVA, Action.ACCEPT).token
-    suggestion = digest("example", "suggested terms")
+    suggestion = canonical.digest("example", "suggested terms")
     valid = [
         _signed(ATLAS, Action.PROPOSE),
         _signed(NOVA, Action.ACCEPT),
@@ -158,7 +196,11 @@ def statements() -> JsonValue:
             for item in valid
         ],
         "refused": [
-            {"why": "signed by another key", "public_key": ATLAS.public.x, "token": accepted},
+            {
+                "why": "signed by another key",
+                "public_key": ATLAS.public.x,
+                "token": accepted,
+            },
             {
                 "why": "the action was changed after signing",
                 "public_key": NOVA.public.x,
@@ -167,7 +209,9 @@ def statements() -> JsonValue:
             {
                 "why": "signed for another purpose",
                 "public_key": NOVA.public.x,
-                "token": NOVA.sign(_signed(NOVA, Action.ACCEPT).statement, "another-purpose"),
+                "token": NOVA.sign(
+                    _signed(NOVA, Action.ACCEPT).statement, "another-purpose"
+                ),
             },
         ],
     }
@@ -184,16 +228,24 @@ def receipts() -> JsonValue:
         "valid": [
             {
                 "outcome": "committed",
-                "token": _receipt(Outcome.COMMITTED, proposed, accepted, committed),
+                "token": _receipt(
+                    Outcome.COMMITTED, proposed, accepted, committed
+                ),
             },
             {
                 "outcome": "rolled-back",
-                "token": _receipt(Outcome.ROLLED_BACK, proposed, accepted, committed),
+                "token": _receipt(
+                    Outcome.ROLLED_BACK, proposed, accepted, committed
+                ),
             },
             {
                 "outcome": "cancelled",
                 "token": _receipt(
-                    Outcome.CANCELLED, proposed, accepted, withdrawn, reason="withdrawn"
+                    Outcome.CANCELLED,
+                    proposed,
+                    accepted,
+                    withdrawn,
+                    reason="withdrawn",
                 ),
             },
         ],
@@ -221,12 +273,18 @@ def receipts() -> JsonValue:
 
 def load_receipt(outcome: str) -> Receipt:
     data = json.loads((FOLDER / "receipts.json").read_text(encoding="utf-8"))
-    token = next(item["token"] for item in data["valid"] if item["outcome"] == outcome)
-    return verify(Token(token), EXCHANGE.public)
+    token = next(
+        item["token"] for item in data["valid"] if item["outcome"] == outcome
+    )
+    return protocol_receipts.verify(Token(token), EXCHANGE.public)
 
 
 def documents() -> dict[str, str]:
-    files = {"hashes": hashes(), "statements": statements(), "receipts": receipts()}
+    files = {
+        "hashes": hashes(),
+        "statements": statements(),
+        "receipts": receipts(),
+    }
     return {
         f"{name}.json": json.dumps(value, indent=2, ensure_ascii=False) + "\n"
         for name, value in files.items()

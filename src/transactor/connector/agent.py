@@ -1,28 +1,34 @@
-"""What one agent can do at the exchange. The MCP tools are a thin layer over this."""
+"""What one agent can do at the exchange.
 
-import logging
-import time
+The MCP tools are a thin layer over this.
+"""
+
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import suppress
 from datetime import datetime, timedelta
+import logging
+import time
 from typing import Literal
 
 import httpx2
 from pydantic import JsonValue
 
-from transactor.connector.checks import check_deal, check_mandate, party_to_sign, who_signed
+from transactor.connector import checks, mailbox
+from transactor.connector.agent_folder import AgentFolder, Known, Records
 from transactor.connector.client import Client
-from transactor.connector.home import Home, Known, Records
-from transactor.connector.login import Login
-from transactor.connector.mail import Mail, real_time
-from transactor.connector.problems import (
+from transactor.connector.errors import (
     ConnectorError,
     DishonestError,
     ExchangeError,
     NoReceiptError,
     UnreachableError,
 )
-from transactor.connector.views import ENDED, DealSummary, DealView, show, summarise
+from transactor.connector.login import Login
+from transactor.connector.mailbox import Mailbox
+from transactor.connector.views import deals as views_deals
+from transactor.connector.views.deals import ENDED, DealSummary, DealView
+from transactor.protocol import canonical, receipts, statements
+from transactor.protocol import handovers as protocol_handovers
 from transactor.protocol.api import (
     AgentInfo,
     BalanceInfo,
@@ -36,21 +42,29 @@ from transactor.protocol.api import (
     TemplateInfo,
     TransactionInfo,
 )
-from transactor.protocol.canonical import Digest, Salt, canonical_json
+from transactor.protocol.canonical import Digest, Salt
 from transactor.protocol.envelope import Link, Suggestion
-from transactor.protocol.handovers import later_keys
-from transactor.protocol.ids import AgentId, RoleName, TemplateName, TransactionId
+from transactor.protocol.ids import (
+    AgentId,
+    RoleName,
+    TemplateName,
+    TransactionId,
+)
 from transactor.protocol.keys import InvalidSignatureError, PublicKey
-from transactor.protocol.receipts import Receipt, verify
-from transactor.protocol.statements import COMMITTING_ACTIONS, Action, Signer, sign
+from transactor.protocol.receipts import Receipt
+from transactor.protocol.statements import COMMITTING_ACTIONS, Action, Signer
 
 _LONGEST_PAUSE = 1.0
-_TRY_LATER = frozenset({"busy", "too-many-requests", "closed", "not-recovering"})
+_TRY_LATER = frozenset(
+    {"busy", "too-many-requests", "closed", "not-recovering"}
+)
 _CLOCKS_DIFFER = timedelta(minutes=5)
 _log = logging.getLogger(__name__)
 
 
 class Agent:
+    """One agent at its exchange: it reads deals and signs them."""
+
     def __init__(
         self,
         client: Client,
@@ -60,7 +74,7 @@ class Agent:
         me: AgentInfo,
         *,
         new_salt: Callable[[], Salt] = Salt.random,
-        clock: Callable[[], datetime] = real_time,
+        clock: Callable[[], datetime] = mailbox.real_time,
     ) -> None:
         self._client = client
         self._signer = signer
@@ -68,15 +82,18 @@ class Agent:
         self._known = known
         self._new_salt = new_salt
         self.me = me
-        self.mail = Mail(client, signer, home, known, me, clock=clock)
+        self.mailbox = Mailbox(client, signer, home, known, me, clock=clock)
         self._shown: set[Digest] = set()
         self._handed_in: set[TransactionId] = set()
         self._recovery: Digest | None = None
 
     def templates(self) -> tuple[TemplateInfo, ...]:
+        """The kinds of deal that the exchange offers, in every version."""
         return self._client.templates()
 
-    def template(self, name: TemplateName, version: int | None = None) -> TemplateInfo:
+    def template(
+        self, name: TemplateName, version: int | None = None
+    ) -> TemplateInfo:
         """The newest version, unless you name another."""
         found = [
             each
@@ -84,13 +101,17 @@ class Agent:
             if each.name == name and version in (None, each.version)
         ]
         if not found:
-            raise ConnectorError("There is no such kind of deal. list_templates shows them all.")
+            raise ConnectorError(
+                "There is no such kind of deal. list_templates shows them all."
+            )
         return max(found, key=lambda each: each.version)
 
     def agents(self) -> tuple[AgentInfo, ...]:
+        """The agents that are on the exchange."""
         return self._client.agents()
 
     def balances(self) -> tuple[BalanceInfo, ...]:
+        """What the owner has on the exchange."""
         return self._client.balances()
 
     def mandate(self) -> MandateInfo | None:
@@ -101,7 +122,7 @@ class Agent:
             if error.problem == "not-found":
                 return None
             raise
-        check_mandate(info, self.me)
+        checks.check_mandate(info, self.me)
         return info
 
     def deals(
@@ -113,11 +134,15 @@ class Agent:
         initiator: AgentId | None = None,
         limit: int = 50,
     ) -> tuple[list[DealSummary], int | None]:
-        found = self._client.find(scope, states, after, limit=limit, initiator=initiator)
+        """A page of deals, and the `after` of the next page or None."""
+        found = self._client.find(
+            scope, states, after, limit=limit, initiator=initiator
+        )
         return [self.summary(info) for info in found.items], found.next
 
     def summary(self, info: TransactionInfo) -> DealSummary:
-        return summarise(info, self.me.id, self._known.exchange_url)
+        """A deal in the short form for lists."""
+        return views_deals.summarise(info, self.me.id, self._known.exchange_url)
 
     def create(
         self,
@@ -130,6 +155,12 @@ class Agent:
         link: Link | None = None,
         version: int | None = None,
     ) -> DealView:
+        """Drafts a deal. Nobody else sees it yet.
+
+        Raises:
+            ConnectorError: The terms cannot be signed, or the exchange refused.
+            DishonestError: The exchange's answer does not fit together.
+        """
         wanted = CreateTransaction(
             request=request,
             template=template,
@@ -141,26 +172,46 @@ class Agent:
         )
         _check_terms(terms)
         info = self._client.create(wanted)
-        return self._view(check_deal(info, info.id, self._known.exchange, self.me))
+        return self._view(
+            checks.check_deal(info, info.id, self._known.exchange, self.me)
+        )
 
     def look(self, transaction: TransactionId) -> DealView:
+        """Reads a deal and checks it. After this, its hash may be signed."""
         return self._view(self._read(transaction))
 
     def propose(self, transaction: TransactionId, seen: Digest) -> DealView:
+        """Signs a draft, which sends it to the other parties.
+
+        `seen` is the hash of the deal as it was shown.
+        """
         return self._view(self._sign(transaction, seen, Action.PROPOSE))
 
     def accept(self, transaction: TransactionId, seen: Digest) -> DealView:
+        """Signs an offer. `seen` is the hash of the deal as it was shown."""
         return self._view(self._sign(transaction, seen, Action.ACCEPT))
 
     def reject(
-        self, transaction: TransactionId, seen: Digest, terms: dict[str, JsonValue] | None = None
+        self,
+        transaction: TransactionId,
+        seen: Digest,
+        terms: dict[str, JsonValue] | None = None,
     ) -> DealView:
+        """Signs a refusal. `terms` are a suggestion that binds nobody."""
         if terms is not None:
             _check_terms(terms)
-        suggestion = None if terms is None else Suggestion(terms=terms, salt=self._new_salt())
-        return self._view(self._sign(transaction, seen, Action.REJECT, suggestion))
+        suggestion = (
+            None
+            if terms is None
+            else Suggestion(terms=terms, salt=self._new_salt())
+        )
+        return self._view(
+            self._sign(transaction, seen, Action.REJECT, suggestion)
+        )
 
-    def commit(self, transaction: TransactionId, seen: Digest, wait_seconds: float) -> DealView:
+    def commit(
+        self, transaction: TransactionId, seen: Digest, wait_seconds: float
+    ) -> DealView:
         """Starts the commit, and waits a little for its end."""
         info = self._sign(transaction, seen, Action.COMMIT)
         deadline, pause = time.monotonic() + wait_seconds, 0.1
@@ -171,12 +222,21 @@ class Agent:
         return self._view(info)
 
     def back_out(self, transaction: TransactionId, seen: Digest) -> DealView:
+        """Throws a draft away, or withdraws from a deal.
+
+        A deal that is cancelled or rolled back is returned as it is.
+
+        Raises:
+            ConnectorError: The commit has started or is done.
+        """
         info = self._read(transaction)
-        party_to_sign(info, seen, self.me)
+        checks.party_to_sign(info, seen, self.me)
         match info.state:
             case "draft":
                 answer = self._client.discard(transaction)
-                info = check_deal(answer, transaction, self._known.exchange, self.me)
+                info = checks.check_deal(
+                    answer, transaction, self._known.exchange, self.me
+                )
             case "proposed" | "accepted":
                 info = self._sign(transaction, seen, Action.WITHDRAW)
             case "cancelled" | "rolled-back":
@@ -185,32 +245,44 @@ class Agent:
                 raise ConnectorError(self._how_to_refund(info))
             case "committing" | "stuck":
                 raise ConnectorError(
-                    "The commit has started, so nobody can withdraw any more. Look again later."
+                    "The commit has started, so nobody can withdraw any more."
+                    " Look again later."
                 )
         return self._view(info)
 
-    def receipt(self, transaction: TransactionId) -> tuple[Receipt, ReceiptInfo, str]:
+    def receipt(
+        self, transaction: TransactionId
+    ) -> tuple[Receipt, ReceiptInfo, str]:
         """Checked and saved. What was saved once is never replaced."""
-        info = self._home.kept_receipt(transaction) or self._ask_for_receipt(transaction)
+        info = self._home.kept_receipt(transaction) or self._ask_for_receipt(
+            transaction
+        )
         if not self._trusts(info.key):
             raise DishonestError(
-                "The receipt is signed with a key that does not follow from the one that the "
-                "exchange had when you joined."
+                "The receipt is signed with a key that does not follow from the"
+                " one that the exchange had when you joined."
             )
         try:
-            receipt = verify(info.token, info.key, info.content)
+            receipt = receipts.verify(info.token, info.key, info.content)
         except InvalidSignatureError as error:
-            raise DishonestError(f"The receipt is not valid: {error}.") from error
+            raise DishonestError(
+                f"The receipt is not valid: {error}."
+            ) from error
         signed = self._home.kept_deal(transaction)
         if receipt.envelope.transaction != transaction or (
             signed is not None and signed.envelope != receipt.envelope
         ):
-            raise DishonestError("The receipt is about another deal than the one you signed.")
+            raise DishonestError(
+                "The receipt is about another deal than the one you signed."
+            )
         my_keys = self._home.my_keys()
         if any(
-            each.agent == self.me.id and each.key.id not in my_keys for each in receipt.signatures
+            each.agent == self.me.id and each.key.id not in my_keys
+            for each in receipt.signatures
         ):
-            raise DishonestError("The receipt has a signature of yours that is not yours.")
+            raise DishonestError(
+                "The receipt has a signature of yours that is not yours."
+            )
         self._home.keep_receipt(transaction, info)
         return receipt, info, str(self._home.receipt_file(transaction))
 
@@ -219,7 +291,9 @@ class Agent:
         if key in (known.exchange_key, *known.later_keys):
             return True
         handovers = self._client.exchange().handovers
-        later = later_keys(known.exchange, known.exchange_key, handovers)
+        later = protocol_handovers.later_keys(
+            known.exchange, known.exchange_key, handovers
+        )
         if key not in later:
             return False
         self._known = known.model_copy(update={"later_keys": later})
@@ -227,9 +301,10 @@ class Agent:
         return True
 
     def hand_in(self) -> int:
-        """After the exchange was restored from a backup, send it what it may have lost.
+        """Sends the exchange what it may have lost in a restore.
 
-        Returns how many deals were sent. Each one is sent once for every restore.
+        This is needed after the exchange was restored from a backup. Returns
+        how many deals were sent. Each one is sent once for every restore.
         """
         info = self._client.exchange()
         if info.recovery != self._recovery:
@@ -249,19 +324,32 @@ class Agent:
             except ExchangeError as error:
                 if error.problem in _TRY_LATER:
                     return sent
-                _log.warning("The exchange did not take %s: %s", transaction, error)
+                _log.warning(
+                    "The exchange did not take %s: %s", transaction, error
+                )
             else:
                 sent += 1
             self._handed_in.add(transaction)
         return sent
 
-    def _kept_since(self, since: datetime) -> Iterator[tuple[TransactionId, HandIn]]:
+    def _kept_since(
+        self, since: datetime
+    ) -> Iterator[tuple[TransactionId, HandIn]]:
         for transaction in self._home.receipts():
             try:
                 info = self._home.kept_receipt(transaction)
-                ended_at = info and verify(info.token, info.key, info.content).ended_at
+                ended_at = (
+                    info
+                    and receipts.verify(
+                        info.token, info.key, info.content
+                    ).ended_at
+                )
             except (ConnectorError, InvalidSignatureError) as error:
-                _log.warning("The saved receipt of %s cannot be used: %s", transaction, error)
+                _log.warning(
+                    "The saved receipt of %s cannot be used: %s",
+                    transaction,
+                    error,
+                )
                 continue
             # The clocks of the exchange's servers can differ a little.
             if ended_at is not None and ended_at >= since - _CLOCKS_DIFFER:
@@ -277,12 +365,17 @@ class Agent:
         except ExchangeError as error:
             if error.problem == "not-found":
                 raise NoReceiptError(
-                    "There is no receipt. Only a signed deal that has ended has one."
+                    "There is no receipt. Only a signed deal that has ended has"
+                    " one."
                 ) from error
             raise
 
     def collect_receipts(self) -> int:
-        """Fetch the receipts of deals that ended while the model was doing something else."""
+        """Fetches the receipts of deals that ended in the meantime.
+
+        These are deals that ended while the model was doing something else.
+        Returns how many receipts were saved.
+        """
         found = 0
         for transaction in list(self._home.open_deals()):
             try:
@@ -293,7 +386,9 @@ class Agent:
                     self.receipt(transaction)
                     found += 1
                 else:
-                    self._home.forget_deal(transaction)  # Our signature never counted.
+                    self._home.forget_deal(
+                        transaction
+                    )  # Our signature never counted.
             except UnreachableError:
                 return found
             except ConnectorError as error:
@@ -302,7 +397,9 @@ class Agent:
 
     def _read(self, transaction: TransactionId) -> TransactionInfo:
         info = self._client.read(transaction)
-        return check_deal(info, transaction, self._known.exchange, self.me)
+        return checks.check_deal(
+            info, transaction, self._known.exchange, self.me
+        )
 
     def _sign(
         self,
@@ -312,83 +409,120 @@ class Agent:
         suggestion: Suggestion | None = None,
     ) -> TransactionInfo:
         info = self._read(transaction)
-        party_to_sign(info, seen, self.me)
+        checks.party_to_sign(info, seen, self.me)
         signed_before = self._who_signed(info)
         if action in signed_before.get(self.me.id, []):
-            return info  # Done before. Repeating a call returns the existing result.
-        if action is Action.COMMIT and not signed_before.keys() >= info.envelope.agents:
-            # The exchange would refuse, but it could keep our signature and use it later.
-            raise ConnectorError("Not everyone has agreed to this deal yet. Nothing was signed.")
+            # Done before. Repeating a call returns the existing result.
+            return info
+        if (
+            action is Action.COMMIT
+            and not signed_before.keys() >= info.envelope.agents
+        ):
+            # The exchange would refuse, but it could keep our signature and use
+            # it later.
+            raise ConnectorError(
+                "Not everyone has agreed to this deal yet. Nothing was signed."
+            )
         if seen not in self._shown:
             raise ConnectorError(
-                "You have not looked at this deal yet. Read it with preview_transaction first."
+                "You have not looked at this deal yet. Read it with"
+                " preview_transaction first."
             )
-        signed = sign(
+        signed = statements.sign(
             self._signer,
             seen,
             action,
             mandate=self._mandate() if action in COMMITTING_ACTIONS else None,
             suggestion=None if suggestion is None else suggestion.hash(),
         )
-        # Saved first, so that its receipt is fetched even if we stop right after sending.
+        # Saved first, so that its receipt is fetched even if we stop right
+        # after sending.
         if action in COMMITTING_ACTIONS:
             self._home.keep_deal(info)
         answer = self._client.sign(
-            transaction, SignTransaction(token=signed.token, suggestion=suggestion)
+            transaction,
+            SignTransaction(token=signed.token, suggestion=suggestion),
         )
-        return check_deal(answer, transaction, self._known.exchange, self.me)
+        return checks.check_deal(
+            answer, transaction, self._known.exchange, self.me
+        )
 
     def _mandate(self) -> Digest:
         try:
-            return check_mandate(self._client.mandate(), self.me)
+            return checks.check_mandate(self._client.mandate(), self.me)
         except ExchangeError as error:
             if error.problem == "not-found":
                 raise ConnectorError(
-                    "You have no mandate, so you cannot agree to anything yet. Your owner can "
-                    f"give you one: transactor give-mandate {self.me.id}"
+                    "You have no mandate, so you cannot agree to anything yet."
+                    " Your owner can give you one: transactor give-mandate"
+                    f" {self.me.id}"
                 ) from error
             raise
 
     def _view(self, info: TransactionInfo) -> DealView:
-        if info.state in ENDED and info.signatures and info.envelope.party(self.me.id):
-            # The deal has ended either way. If this fails, the receipt is fetched later.
+        if (
+            info.state in ENDED
+            and info.signatures
+            and info.envelope.party(self.me.id)
+        ):
+            # The deal has ended either way. If this fails, the receipt is
+            # fetched later.
             with suppress(ExchangeError, UnreachableError, NoReceiptError):
                 self.receipt(info.id)
-        view = show(info, self.me.id, self._who_signed(info), self._known.exchange_url)
+        view = views_deals.show(
+            info, self.me.id, self._who_signed(info), self._known.exchange_url
+        )
         self._shown.add(view.hash)
         return view
 
     def _who_signed(self, info: TransactionInfo) -> dict[AgentId, list[Action]]:
-        return who_signed(info, self.me.id, self._home.my_keys())
+        return checks.who_signed(info, self.me.id, self._home.my_keys())
 
     def _how_to_refund(self, info: TransactionInfo) -> str:
         signed = info.envelope.template
         for template in self._client.templates():
-            if (template.name, template.version) == (signed.name, signed.version):
+            if (template.name, template.version) == (
+                signed.name,
+                signed.version,
+            ):
                 if template.reversed_by is None:
                     break
                 return (
-                    "This deal is committed, so it cannot be withdrawn. To give things back, "
-                    f"create a '{template.reversed_by}' transaction with a link of kind "
-                    f"'reverses' to {info.id}."
+                    "This deal is committed, so it cannot be withdrawn. To"
+                    f" give things back, create a '{template.reversed_by}'"
+                    f" transaction with a link of kind 'reverses' to {info.id}."
                 )
         return "This deal is committed, and this kind of deal has no refund."
 
 
 def _check_terms(terms: dict[str, JsonValue]) -> None:
     try:
-        canonical_json(terms)
+        canonical.canonical_json(terms)
     except ValueError as error:
-        raise ConnectorError(f"These terms cannot be signed: {error}.") from error
+        raise ConnectorError(
+            f"These terms cannot be signed: {error}."
+        ) from error
 
 
 def open_agent(
-    home: Home, http: httpx2.Client, *, clock: Callable[[], datetime] = real_time
+    home: AgentFolder,
+    http: httpx2.Client,
+    *,
+    clock: Callable[[], datetime] = mailbox.real_time,
 ) -> Agent:
+    """The agent that is kept in the folder, ready to use.
+
+    Raises:
+        ConnectorError: It has not joined, or its owner has not added it.
+    """
     known = home.known()
     if known is None:
-        raise ConnectorError("This agent has not joined an exchange yet. Run: transactor join")
-    login = Login(http, known.login_issuer, known.login_client, home.login_key())
+        raise ConnectorError(
+            "This agent has not joined an exchange yet. Run: transactor join"
+        )
+    login = Login(
+        http, known.login_issuer, known.login_client, home.login_key()
+    )
     client = Client(http, known.exchange_url, login)
     if known.agent is None:
         try:
@@ -399,4 +533,6 @@ def open_agent(
             ) from error
         home.remember(known)
     assert known.agent is not None  # noqa: S101
-    return Agent(client, home.signing_key(), home, known, known.agent, clock=clock)
+    return Agent(
+        client, home.signing_key(), home, known, known.agent, clock=clock
+    )

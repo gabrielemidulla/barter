@@ -1,23 +1,37 @@
-"""Only a clear answer from a service counts. Everything else means that we do not know."""
+"""Only a clear answer from a service counts.
+
+Everything else means that we do not know.
+"""
 
 import asyncio
-import gzip
-import time
 from collections.abc import AsyncIterator, Iterator
 from datetime import timedelta
+import gzip
+import time
 
-import pytest
 from fastapi import FastAPI, Request
+import pytest
 from starlette.responses import RedirectResponse, Response, StreamingResponse
 
-from tests.server.kit import PAYMENTS, Running
-from transactor.core.effects import Answer, Done, Failed, NotFound, Pending, Service, Unknown
+from tests.server.helpers import PAYMENTS, Running
+from transactor.core.effects import (
+    Answer,
+    Done,
+    Failed,
+    NotFound,
+    Pending,
+    Service,
+    Unknown,
+)
 from transactor.protocol.canonical import Digest
 from transactor.protocol.ids import Name
 from transactor.server.worker.adapters import HttpAdapter, OutsideCall, Undo
-from transactor.simulation.services import FakeService, Fault, create_app
+from transactor.simulation import fake_services
+from transactor.simulation.fake_services import FakeService, Fault
 
-SERVICE = Service(can_look_up=True, recognises_repeats=True, longest_call=timedelta(seconds=1))
+SERVICE = Service(
+    can_look_up=True, recognises_repeats=True, longest_call=timedelta(seconds=1)
+)
 FIRST, SECOND = Digest("1" * 64), Digest("2" * 64)
 CHARGE = OutsideCall(FIRST, Name("charge"), {"amount": "5"})
 
@@ -29,15 +43,19 @@ def payments() -> FakeService:
 
 @pytest.fixture
 def adapter(payments: FakeService) -> Iterator[HttpAdapter]:
-    with Running(create_app({PAYMENTS: payments})) as server:
+    with Running(fake_services.create_app({PAYMENTS: payments})) as server:
         yield HttpAdapter(f"{server.url}/payments", SERVICE)
 
 
-def test_a_call_and_its_undo(payments: FakeService, adapter: HttpAdapter) -> None:
+def test_a_call_and_its_undo(
+    payments: FakeService, adapter: HttpAdapter
+) -> None:
     assert adapter.look_up(CHARGE) == NotFound()
     assert adapter.send(CHARGE) == Done("payments_1")
     assert adapter.send(CHARGE) == Done("payments_1")
-    undo = OutsideCall(SECOND, Name("charge"), {"amount": "5"}, Undo(FIRST, "payments_1"))
+    undo = OutsideCall(
+        SECOND, Name("charge"), {"amount": "5"}, Undo(FIRST, "payments_1")
+    )
     assert adapter.send(undo) == Done("payments_2")
     assert payments.happened == [CHARGE, undo]
 
@@ -52,7 +70,11 @@ def test_a_call_and_its_undo(payments: FakeService, adapter: HttpAdapter) -> Non
     ],
 )
 def test_each_answer(
-    payments: FakeService, adapter: HttpAdapter, fault: Fault, sent: Answer, looked_up: Answer
+    payments: FakeService,
+    adapter: HttpAdapter,
+    fault: Fault,
+    sent: Answer,
+    looked_up: Answer,
 ) -> None:
     payments.why = "no such card"
     payments.faults.append(fault)
@@ -62,10 +84,18 @@ def test_each_answer(
 
 @pytest.mark.parametrize(
     ("said", "kept"),
-    [(None, None), (" \n", None), ("two\nlines\x1b", "two lines"), ("x" * 9000, "x" * 500)],
+    [
+        (None, None),
+        (" \n", None),
+        ("two\nlines\x1b", "two lines"),
+        ("x" * 9000, "x" * 500),
+    ],
 )
 def test_a_strange_reason_never_hides_a_clear_answer(
-    payments: FakeService, adapter: HttpAdapter, said: str | None, kept: str | None
+    payments: FakeService,
+    adapter: HttpAdapter,
+    said: str | None,
+    kept: str | None,
 ) -> None:
     payments.why = said
     payments.faults.append(Fault.FAIL)
@@ -87,7 +117,9 @@ async def _trickle() -> AsyncIterator[bytes]:
 async def _endless() -> AsyncIterator[bytes]:
     while True:
         yield b" " * 10_000
-        await asyncio.sleep(0)  # Lets the server notice that nobody is listening.
+        await asyncio.sleep(
+            0
+        )  # Lets the server notice that nobody is listening.
 
 
 def odd_services() -> FastAPI:
@@ -109,11 +141,15 @@ def odd_services() -> FastAPI:
             case "odd":
                 return Response('{"status": "perhaps"}')
             case "long-reference":
-                return Response('{"status": "done", "reference": "' + "x" * 501 + '"}')
+                return Response(
+                    '{"status": "done", "reference": "' + "x" * 501 + '"}'
+                )
             case "empty-reference":
                 return Response('{"status": "done", "reference": ""}')
             case "fake-lines":
-                return Response('{"status": "done", "reference": "a\\nstep 2: done"}')
+                return Response(
+                    '{"status": "done", "reference": "a\\nstep 2: done"}'
+                )
             case "compressed":
                 small = gzip.compress(b'{"status": "done"}')
                 return Response(small, headers={"Content-Encoding": "gzip"})
@@ -124,7 +160,9 @@ def odd_services() -> FastAPI:
             case "endless":
                 return StreamingResponse(_endless())
             case _:
-                return Response('{"status": "done", "reference": "' + str(seen[-1]) + '"}')
+                return Response(
+                    '{"status": "done", "reference": "' + str(seen[-1]) + '"}'
+                )
 
     return app
 
@@ -161,7 +199,9 @@ def test_anything_unclear_is_unknown(odd: str, kind: str) -> None:
 
 
 def test_the_token_is_sent(odd: str) -> None:
-    assert HttpAdapter(f"{odd}/secret/", SERVICE, "abc").send(CHARGE) == Done("Bearer abc")
+    assert HttpAdapter(f"{odd}/secret/", SERVICE, "abc").send(CHARGE) == Done(
+        "Bearer abc"
+    )
 
 
 def test_a_token_that_cannot_be_sent_is_noticed_at_once() -> None:

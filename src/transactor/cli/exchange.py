@@ -13,41 +13,54 @@ app = typer.Typer()
 @app.command(rich_help_panel="Exchange")
 def migrate() -> None:
     """Create or update the database tables."""
-    from transactor.server.settings import MigrationSettings  # noqa: PLC0415
-    from transactor.server.storage.migrate import migrate as run  # noqa: PLC0415
+    from transactor.server.settings import MigrationSettings
+    from transactor.server.storage import migrate as storage_migrate
 
     settings = MigrationSettings.load()
-    run(settings.database(), settings.api_account)
+    storage_migrate.migrate(settings.database(), settings.api_account)
     typer.echo("The database is up to date.")
 
 
 @app.command(rich_help_panel="Exchange")
 def publish() -> None:
-    """Record the installed templates, so their code can never change unnoticed."""
-    from transactor.server.operations import catalog  # noqa: PLC0415
-    from transactor.server.settings import Settings  # noqa: PLC0415
+    """Record the installed templates.
+
+    This way, their code can never change unnoticed.
+    """
+    from transactor.server.operations import catalog
+    from transactor.server.settings import Settings
 
     try:
         new = catalog.publish(Settings.load().exchange())
     except catalog.CatalogError as error:
         typer.echo(f"Nothing was published: {error}", err=True)
         raise typer.Exit(1) from error
-    typer.echo("\n".join(f"Published {name}." for name in new) or "Nothing new to publish.")
+    typer.echo(
+        "\n".join(f"Published {name}." for name in new)
+        or "Nothing new to publish."
+    )
 
 
 @app.command(rich_help_panel="Exchange")
 def add_principal(login: str, *, operator: bool = False) -> None:
-    """Add a person or company by the ID the login provider gives it. Safe to repeat."""
-    from transactor.server.operations import people  # noqa: PLC0415
-    from transactor.server.settings import Settings  # noqa: PLC0415
+    """Add a person or company by the ID the login provider gives it.
 
-    typer.echo(people.add_principal(Settings.load().exchange(), login, operator=operator))
+    Safe to repeat.
+    """
+    from transactor.server.operations import people
+    from transactor.server.settings import Settings
+
+    typer.echo(
+        people.add_principal(
+            Settings.load().exchange(), login, operator=operator
+        )
+    )
 
 
 @app.command(rich_help_panel="Exchange")
 def create_key(file: Path) -> None:
     """Create the key that signs receipts. Never overwrites a file."""
-    from transactor.protocol.keys import PrivateKey  # noqa: PLC0415
+    from transactor.protocol.keys import PrivateKey
 
     key = PrivateKey.generate()
     file.touch(mode=0o600, exist_ok=False)
@@ -57,58 +70,72 @@ def create_key(file: Path) -> None:
 
 @app.command(rich_help_panel="Exchange")
 def replace_receipt_key(file: Path) -> None:
-    """Let the current receipt key sign a new one. Then put the new file in its place."""
-    from transactor.protocol.keys import PrivateKey  # noqa: PLC0415
-    from transactor.server.operations import recovery  # noqa: PLC0415
-    from transactor.server.settings import Settings  # noqa: PLC0415
+    """Let the current receipt key sign a new one.
+
+    Then put the new file in its place.
+    """
+    from transactor.protocol.keys import PrivateKey
+    from transactor.server.operations import recovery
+    from transactor.server.settings import Settings
 
     with explain_problems():
         new = PrivateKey.from_json(file.read_text()).public
         recovery.replace_receipt_key(Settings.load().exchange(), new)
     typer.echo(
-        f"{new.id} is the next key. Now give {file} to the API and the workers as their "
-        "receipt key and restart them. Receipts of the old key stay valid."
+        f"{new.id} is the next key. Now give {file} to the API and the workers"
+        " as their receipt key and restart them. Receipts of the old key stay"
+        " valid."
     )
 
 
 @app.command(rich_help_panel="Exchange")
 def check_log() -> None:
-    """Check that no entry of the permanent log was changed, removed or reordered."""
-    from transactor.server.settings import DatabaseSettings  # noqa: PLC0415
-    from transactor.server.storage import log  # noqa: PLC0415
+    """Check the permanent log.
+
+    No entry may be changed, removed or reordered.
+    """
+    from transactor.server.settings import DatabaseSettings
+    from transactor.server.storage import log
 
     try:
         head = DatabaseSettings.load().database().run(log.verify)
     except ValueError as error:
         typer.echo(f"Problem: {error}", err=True)
         raise typer.Exit(1) from error
-    typer.echo(f"All {head.position} entries are in order. The last hash is {head.hash}.")
+    typer.echo(
+        f"All {head.position} entries are in order. The last hash is"
+        f" {head.hash}."
+    )
 
 
 @app.command(rich_help_panel="Exchange")
 def serve(
-    host: Annotated[str, typer.Option()] = "127.0.0.1", port: Annotated[int, typer.Option()] = 8000
+    host: Annotated[str, typer.Option()] = "127.0.0.1",
+    port: Annotated[int, typer.Option()] = 8000,
 ) -> None:
     """Run the exchange's HTTP API."""
-    from transactor.server.start import serve as run  # noqa: PLC0415
+    from transactor.server import main
 
-    run(host, port)
+    main.serve(host, port)
 
 
 @app.command(rich_help_panel="Exchange")
 def worker() -> None:
-    """Carry out what commits do at outside services, and cancel deals that expire."""
-    from transactor.server.start import work  # noqa: PLC0415
+    """Carry out what commits do at outside services.
 
-    work()
+    Also cancel deals that expire.
+    """
+    from transactor.server import main
+
+    main.work()
 
 
 @app.command(rich_help_panel="Exchange")
 def show(transaction: Annotated[str | None, typer.Argument()] = None) -> None:
     """Show which deals need you, or everything about one deal."""
-    from transactor.protocol.ids import TransactionId  # noqa: PLC0415
-    from transactor.server.operations import overview  # noqa: PLC0415
-    from transactor.server.settings import Settings  # noqa: PLC0415
+    from transactor.protocol.ids import TransactionId
+    from transactor.server.operations import overview
+    from transactor.server.settings import Settings
 
     with explain_problems():
         exchange = Settings.load().exchange()
@@ -122,24 +149,38 @@ def show(transaction: Annotated[str | None, typer.Argument()] = None) -> None:
 def settle(
     transaction: str,
     step: str,
-    done: Annotated[bool, typer.Option("--done/--failed", help="What really happened.")],
+    done: Annotated[
+        bool, typer.Option("--done/--failed", help="What really happened.")
+    ],
     *,
     reference: Annotated[
-        str | None, typer.Option(help="What the service calls it, such as a payment ID.")
+        str | None,
+        typer.Option(help="What the service calls it, such as a payment ID."),
     ] = None,
     no_reference: Annotated[
-        bool, typer.Option("--no-reference", help="There is none, so it can't be refunded here.")
+        bool,
+        typer.Option(
+            "--no-reference",
+            help="There is none, so it can't be refunded here.",
+        ),
     ] = False,
     reason: Annotated[
-        str | None, typer.Option(help="Why it failed. Every party of the deal can read it.")
+        str | None,
+        typer.Option(
+            help="Why it failed. Every party of the deal can read it."
+        ),
     ] = None,
 ) -> None:
-    """Record what became of a step that the exchange could not find out itself."""
-    from transactor.protocol.ids import TransactionId  # noqa: PLC0415
-    from transactor.server.operations import effects  # noqa: PLC0415
-    from transactor.server.settings import Settings  # noqa: PLC0415
+    """Record what became of a step the exchange could not find out itself."""
+    from transactor.protocol.ids import TransactionId
+    from transactor.server.operations import effects
+    from transactor.server.settings import Settings
 
-    if done and not step.endswith("-undo") and (reference is None) != no_reference:
+    if (
+        done
+        and not step.endswith("-undo")
+        and (reference is None) != no_reference
+    ):
         raise typer.BadParameter("Give either --reference or --no-reference.")
     if not done and (reference is not None or no_reference):
         raise typer.BadParameter("A step that failed has no reference.")
@@ -161,47 +202,62 @@ def settle(
 @app.command(rich_help_panel="Exchange")
 def ask_again(transaction: str) -> None:
     """Let the worker ask a service once more about the step that is stuck."""
-    from transactor.protocol.ids import TransactionId  # noqa: PLC0415
-    from transactor.server.operations import effects  # noqa: PLC0415
-    from transactor.server.settings import Settings  # noqa: PLC0415
+    from transactor.protocol.ids import TransactionId
+    from transactor.server.operations import effects
+    from transactor.server.settings import Settings
 
     with explain_problems():
-        effects.ask_again(Settings.load().exchange(), TransactionId(transaction))
+        effects.ask_again(
+            Settings.load().exchange(), TransactionId(transaction)
+        )
     typer.echo("The worker will ask again.")
 
 
 @app.command(rich_help_panel="Exchange")
 def disable_template(name: str, version: int) -> None:
     """Refuse new deals of one template version and cancel its open ones."""
-    from transactor.protocol.ids import TemplateName  # noqa: PLC0415
-    from transactor.server.operations import catalog  # noqa: PLC0415
-    from transactor.server.settings import Settings  # noqa: PLC0415
+    from transactor.protocol.ids import TemplateName
+    from transactor.server.operations import catalog
+    from transactor.server.settings import Settings
 
     with explain_problems():
-        cancelled = catalog.disable(Settings.load().exchange(), TemplateName(name), version)
+        cancelled = catalog.disable(
+            Settings.load().exchange(), TemplateName(name), version
+        )
     typer.echo(f"Disabled. {cancelled} open deals were cancelled.")
 
 
 @app.command(rich_help_panel="Exchange")
 def fake_services(
-    host: Annotated[str, typer.Option()] = "127.0.0.1", port: Annotated[int, typer.Option()] = 8001
+    host: Annotated[str, typer.Option()] = "127.0.0.1",
+    port: Annotated[int, typer.Option()] = 8001,
 ) -> None:
     """Pretend to be payments and fulfilment. For development only."""
-    import uvicorn  # noqa: PLC0415
+    import uvicorn
 
-    from transactor.protocol.ids import ServiceName  # noqa: PLC0415
-    from transactor.simulation.services import FakeService, create_app  # noqa: PLC0415
+    from transactor.protocol.ids import ServiceName
+    from transactor.simulation import fake_services as simulation_fake_services
+    from transactor.simulation.fake_services import FakeService
 
     names = (ServiceName("payments"), ServiceName("fulfilment"))
-    uvicorn.run(create_app({name: FakeService(name) for name in names}), host=host, port=port)
+    uvicorn.run(
+        simulation_fake_services.create_app(
+            {name: FakeService(name) for name in names}
+        ),
+        host=host,
+        port=port,
+    )
 
 
 @contextmanager
 def explain_problems() -> Generator[None]:
-    """One plain sentence instead of a traceback, for mistakes an operator can make."""
-    from transactor.server.exchange import NotConfirmedError  # noqa: PLC0415
-    from transactor.server.operations.catalog import CatalogError  # noqa: PLC0415
-    from transactor.server.problems import ProblemError  # noqa: PLC0415
+    """One plain sentence instead of a traceback.
+
+    For mistakes an operator can make.
+    """
+    from transactor.server.errors import ProblemError
+    from transactor.server.exchange import NotConfirmedError
+    from transactor.server.operations.catalog import CatalogError
 
     try:
         yield

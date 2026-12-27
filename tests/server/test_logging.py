@@ -1,13 +1,15 @@
 import pytest
 import structlog
 
-from transactor.server.logging import write_logs_as_json
+from transactor.server import observability
 
 
-def test_logs_never_show_the_values_of_variables(capsys: pytest.CaptureFixture[str]) -> None:
+def test_logs_never_show_the_values_of_variables(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     before = structlog.get_config()
     structlog.reset_defaults()
-    write_logs_as_json()
+    observability.write_logs_as_json()
     try:
         token = "very-" + "secret"
         try:

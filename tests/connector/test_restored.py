@@ -1,17 +1,21 @@
-"""The exchange is restored from a backup, or changes its receipt key. The connectors cope."""
+"""The exchange is restored from a backup, or changes its receipt key.
+
+The connectors cope.
+"""
 
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
-from tests.connector.kit import Machine, buyer_and_seller
+from tests.connector import helpers
+from tests.connector.helpers import Machine
 from tests.connector.test_trading import ORDER
-from tests.server.kit import FULFILMENT, PAYMENTS, World
+from tests.server.helpers import FULFILMENT, PAYMENTS, World
 from tests.server.restore import Backup
 from transactor.connector.agent import Agent
 from transactor.connector.client import Client
-from transactor.connector.problems import DishonestError, ExchangeError
+from transactor.connector.errors import DishonestError, ExchangeError
 from transactor.protocol.api import HandIn, RequestId
 from transactor.protocol.ids import RoleName, TemplateName, TransactionId
 from transactor.protocol.keys import PrivateKey
@@ -19,10 +23,12 @@ from transactor.server.operations import recovery
 from transactor.server.storage.recovery_list import RecoveryList
 from transactor.server.worker import recovery as services
 from transactor.server.worker.loop import Worker
-from transactor.simulation.services import FakeService
+from transactor.simulation.fake_services import FakeService
 
 
-def _trade(buyer: Agent, seller: Machine, worker: Worker, request: str) -> TransactionId:
+def _trade(
+    buyer: Agent, seller: Machine, worker: Worker, request: str
+) -> TransactionId:
     offer = buyer.create(
         RequestId(request),
         TemplateName("purchase-order"),
@@ -39,15 +45,19 @@ def _trade(buyer: Agent, seller: Machine, worker: Worker, request: str) -> Trans
     return deal
 
 
-def test_agents_hand_in_what_the_backup_lost(world: World, owner_url: str, tmp_path: Path) -> None:
+def test_agents_hand_in_what_the_backup_lost(
+    world: World, owner_url: str, tmp_path: Path
+) -> None:
     fakes = {name: FakeService(name) for name in (PAYMENTS, FULFILMENT)}
     worker = Worker(world.exchange, fakes)
-    buyer, seller = buyer_and_seller(world, tmp_path)
+    buyer, seller = helpers.buyer_and_seller(world, tmp_path)
     agent = buyer.open()
     backup = Backup.take(world.exchange.database, owner_url)
     collected = _trade(agent, seller, worker, "r1")
     agent.receipt(collected)
-    unknown = _trade(agent, seller, worker, "r2")  # Nobody has fetched this receipt.
+    unknown = _trade(
+        agent, seller, worker, "r2"
+    )  # Nobody has fetched this receipt.
     assert agent.hand_in() == 0
 
     backup.restore()
@@ -63,8 +73,10 @@ def test_agents_hand_in_what_the_backup_lost(world: World, owner_url: str, tmp_p
 
 
 def test_agents_follow_a_new_receipt_key(world: World, tmp_path: Path) -> None:
-    worker = Worker(world.exchange, {n: FakeService(n) for n in (PAYMENTS, FULFILMENT)})
-    buyer, seller = buyer_and_seller(world, tmp_path)
+    worker = Worker(
+        world.exchange, {n: FakeService(n) for n in (PAYMENTS, FULFILMENT)}
+    )
+    buyer, seller = helpers.buyer_and_seller(world, tmp_path)
     agent = buyer.open()
     before = _trade(agent, seller, worker, "r1")
     new = PrivateKey.generate()
@@ -84,10 +96,15 @@ def test_agents_follow_a_new_receipt_key(world: World, tmp_path: Path) -> None:
 
 
 def test_agents_hand_in_again_after_a_busy_moment_or_another_restore(
-    world: World, owner_url: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    world: World,
+    owner_url: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    worker = Worker(world.exchange, {n: FakeService(n) for n in (PAYMENTS, FULFILMENT)})
-    buyer, seller = buyer_and_seller(world, tmp_path)
+    worker = Worker(
+        world.exchange, {n: FakeService(n) for n in (PAYMENTS, FULFILMENT)}
+    )
+    buyer, seller = helpers.buyer_and_seller(world, tmp_path)
     agent = buyer.open()
     backup = Backup.take(world.exchange.database, owner_url)
     agent.receipt(_trade(agent, seller, worker, "r1"))
@@ -102,6 +119,7 @@ def test_agents_hand_in_again_after_a_busy_moment_or_another_restore(
         assert agent.hand_in() == 0
     assert agent.hand_in() == 1
     world.clock.advance(timedelta(seconds=1))
-    backup.restore()  # So soon that no agent saw the exchange closed in between.
+    # So soon that no agent saw the exchange closed in between.
+    backup.restore()
     recovery.start(world.exchange, RecoveryList(tmp_path))
     assert agent.hand_in() == 1

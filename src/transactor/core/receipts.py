@@ -3,14 +3,24 @@
 from typing import assert_never
 
 from transactor.core.states import Cancelled, Committed, Ended, RolledBack
-from transactor.protocol.canonical import Digest, Salt, salted_digest
+from transactor.protocol import canonical
+from transactor.protocol.canonical import Digest, Salt
 from transactor.protocol.receipts import OperatorResult, Outcome, Receipt
 
 
 def receipt_for(
-    state: Ended, *, previous_entry: Digest, results_salt: Salt, simulated: bool = False
+    state: Ended,
+    *,
+    previous_entry: Digest,
+    results_salt: Salt,
+    simulated: bool = False,
 ) -> Receipt:
-    """Raises ValueError for a draft that nobody signed, because there is nothing to prove."""
+    """Build the receipt of a deal that has ended.
+
+    Raises:
+        ValueError: Nobody signed the deal, such as a discarded draft, so there
+            is nothing to prove.
+    """
     match state:
         case Committed():
             outcome, reason, results = Outcome.COMMITTED, None, state.results
@@ -27,13 +37,15 @@ def receipt_for(
         signatures=state.signatures,
         outcome=outcome,
         reason=reason,
-        results=salted_digest(
+        results=canonical.salted_digest(
             "transactor.results.v1",
             [result.model_dump(mode="json") for result in results],
             results_salt,
         ),
         operator_results=tuple(
-            OperatorResult(effect=result.call, undo=result.undo, done=result.done)
+            OperatorResult(
+                effect=result.call, undo=result.undo, done=result.done
+            )
             for result in results
             if result.by_operator
         ),

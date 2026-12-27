@@ -5,7 +5,9 @@ from typing import Literal, Self
 
 from pydantic import Field, JsonValue, model_validator
 
-from transactor.protocol.canonical import Digest, Salt, digest, salted_digest
+from transactor.protocol import canonical
+from transactor.protocol.base import Struct, Timestamp
+from transactor.protocol.canonical import Digest, Salt
 from transactor.protocol.ids import (
     AgentId,
     ExchangeId,
@@ -14,43 +16,62 @@ from transactor.protocol.ids import (
     TemplateName,
     TransactionId,
 )
-from transactor.protocol.struct import Struct, Timestamp
 
 
 class LinkKind(StrEnum):
+    """How a deal is connected to an earlier one."""
+
     REPLACES = "replaces"
     FOLLOWS = "follows"
     REVERSES = "reverses"
 
 
 class Link(Struct):
+    """The earlier deal that a deal is connected to, and how."""
+
     kind: LinkKind
     transaction: TransactionId
 
 
 class TemplateRef(Struct):
+    """Exactly which version of which template a deal uses."""
+
     name: TemplateName
     version: int = Field(ge=1)
     hash: Digest
 
 
 class Party(Struct):
+    """Who has one role in a deal.
+
+    Attributes:
+        principal: The person or company the agent signs for.
+    """
+
     role: RoleName
     agent: AgentId
     principal: PrincipalId
-    """The person or company the agent signs for."""
 
 
 class Content(Struct):
-    """What the deal says. It stays out of the permanent log, so it can be erased."""
+    """What the deal says.
+
+    It stays out of the permanent log, so it can be erased.
+
+    Attributes:
+        preview: Everything a commit will do.
+    """
 
     terms: dict[str, JsonValue]
     preview: dict[str, JsonValue]
     salt: Salt
 
     def hash(self) -> Digest:
-        return salted_digest(
-            "transactor.content.v1", {"terms": self.terms, "preview": self.preview}, self.salt
+        """The salted hash that the envelope holds."""
+        return canonical.salted_digest(
+            "transactor.content.v1",
+            {"terms": self.terms, "preview": self.preview},
+            self.salt,
         )
 
 
@@ -61,16 +82,28 @@ class Suggestion(Struct):
     salt: Salt
 
     def hash(self) -> Digest:
-        return salted_digest("transactor.suggestion.v1", self.terms, self.salt)
+        """The salted hash that the signed rejection names."""
+        return canonical.salted_digest(
+            "transactor.suggestion.v1", self.terms, self.salt
+        )
 
 
 class Envelope(Struct):
+    """The record that every party signs.
+
+    Each role appears once, and no agent has two roles.
+
+    Attributes:
+        parties: The initiator comes first.
+        content: The hash of the deal's `Content`.
+        expires_at: The deadline for signing.
+    """
+
     format: Literal["transactor.envelope.v1"] = "transactor.envelope.v1"
     exchange: ExchangeId
     transaction: TransactionId
     template: TemplateRef
     parties: tuple[Party, ...] = Field(min_length=1)
-    """The initiator comes first."""
     content: Digest
     expires_at: Timestamp
     link: Link | None = None
@@ -87,18 +120,25 @@ class Envelope(Struct):
 
     @property
     def initiator(self) -> AgentId:
+        """The agent that drafts the deal and commits it."""
         return self.parties[0].agent
 
     @property
     def agents(self) -> frozenset[AgentId]:
+        """The agents of all parties."""
         return frozenset(party.agent for party in self.parties)
 
     @property
     def principals(self) -> frozenset[PrincipalId]:
+        """The owners that the parties sign for."""
         return frozenset(party.principal for party in self.parties)
 
     def party(self, agent: AgentId) -> Party | None:
-        return next((party for party in self.parties if party.agent == agent), None)
+        """The party of this agent, or None if it is not one."""
+        return next(
+            (party for party in self.parties if party.agent == agent), None
+        )
 
     def hash(self) -> Digest:
-        return digest("transactor.envelope.v1", self)
+        """The hash that signed statements name."""
+        return canonical.digest("transactor.envelope.v1", self)

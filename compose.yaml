@@ -31,7 +31,7 @@ services:
       POSTGRES_PASSWORD: dev
     volumes:
       - database:/var/lib/postgresql
-      - ./dev/accounts.sql:/docker-entrypoint-initdb.d/accounts.sql:ro
+      - ./deploy/dev/accounts.sql:/docker-entrypoint-initdb.d/accounts.sql:ro
     ports: ["127.0.0.1:5433:5432"]
     healthcheck:
       # Without -h it would report ready while the first start is still creating accounts.
@@ -110,7 +110,7 @@ services:
       KC_BOOTSTRAP_ADMIN_PASSWORD: dev
       KC_HOSTNAME: http://localhost:8765
       KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
-    volumes: ["./dev/realm.json:/opt/keycloak/data/import/realm.json:ro"]
+    volumes: ["./deploy/dev/realm.json:/opt/keycloak/data/import/realm.json:ro"]
     ports: ["127.0.0.1:8765:8080"]
 
 volumes:

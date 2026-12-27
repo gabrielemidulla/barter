@@ -1,29 +1,30 @@
 """What a simulation leaves behind: a short summary, and files for scoring."""
 
-import json
-import logging
-import sys
 from collections import Counter
 from collections.abc import Generator
 from contextlib import contextmanager
+import json
+import logging
 from pathlib import Path
 from secrets import token_hex
+import sys
 
-import structlog
 from pydantic import JsonValue
 from sqlalchemy import Connection, create_engine, make_url, select, text
+import structlog
 from structlog.typing import EventDict
 
 from transactor.core.states import Cancelled, Draft, Transaction
-from transactor.server.storage import deals, log
+from transactor.server.storage import deals, log, migrate, tables
 from transactor.server.storage.database import Database
-from transactor.server.storage.migrate import migrate
-from transactor.server.storage.tables import log_head, transactions
 from transactor.simulation.runner import Simulation
 
 
 def write_only_mistakes() -> None:
-    """The server's own messages would bury everything else. A stuck deal is expected here."""
+    """The server's own messages would bury everything else.
+
+    A stuck deal is expected here.
+    """
 
     def drop_stuck(_: object, __: str, event: EventDict) -> EventDict:
         if event.get("event") == "a deal is stuck":
@@ -39,16 +40,26 @@ def write_only_mistakes() -> None:
 
 @contextmanager
 def fresh_database(server: str, *, keep: bool = False) -> Generator[Database]:
-    """A new database on this Postgres server, deleted at the end. Touches no other."""
+    """A new database on this Postgres server, deleted at the end.
+
+    Touches no other.
+    """
     name = f"simulation_{token_hex(4)}"
     _administer(server, f"CREATE DATABASE {name}")
     try:
-        # Losing the last moments in a power cut is fine here, and this is much faster.
-        _administer(server, f"ALTER DATABASE {name} SET synchronous_commit = off")
-        url = make_url(server).set(database=name).render_as_string(hide_password=False)
+        # Losing the last moments in a power cut is fine here, and this is much
+        # faster.
+        _administer(
+            server, f"ALTER DATABASE {name} SET synchronous_commit = off"
+        )
+        url = (
+            make_url(server)
+            .set(database=name)
+            .render_as_string(hide_password=False)
+        )
         database = Database(url, connections=2)
         try:
-            migrate(database)
+            migrate.migrate(database)
             yield database
         finally:
             database.close()
@@ -63,9 +74,14 @@ def check_server(server: str) -> None:
 
 
 def _administer(server: str, command: str) -> None:
-    """With a new connection each time, because a server may close one that waits for hours."""
+    """With a new connection each time.
+
+    A server may close one that waits for hours.
+    """
     engine = create_engine(
-        make_url(server), isolation_level="AUTOCOMMIT", connect_args={"connect_timeout": 10}
+        make_url(server),
+        isolation_level="AUTOCOMMIT",
+        connect_args={"connect_timeout": 10},
     )
     try:
         with engine.connect() as connection:
@@ -78,22 +94,32 @@ def summary(simulation: Simulation) -> dict[str, JsonValue]:
     """The same seed must give the same summary, down to the last hash."""
 
     def work(connection: Connection) -> dict[str, JsonValue]:
-        head = connection.execute(select(log_head)).one()
+        head = connection.execute(select(tables.log_head)).one()
         ended: Counter[tuple[str, str]] = Counter()
         for name, state in connection.execute(
-            select(transactions.c.template_name, transactions.c.state)
+            select(
+                tables.transactions.c.template_name, tables.transactions.c.state
+            )
         ):
             ended[name, state] += 1
         by_template: dict[str, JsonValue] = {}
         for name in sorted({name for name, _ in ended}):
-            counts = {state: n for (kind, state), n in sorted(ended.items()) if kind == name}
+            counts = {
+                state: n
+                for (kind, state), n in sorted(ended.items())
+                if kind == name
+            }
             by_template[name] = dict[str, JsonValue](counts)
         return {
             "agents": len(simulation.participants),
             "ended_at": simulation.clock.now.isoformat(),
             "deals": by_template,
-            "refused_requests": dict[str, JsonValue](sorted(simulation.refusals.items())),
-            "faults": {str(fault): n for fault, n in sorted(simulation.faults.items())},
+            "refused_requests": dict[str, JsonValue](
+                sorted(simulation.refusals.items())
+            ),
+            "faults": {
+                str(fault): n for fault, n in sorted(simulation.faults.items())
+            },
             "settled_by_operator": simulation.settled,
             "log_entries": head.position,
             "last_hash": head.hash,
@@ -105,10 +131,14 @@ def summary(simulation: Simulation) -> dict[str, JsonValue]:
 def save(simulation: Simulation, folder: Path) -> None:
     """`log.jsonl` can be checked, `deals.jsonl` can be read."""
     folder.mkdir(parents=True)
-    (folder / "summary.json").write_text(json.dumps(summary(simulation), indent=2) + "\n")
+    (folder / "summary.json").write_text(
+        json.dumps(summary(simulation), indent=2) + "\n"
+    )
 
     def work(connection: Connection) -> None:
-        end = connection.execute(select(log_head.c.position)).scalar_one()
+        end = connection.execute(
+            select(tables.log_head.c.position)
+        ).scalar_one()
         with (folder / "log.jsonl").open("w") as file:
             for entry in log.read(connection, end):
                 file.write(entry.model_dump_json() + "\n")

@@ -1,14 +1,15 @@
 """Wakes an agent when others did something.
 
-The command that it runs gets no words of other agents, only the agent's own tools can show them.
+The command that it runs gets no words of other agents, only the agent's own
+tools can show them.
 """
 
-import logging
 from collections.abc import Callable, Sequence
+import logging
 from threading import Event
 
 from transactor.connector.agent import Agent
-from transactor.connector.problems import ConnectorError, DishonestError
+from transactor.connector.errors import ConnectorError, DishonestError
 from transactor.protocol.api import News
 
 _LOOK_EVERY = 5.0
@@ -24,16 +25,18 @@ def watch(
     every: float = _LOOK_EVERY,
     after_failure: float = _AFTER_FAILURE,
 ) -> None:
-    """Calls `wake` with a short summary. If it returns False, it is called again later.
+    """Calls `wake` with a short summary.
+
+    If it returns False, it is called again later.
 
     News that the agent has read itself in the meantime wake nobody.
     """
-    kept = mark = agent.mail.last_read()
+    kept = mark = agent.mailbox.last_read()
     while not stop.is_set():
-        if (now := agent.mail.last_read()) != kept:
+        if (now := agent.mailbox.last_read()) != kept:
             kept = mark = now
         try:
-            news = agent.mail.look(mark)
+            news = agent.mailbox.look(mark)
         except DishonestError:
             raise
         except ConnectorError as error:
@@ -50,10 +53,15 @@ def watch(
 
 
 def summary(news: News) -> str:
+    """Says how many deals and messages are new, and no more."""
     parts = [_count(news.deals, "deal"), _count(news.messages, "message")]
     more = " or more" if news.more else ""
     return f"New: {' and '.join(part for part in parts if part)}{more}."
 
 
 def _count(items: Sequence[object], what: str) -> str:
-    return "" if not items else f"{len(items)} {what}{'' if len(items) == 1 else 's'}"
+    return (
+        ""
+        if not items
+        else f"{len(items)} {what}{'' if len(items) == 1 else 's'}"
+    )

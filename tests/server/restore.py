@@ -1,4 +1,7 @@
-"""Backs up the test database, and puts the backup in its place as a restore would."""
+"""Backs up the test database, and restores it.
+
+The backup is put in its place as a restore would.
+"""
 
 from dataclasses import dataclass
 from itertools import count
@@ -23,25 +26,39 @@ class Backup:
         return backup
 
     def restore(self, *, noticed: bool = True) -> None:
-        """The server goes on with the old data. `noticed`: Postgres shows that it is another."""
+        """The server goes on with the old data.
+
+        `noticed`: Postgres shows that it is another.
+        """
         name = self._copy(self.name)
         if noticed:
             owner = create_engine(make_url(self.owner_url).set(database=name))
             with owner.begin() as connection:
-                connection.execute(text("UPDATE log_head SET history = 'before the restore'"))
+                connection.execute(
+                    text("UPDATE log_head SET history = 'before the restore'")
+                )
             owner.dispose()
-        url = make_url(self.owner_url).set(database=name, username="api", password="api")  # noqa: S106
+        url = make_url(self.owner_url).set(
+            database=name,
+            username="api",
+            password="api",  # noqa: S106 - test only
+        )
         self.database.engine.dispose()
-        self.database.engine = Database(url.render_as_string(hide_password=False)).engine
+        self.database.engine = Database(
+            url.render_as_string(hide_password=False)
+        ).engine
 
     def _copy(self, source: str) -> str:
         """Postgres copies a database only while nobody uses it."""
         self.database.engine.dispose()
         name = f"copy_{make_url(self.owner_url).database}_{next(_numbers)}"
         admin = create_engine(
-            make_url(self.owner_url).set(database="postgres"), isolation_level="AUTOCOMMIT"
+            make_url(self.owner_url).set(database="postgres"),
+            isolation_level="AUTOCOMMIT",
         )
         with admin.connect() as connection:
-            connection.execute(text(f"CREATE DATABASE {name} TEMPLATE {source}"))
+            connection.execute(
+                text(f"CREATE DATABASE {name} TEMPLATE {source}")
+            )
         admin.dispose()
         return name

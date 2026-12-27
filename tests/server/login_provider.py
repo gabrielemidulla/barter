@@ -1,10 +1,10 @@
 """A tiny login provider that speaks just enough standard OAuth."""
 
 import base64
+from collections.abc import Callable
 import hashlib
 import secrets
 import time
-from collections.abc import Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Form, HTTPException
@@ -50,16 +50,24 @@ class LoginProvider:
         client_assertion: Annotated[str, Form()] = "",
     ) -> dict[str, Any]:
         if grant_type == "authorization_code":
-            return {"access_token": self._redeem(code, code_verifier), "expires_in": 300}
+            return {
+                "access_token": self._redeem(code, code_verifier),
+                "expires_in": 300,
+            }
         if client_assertion_type != ASSERTION:
             raise HTTPException(400, "invalid_client")
         self.tokens_given += 1
-        return {"access_token": self.token(self._check(client_assertion)), "expires_in": 300}
+        return {
+            "access_token": self.token(self._check(client_assertion)),
+            "expires_in": 300,
+        }
 
     def _redeem(self, code: str, verifier: str) -> str:
-        """Like Keycloak, a code is used up even by an attempt with a wrong verifier."""
+        """Like Keycloak, a wrong verifier also uses up the code."""
         token, _, challenge = code.partition("~")
-        hashed = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest())
+        hashed = base64.urlsafe_b64encode(
+            hashlib.sha256(verifier.encode()).digest()
+        )
         first = code not in self.used
         self.used.add(code)
         if not first or hashed.rstrip(b"=").decode() != challenge:
@@ -73,8 +81,15 @@ class LoginProvider:
                 claims = jwt.decode(assertion, key, algorithms=["ES256"]).claims
             except JoseError:
                 continue
-            good = claims["iss"] == claims["sub"] == client and claims["aud"] == self.url
-            if good and claims["exp"] > time.time() and claims["jti"] not in self.used:
+            good = (
+                claims["iss"] == claims["sub"] == client
+                and claims["aud"] == self.url
+            )
+            if (
+                good
+                and claims["exp"] > time.time()
+                and claims["jti"] not in self.used
+            ):
                 self.used.add(claims["jti"])
                 return client
         raise HTTPException(401, "invalid_client")

@@ -1,15 +1,16 @@
 """A kind of deal of your own: a ticket with the visitor's name on it.
 
-Try it in every situation, with every step failing, getting lost or staying unclear:
+Try it in every situation, with every step failing, getting lost or staying
+unclear:
 
-    uv run transactor test-template examples.event_ticket:TICKET
+uv run transactor test-template examples.event_ticket:TICKET
 
 docs/templates.md explains each part.
 """
 
 from collections.abc import Mapping, Sequence
 from datetime import timedelta
-from typing import Annotated
+from typing import Annotated, override
 
 from transactor.core.template import (
     PERSONAL,
@@ -33,7 +34,7 @@ from transactor.protocol.ids import (
     ServiceName,
     TemplateName,
 )
-from transactor.simulation.template_kit import Example
+from transactor.simulation.template_checker import Example
 
 VISITOR, ORGANISER = RoleName("visitor"), RoleName("organiser")
 PAYMENTS, BOX_OFFICE = ServiceName("payments"), ServiceName("box-office")
@@ -42,20 +43,26 @@ HOUR = timedelta(hours=1)
 
 
 class TicketTerms(Terms):
+    """What the visitor and the organiser agree on."""
+
     event: AssetName
     """The organiser issues one unit of it for each seat."""
     price: Money
     """For one seat."""
+    # PERSONAL: the exchange erases it once the deal is long over.
     visitor: Annotated[str, PERSONAL]
-    """The name on the ticket."""  # PERSONAL: the exchange erases it once the deal is long over.
+    """The name on the ticket."""
 
 
 class EventTicket(Template[TicketTerms]):
+    """A deal that sells one seat and prints the ticket."""
+
     name = TemplateName("event-ticket")
     version = 1
     about = (
-        "Buy one seat at an event. The visitor creates it and is charged at the commit. Then the "
-        "ticket is printed with the visitor's name, and cannot be given back."
+        "Buy one seat at an event. The visitor creates it and is charged at the"
+        " commit. Then the ticket is printed with the visitor's name, and"
+        " cannot be given back."
     )
     initiator = VISITOR
     others = (ORGANISER,)
@@ -64,23 +71,44 @@ class EventTicket(Template[TicketTerms]):
     expires_at_most = timedelta(hours=1)
 
     @property
+    @override
     def terms(self) -> type[TicketTerms]:
         return TicketTerms
 
-    def commitments(self, request: Request[TicketTerms]) -> Mapping[RoleName, Sequence[Money]]:
+    @override
+    def commitments(
+        self, request: Request[TicketTerms]
+    ) -> Mapping[RoleName, Sequence[Money]]:
         """What counts against the limits that each owner has set."""
-        return {VISITOR: [request.terms.price], ORGANISER: [request.terms.price]}
+        return {
+            VISITOR: [request.terms.price],
+            ORGANISER: [request.terms.price],
+        }
 
+    @override
     def conditions(self, request: Request[TicketTerms]) -> Sequence[AtLeast]:
         """Lets the organiser's agent see at once that a seat is free."""
-        return [AtLeast(ORGANISER, Asset(ORGANISER, request.terms.event), Amount("1"))]
+        return [
+            AtLeast(
+                ORGANISER, Asset(ORGANISER, request.terms.event), Amount("1")
+            )
+        ]
 
+    @override
     def effects(self, request: Request[TicketTerms]) -> Sequence[Effect]:
-        """In this order. If one fails, the earlier ones are undone. The last cannot be undone."""
+        """In this order.
+
+        If one fails, the earlier ones are undone. The last cannot be undone.
+        """
         terms = request.terms
         seat = Asset(ORGANISER, terms.event)
         return [
-            Hold(seat, Amount("1"), Account(ORGANISER), Account(VISITOR, AccountName("tickets"))),
+            Hold(
+                seat,
+                Amount("1"),
+                Account(ORGANISER),
+                Account(VISITOR, AccountName("tickets")),
+            ),
             Call(
                 service=PAYMENTS,
                 operation=CHARGE,

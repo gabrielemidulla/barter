@@ -21,9 +21,18 @@ from transactor.core.deal import (
 )
 from transactor.core.ledger import ESCROW, MAIN, AccountId, AssetId
 from transactor.core.states import Committed, StepResult, Transaction
+from transactor.protocol import canonical
 from transactor.protocol.amounts import Amount, Money
-from transactor.protocol.canonical import Digest, Salt, digest
-from transactor.protocol.envelope import Content, Envelope, Link, LinkKind, Party, TemplateRef
+from transactor.protocol.base import Struct
+from transactor.protocol.canonical import Digest, Salt
+from transactor.protocol.envelope import (
+    Content,
+    Envelope,
+    Link,
+    LinkKind,
+    Party,
+    TemplateRef,
+)
 from transactor.protocol.ids import (
     AccountName,
     AssetName,
@@ -36,7 +45,6 @@ from transactor.protocol.ids import (
     TemplateName,
     TransactionId,
 )
-from transactor.protocol.struct import Struct
 
 
 class TemplateError(Exception):
@@ -52,9 +60,10 @@ class Terms(Struct):
     model_config = ConfigDict(use_attribute_docstrings=True)
 
 
+# Marks a field with personal data: `name: Annotated[str, PERSONAL]`. The
+# exchange then erases what the deal said, some time after it can no longer be
+# refunded.
 PERSONAL: Final[Any] = Field(json_schema_extra={"personal": True})
-"""Marks a field with personal data: `name: Annotated[str, PERSONAL]`. The exchange then erases
-what the deal said, some time after it can no longer be refunded."""
 
 
 def has_personal_data(terms: type[Terms]) -> bool:
@@ -65,26 +74,36 @@ def has_personal_data(terms: type[Terms]) -> bool:
 def _marks_personal(schema: object) -> bool:
     if isinstance(schema, dict):
         found = cast(dict[str, object], schema)
-        return found.get("personal") is True or any(map(_marks_personal, found.values()))
-    return isinstance(schema, list) and any(map(_marks_personal, cast(list[object], schema)))
+        return found.get("personal") is True or any(
+            map(_marks_personal, found.values())
+        )
+    return isinstance(schema, list) and any(
+        map(_marks_personal, cast(list[object], schema))
+    )
 
 
 class Issuer(Enum):
+    """An issuer that is not a role of the deal."""
+
     OPERATOR = "operator"
 
 
+# Issues the assets everyone shares, such as credits.
 OPERATOR: Final = Issuer.OPERATOR
-"""Issues the assets everyone shares, such as credits."""
 
 
 @dataclass(frozen=True, slots=True)
 class Asset:
+    """An asset, named by the role that issues it."""
+
     issuer: RoleName | Issuer
     name: AssetName
 
 
 @dataclass(frozen=True, slots=True)
 class Account:
+    """An account of the owner that has a role."""
+
     owner: RoleName
     name: AccountName = MAIN
 
@@ -112,7 +131,14 @@ class Unlock:
 
 @dataclass(frozen=True, slots=True)
 class Hold:
-    """Reserve units at commit, and move them once every effect has succeeded."""
+    """Reserve units at commit.
+
+    They move once every effect has succeeded.
+
+    Attributes:
+        source: Where the units come from.
+        to: Where they go.
+    """
 
     asset: Asset
     quantity: Amount
@@ -122,7 +148,16 @@ class Hold:
 
 @dataclass(frozen=True, slots=True)
 class Call:
-    """An action at an outside service. List what it moves, so refunds can be limited."""
+    """An action at an outside service.
+
+    List what it moves, so refunds can be limited.
+
+    Attributes:
+        request: What is sent to the service.
+        wait_at_most: How long to wait for a clear answer. After that, the deal
+            is stuck.
+        final: True if it cannot be undone. Only the last effect can be final.
+    """
 
     service: ServiceName
     operation: Name
@@ -130,9 +165,9 @@ class Call:
     moves: Sequence[Money]
     wait_at_most: timedelta
     final: bool = False
-    """True if it cannot be undone. Only the last effect can be final."""
 
 
+# One thing that a commit does.
 type Effect = Hold | Call
 
 
@@ -147,17 +182,28 @@ class AtLeast:
 
 @dataclass(frozen=True, slots=True)
 class Original:
-    """The deal this one is linked to. Its parties can receive units without signing again."""
+    """The deal this one is linked to.
+
+    Its parties can receive units without signing again.
+
+    Attributes:
+        results: What the outside services answered. Empty for someone who was
+            not a party.
+    """
 
     parties: tuple[Party, ...]
     terms: Mapping[str, JsonValue]
     results: tuple[StepResult, ...]
-    """What the outside services answered. Empty for someone who was not a party."""
 
 
 @dataclass(frozen=True, slots=True)
 class Request[T: Terms]:
-    """What a template works from."""
+    """What a template works from.
+
+    Attributes:
+        parties: The parties of the new deal, by role.
+        original: The linked deal, if there is one.
+    """
 
     terms: T
     parties: Mapping[RoleName, Party]
@@ -165,20 +211,35 @@ class Request[T: Terms]:
 
 
 class Template[T: Terms](ABC):
+    """The base class of every kind of deal.
+
+    Subclasses set the class variables and implement `terms` and `effects`.
+
+    Attributes:
+        about: Tells an agent what this deal is for, who starts it, and what it
+            should know first.
+        initiator: The role that drafts and commits.
+        others: The other roles.
+        services: Every outside service that a call can go to.
+        expires_after: The deadline, unless the initiator says something else.
+        expires_at_most: The longest deadline the initiator can ask for.
+        continues: Set this if the deal only makes sense with a link: REVERSES
+            for a refund, or FOLLOWS for something like confirming delivery.
+        reversed_by: The kind of deal that gives everything back.
+        refund_period: How long after commit that is possible. None means there
+            is no limit.
+    """
+
     name: ClassVar[TemplateName]
     version: ClassVar[int]
     about: ClassVar[str]
-    """Tells an agent what this deal is for, who starts it, and what it should know first."""
     initiator: ClassVar[RoleName]
     others: ClassVar[tuple[RoleName, ...]] = ()
     services: ClassVar[tuple[ServiceName, ...]] = ()
-    """Every outside service that a call can go to."""
     expires_after: ClassVar[timedelta]
     expires_at_most: ClassVar[timedelta]
     public: ClassVar[bool] = False
     continues: ClassVar[LinkKind | None] = None
-    """Set this if the deal only makes sense with a link: REVERSES for a refund, or FOLLOWS
-    for something like confirming delivery."""
     reversed_by: ClassVar[TemplateName | None] = None
     refund_period: ClassVar[timedelta | None] = None
 
@@ -189,14 +250,20 @@ class Template[T: Terms](ABC):
 
     @abstractmethod
     def effects(self, request: Request[T]) -> Sequence[Effect]:
-        """What a commit does, in order. Holds come first and a final call comes last."""
+        """What a commit does, in order.
 
-    def commitments(self, request: Request[T]) -> Mapping[RoleName, Sequence[Money]]:
+        Holds come first and a final call comes last.
+        """
+
+    def commitments(
+        self, request: Request[T]
+    ) -> Mapping[RoleName, Sequence[Money]]:
         """How much each role commits. Mandates are checked against this."""
         del request
         return {}
 
     def conditions(self, request: Request[T]) -> Sequence[AtLeast]:
+        """What roles must have free, at signing and at commit."""
         del request
         return ()
 
@@ -218,14 +285,23 @@ def template_hash[T: Terms](
         "reversed_by": template.reversed_by,
         "refund_period": None if period is None else _seconds(period),
         "source": source,
-        "addresses": {str(name): addresses.get(name) for name in template.services},
+        "addresses": {
+            str(name): addresses.get(name) for name in template.services
+        },
     }
-    return digest("transactor.template.v1", declaration)
+    return canonical.digest("transactor.template.v1", declaration)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class DraftRequest[T: Terms]:
-    """Everything needed to draft a deal, including the time and the random values."""
+    """Everything needed to draft a deal.
+
+    This includes the time and the random values.
+
+    Attributes:
+        operator: Issues the assets that everyone shares.
+        linked: The deal the link names, if it exists.
+    """
 
     template: Template[T]
     template_hash: Digest
@@ -239,15 +315,23 @@ class DraftRequest[T: Terms]:
     expires_after: timedelta | None = None
     link: Link | None = None
     linked: Transaction | None = None
-    """The deal the link names, if it exists."""
 
 
 def draft_deal[T: Terms](request: DraftRequest[T]) -> Deal:
-    """Work out exactly what a commit will do. The result is what every party signs."""
+    """Work out exactly what a commit will do.
+
+    The result is what every party signs.
+
+    Raises:
+        TemplateError: The template, or the terms or parties given to it, cannot
+            make a valid deal.
+    """
     template = request.template
     roles = (template.initiator, *template.others)
     if tuple(party.role for party in request.parties) != roles:
-        raise TemplateError(f"this deal needs these roles, in this order: {', '.join(roles)}")
+        raise TemplateError(
+            f"this deal needs these roles, in this order: {', '.join(roles)}"
+        )
 
     lifetime = request.expires_after
     if lifetime is None:
@@ -264,14 +348,18 @@ def draft_deal[T: Terms](request: DraftRequest[T]) -> Deal:
         )
         content_hash = content.hash()
     except ValueError as error:
-        raise TemplateError("these terms do not work, perhaps a number is too long") from error
+        raise TemplateError(
+            "these terms do not work, perhaps a number is too long"
+        ) from error
     period = template.refund_period
     return Deal(
         envelope=Envelope(
             exchange=request.exchange,
             transaction=request.transaction,
             template=TemplateRef(
-                name=template.name, version=template.version, hash=request.template_hash
+                name=template.name,
+                version=template.version,
+                hash=request.template_hash,
             ),
             parties=request.parties,
             content=content_hash,
@@ -291,26 +379,40 @@ def draft_deal[T: Terms](request: DraftRequest[T]) -> Deal:
 def _original[T: Terms](request: DraftRequest[T]) -> Original | None:
     """What the template can read of the linked deal.
 
-    Checked here and not only when signing, because the preview could show private details.
-    The error is always the same, so it does not reveal whether a deal exists.
+    Checked here and not only when signing, because the preview could show
+    private details. The error is always the same, so it does not reveal whether
+    a deal exists.
     """
     kind = None if request.link is None else request.link.kind
     if request.template.continues not in {None, kind}:
-        raise TemplateError(f"this kind of deal needs a link: {request.template.continues}")
+        raise TemplateError(
+            f"this kind of deal needs a link: {request.template.continues}"
+        )
     if request.link is None:
         return None
     error = TemplateError("there is no deal like this that you can link to")
     if request.linked is None:
         raise error
     envelope = request.linked.deal.envelope
-    is_party = {party.principal for party in request.parties} <= envelope.principals
+    is_party = {
+        party.principal for party in request.parties
+    } <= envelope.principals
     if envelope.transaction != request.link.transaction:
         raise error
-    if not is_party and not (request.linked.deal.public and kind is LinkKind.FOLLOWS):
+    if not is_party and not (
+        request.linked.deal.public and kind is LinkKind.FOLLOWS
+    ):
         raise error
-    if kind is LinkKind.REVERSES and request.linked.deal.reversed_by != request.template.name:
+    if (
+        kind is LinkKind.REVERSES
+        and request.linked.deal.reversed_by != request.template.name
+    ):
         raise error
-    results = request.linked.results if isinstance(request.linked, Committed) else None
+    results = (
+        request.linked.results
+        if isinstance(request.linked, Committed)
+        else None
+    )
     if results is None and kind is not LinkKind.REPLACES:
         raise error
     return Original(
@@ -323,7 +425,9 @@ def _original[T: Terms](request: DraftRequest[T]) -> Original | None:
 class _Planner[T: Terms]:
     """Replaces the roles in a template's effects with the actual parties."""
 
-    def __init__(self, request: DraftRequest[T], original: Original | None) -> None:
+    def __init__(
+        self, request: DraftRequest[T], original: Original | None
+    ) -> None:
         self._request = request
         self._original = original
         self._parties = {party.role: party for party in request.parties}
@@ -334,8 +438,12 @@ class _Planner[T: Terms]:
         template = self._request.template
         view = Request(self._request.terms, self._parties, self._original)
         effects = template.effects(view)
-        holds = tuple(self._hold(item) for item in effects if isinstance(item, Hold))
-        calls = tuple(self._call(item) for item in effects if isinstance(item, Call))
+        holds = tuple(
+            self._hold(item) for item in effects if isinstance(item, Hold)
+        )
+        calls = tuple(
+            self._call(item) for item in effects if isinstance(item, Call)
+        )
 
         if any(isinstance(item, Hold) for item in effects[len(holds) :]):
             raise TemplateError("holds must come before every call")
@@ -350,7 +458,9 @@ class _Planner[T: Terms]:
             holds=holds,
             calls=calls,
             commitments=tuple(
-                Commitment(agent=self._party(role).agent, amounts=tuple(amounts))
+                Commitment(
+                    agent=self._party(role).agent, amounts=tuple(amounts)
+                )
                 for role, amounts in template.commitments(view).items()
             ),
             conditions=tuple(
@@ -367,7 +477,7 @@ class _Planner[T: Terms]:
         return plan
 
     def _check_commitments(self, plan: Plan) -> None:
-        """Money that moves must be in someone's commitments, so a mandate is checked."""
+        """Money that moves must be committed, so a mandate is checked."""
         if self._request.template.continues is LinkKind.REVERSES:
             return
         agents = [party.agent for party in self._request.parties]
@@ -375,7 +485,9 @@ class _Planner[T: Terms]:
             if isinstance(thing, Currency) and all(
                 plan.committed_to(agent, thing) < quantity for agent in agents
             ):
-                raise TemplateError(f"the deal moves more {thing} than any role commits")
+                raise TemplateError(
+                    f"the deal moves more {thing} than any role commits"
+                )
 
     def _party(self, role: RoleName) -> Party:
         """Someone who signs this deal."""
@@ -392,18 +504,26 @@ class _Planner[T: Terms]:
     def _asset(self, asset: Asset) -> AssetId:
         if isinstance(asset.issuer, Issuer):
             return AssetId(issuer=self._request.operator, name=asset.name)
-        return AssetId(issuer=self._anyone(asset.issuer).principal, name=asset.name)
+        return AssetId(
+            issuer=self._anyone(asset.issuer).principal, name=asset.name
+        )
 
     def _account(self, account: Account) -> AccountId:
-        return AccountId(owner=self._anyone(account.owner).principal, name=account.name)
+        return AccountId(
+            owner=self._anyone(account.owner).principal, name=account.name
+        )
 
     def _hold(self, hold: Hold) -> PlannedHold:
         if not hold.quantity:
             raise TemplateError("a hold must be for more than zero")
         if isinstance(hold.source, OriginalEscrow):
             if self._request.link is None:
-                raise TemplateError("only a linked deal can use the original's escrow")
-            source = AccountId(owner=self._request.link.transaction, name=ESCROW)
+                raise TemplateError(
+                    "only a linked deal can use the original's escrow"
+                )
+            source = AccountId(
+                owner=self._request.link.transaction, name=ESCROW
+            )
         else:
             self._party(hold.source.owner)
             source = self._account(hold.source)
@@ -413,7 +533,9 @@ class _Planner[T: Terms]:
             target = AccountId(owner=self._request.transaction, name=ESCROW)
             rules = tuple(self._rule(rule) for rule in hold.to.rules)
             if not rules:
-                raise TemplateError("escrow needs at least one rule, or units could never leave")
+                raise TemplateError(
+                    "escrow needs at least one rule, or units could never leave"
+                )
         else:
             target = self._account(hold.to)
         if source == target:
@@ -428,7 +550,9 @@ class _Planner[T: Terms]:
 
     def _rule(self, rule: Unlock) -> EscrowRule:
         if rule.not_before is not None and rule.not_before <= self._request.now:
-            raise TemplateError("the time from which escrow opens has already passed")
+            raise TemplateError(
+                "the time from which escrow opens has already passed"
+            )
         return EscrowRule(
             signers=tuple(self._party(role).principal for role in rule.signers),
             to=self._party(rule.to).principal,
@@ -437,14 +561,18 @@ class _Planner[T: Terms]:
 
     def _call(self, call: Call) -> PlannedCall:
         if call.service not in self._request.template.services:
-            raise TemplateError(f"the template does not declare the service {call.service}")
+            raise TemplateError(
+                f"the template does not declare the service {call.service}"
+            )
         return PlannedCall(
             service=call.service,
             operation=call.operation,
             request=dict(call.request),
             final=call.final,
             wait_at_most_seconds=_seconds(call.wait_at_most),
-            moves=tuple(Moved(thing=m.currency, quantity=m.amount) for m in call.moves),
+            moves=tuple(
+                Moved(thing=m.currency, quantity=m.amount) for m in call.moves
+            ),
         )
 
 

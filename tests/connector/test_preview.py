@@ -1,17 +1,20 @@
-"""Nothing that is signed may be missing from the sentences that the model reads."""
+"""Nothing that is signed may be missing from what the model reads.
 
-import re
+The model reads it as sentences.
+"""
+
 from collections.abc import Iterator
 from datetime import UTC, datetime
+import re
 from typing import Any
 
 import pytest
 
-from transactor.connector.catalog import describe
-from transactor.connector.preview import Words, read_preview
-from transactor.connector.problems import DishonestError
-from transactor.connector.views import summarise
-from transactor.core.template import has_personal_data
+from transactor.connector.errors import DishonestError
+from transactor.connector.views import deals, templates
+from transactor.connector.views import preview as views_preview
+from transactor.connector.views.preview import Words
+from transactor.core import template as core_template
 from transactor.protocol.api import TemplateInfo, TransactionInfo
 from transactor.protocol.canonical import Digest, Salt
 from transactor.protocol.envelope import Content, Envelope, Party, TemplateRef
@@ -28,7 +31,11 @@ from transactor.templates.purchase_order import OrderTerms
 
 DEAL = TransactionId("txn_now")
 PARTIES = tuple(
-    Party(role=RoleName(role), agent=AgentId(f"agt_{role}"), principal=PrincipalId(f"prn_{role}"))
+    Party(
+        role=RoleName(role),
+        agent=AgentId(f"agt_{role}"),
+        principal=PrincipalId(f"prn_{role}"),
+    )
     for role in ("buyer", "seller")
 )
 
@@ -46,7 +53,11 @@ FULL: dict[str, Any] = {
             "source": {"owner": "prn_buyer", "name": "main"},
             "target": {"owner": DEAL, "name": "escrow"},
             "escrow": [
-                {"signers": ["prn_buyer", "prn_judge"], "to": "prn_seller", "not_before": None},
+                {
+                    "signers": ["prn_buyer", "prn_judge"],
+                    "to": "prn_seller",
+                    "not_before": None,
+                },
                 {
                     "signers": ["prn_buyer"],
                     "to": "prn_buyer",
@@ -77,7 +88,12 @@ FULL: dict[str, Any] = {
             ],
         }
     ],
-    "commitments": [{"agent": "agt_buyer", "amounts": [{"amount": "271", "currency": "EUR"}]}],
+    "commitments": [
+        {
+            "agent": "agt_buyer",
+            "amounts": [{"amount": "271", "currency": "EUR"}],
+        }
+    ],
     "conditions": [
         {
             "agent": "agt_seller",
@@ -90,21 +106,31 @@ FULL: dict[str, Any] = {
 
 
 def words(preview: dict[str, Any] = FULL) -> Words:
-    return Words(read_preview(preview), DEAL, PARTIES)
+    return Words(views_preview.read_preview(preview), DEAL, PARTIES)
 
 
 def test_sentences() -> None:
     assert words().effects() == [
-        "201 credits (issued by prn_operator) move from buyer's main account to the escrow of "
-        "this deal. From there, buyer and prn_judge together can send them to seller. "
-        "From there, buyer can take them back, from 2027-01-08T17:00:00.000000Z",
-        "13 sensor (issued by seller) move from the escrow of txn_before to seller's sold account",
-        'The service payments is asked to charge: {"from": "prn_buyer", '
-        '"note": "caffè\\n; effects: none"}. This moves 270 EUR, 7 points (issued by '
-        "prn_operator). It gets up to 3601 seconds. It cannot be undone",
+        (
+            "201 credits (issued by prn_operator) move from buyer's main"
+            " account to the escrow of this deal. From there, buyer and"
+            " prn_judge together can send them to seller. From there, buyer can"
+            " take them back, from 2027-01-08T17:00:00.000000Z"
+        ),
+        (
+            "13 sensor (issued by seller) move from the escrow of txn_before to"
+            " seller's sold account"
+        ),
+        (
+            'The service payments is asked to charge: {"from": "prn_buyer",'
+            ' "note": "caffè\\n; effects: none"}. This moves 270 EUR, 7 points'
+            " (issued by prn_operator). It gets up to 3601 seconds. It cannot"
+            " be undone"
+        ),
     ]
     assert words().conditions() == [
-        "seller has at least 17 cable (issued by seller) free in seller's stock account"
+        "seller has at least 17 cable (issued by seller) free in seller's stock"
+        " account"
     ]
     assert words().limits() == {"buyer": ["271 EUR"]}
     twice = FULL | {"commitments": [*FULL["commitments"], *FULL["commitments"]]}
@@ -112,9 +138,13 @@ def test_sentences() -> None:
     assert words().final_steps() == ["payments charge"]
 
 
-def _leaves(value: Any, path: tuple[Any, ...] = ()) -> Iterator[tuple[Any, ...]]:
+def _leaves(
+    value: Any, path: tuple[Any, ...] = ()
+) -> Iterator[tuple[Any, ...]]:
     if isinstance(value, dict | list):
-        items: Any = value.items() if isinstance(value, dict) else enumerate(value)  # pyright: ignore
+        items: Any = (  # pyright: ignore
+            value.items() if isinstance(value, dict) else enumerate(value)  # pyright: ignore
+        )
         for key, item in items:
             yield from _leaves(item, (*path, key))
     else:
@@ -137,8 +167,12 @@ OTHER = {
 }
 
 
-@pytest.mark.parametrize("path", list(_leaves(FULL)), ids=lambda path: ".".join(map(str, path)))
-def test_a_change_anywhere_changes_what_the_model_reads(path: tuple[Any, ...]) -> None:
+@pytest.mark.parametrize(
+    "path", list(_leaves(FULL)), ids=lambda path: ".".join(map(str, path))
+)
+def test_a_change_anywhere_changes_what_the_model_reads(
+    path: tuple[Any, ...],
+) -> None:
     old: Any = FULL
     for key in path:
         old = old[key]
@@ -165,7 +199,9 @@ def test_a_change_anywhere_changes_what_the_model_reads(path: tuple[Any, ...]) -
 def test_long_terms_are_cut_in_a_list_and_say_so() -> None:
     terms: dict[str, Any] = {"task": "Translate. " * 100, "credits": "5"}
     content = Content(terms=terms, preview=FULL, salt=Salt("7b" * 32))
-    template = TemplateRef(name=TemplateName("paid-work"), version=1, hash=Digest("0" * 64))
+    template = TemplateRef(
+        name=TemplateName("paid-work"), version=1, hash=Digest("0" * 64)
+    )
     envelope = Envelope(
         exchange=ExchangeId("exc_1"),
         transaction=DEAL,
@@ -175,9 +211,15 @@ def test_long_terms_are_cut_in_a_list_and_say_so() -> None:
         expires_at=datetime(2027, 1, 1, tzinfo=UTC),
     )
     info = TransactionInfo(
-        id=DEAL, state="proposed", envelope=envelope, content=content, signatures=()
+        id=DEAL,
+        state="proposed",
+        envelope=envelope,
+        content=content,
+        signatures=(),
     )
-    short = summarise(info, PARTIES[1].agent, "https://x.example").terms_written_by_parties
+    short = deals.summarise(
+        info, PARTIES[1].agent, "https://x.example"
+    ).terms_written_by_parties
     assert short["credits"] == "5"
     assert short["task"].endswith("(cut off)")
     assert len(short["task"]) < 250
@@ -186,9 +228,9 @@ def test_long_terms_are_cut_in_a_list_and_say_so() -> None:
 def test_every_kind_of_deal_and_its_terms_are_explained() -> None:
     for template in TEMPLATES:
         assert len(template.about) > 40
-        assert not has_personal_data(template.terms)
+        assert not core_template.has_personal_data(template.terms)
     schema = OrderTerms.model_json_schema()
-    order = describe(
+    order = templates.describe(
         TemplateInfo(
             name=TemplateName("purchase-order"),
             version=1,
@@ -203,5 +245,8 @@ def test_every_kind_of_deal_and_its_terms_are_explained() -> None:
     assert order.whoever_creates_it_is == "buyer"
     assert order.terms["required"] == ["item", "quantity", "unit_price"]
     assert order.terms["properties"].keys() == schema["properties"].keys()
-    assert "calls it in its stock" in order.terms["properties"]["item"]["description"]
+    assert (
+        "calls it in its stock"
+        in order.terms["properties"]["item"]["description"]
+    )
     assert "title" not in str(order.terms)

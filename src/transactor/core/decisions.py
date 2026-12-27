@@ -1,4 +1,7 @@
-"""What the core can answer. The server saves a Decision in one database write."""
+"""What the core can answer.
+
+The server saves a Decision in one database write.
+"""
 
 from dataclasses import dataclass, field
 from enum import StrEnum
@@ -8,7 +11,10 @@ from transactor.core.states import Cancelled
 
 
 class Problem(StrEnum):
-    """Why something was refused or cancelled. It never says whose condition failed, or why."""
+    """Why something was refused or cancelled.
+
+    It never says whose condition failed, or why.
+    """
 
     NOT_A_PARTY = "not-a-party"
     NOT_YOUR_TURN = "not-your-turn"
@@ -28,22 +34,38 @@ class Problem(StrEnum):
 
 @dataclass(frozen=True, slots=True)
 class Decision[S]:
+    """The request succeeded. This is what to save.
+
+    Attributes:
+        state: The new state of the deal.
+        ledger: The changes to the ledger.
+        start_worker: A worker has to make the next call to an outside service.
+        replaced: The older offer that this one cancels.
+    """
+
     state: S
     ledger: tuple[Change, ...] = ()
     start_worker: bool = False
     replaced: Cancelled | None = None
-    """The older offer that this one cancels."""
 
 
 @dataclass(frozen=True, slots=True)
 class Refused:
-    """The request failed and the deal stays as it was."""
+    """The request failed and the deal stays as it was.
+
+    Attributes:
+        problem: Why it failed.
+        detail: More for the agent that asked. It must not say anything about
+            another party.
+    """
 
     problem: Problem
     detail: str | None = field(default=None, compare=False)
-    """More for the agent that asked. It must not say anything about another party."""
 
 
 @dataclass(frozen=True, slots=True)
 class WaitsForApproval:
-    """The principal must approve this exact envelope, then the agent repeats its request."""
+    """The principal must approve this exact envelope.
+
+    Then the agent repeats its request.
+    """

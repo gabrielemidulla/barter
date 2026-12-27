@@ -1,9 +1,9 @@
 from decimal import Decimal
 
-import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 from pydantic import ValidationError
+import pytest
 
 from transactor.protocol.amounts import Amount, Money
 from transactor.protocol.ids import Currency
@@ -51,7 +51,8 @@ def test_adding_and_subtracting_is_exact(a: Amount, b: Amount) -> None:
 
 def test_large_sums_do_not_round() -> None:
     assert (
-        str(Amount("9" * 30) + Amount("0.000000000000000001")) == "9" * 30 + ".000000000000000001"
+        str(Amount("9" * 30) + Amount("0.000000000000000001"))
+        == "9" * 30 + ".000000000000000001"
     )
 
 
@@ -72,6 +73,8 @@ def test_a_number_that_is_too_long_is_refused() -> None:
 
 
 def test_total_with_too_many_digits_is_refused() -> None:
-    price = Money(amount=Amount("0.000000000000000001"), currency=Currency("EUR"))
+    price = Money(
+        amount=Amount("0.000000000000000001"), currency=Currency("EUR")
+    )
     with pytest.raises(ValidationError):
         price.times(Amount("0.1"))

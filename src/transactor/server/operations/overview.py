@@ -5,10 +5,17 @@ import json
 from sqlalchemy import Connection
 
 from transactor.core import effects as fx
-from transactor.core.states import Cancelled, Committed, Committing, RolledBack, Stuck, Transaction
+from transactor.core.states import (
+    Cancelled,
+    Committed,
+    Committing,
+    RolledBack,
+    Stuck,
+    Transaction,
+)
 from transactor.protocol.ids import TransactionId
+from transactor.server import errors
 from transactor.server.exchange import Exchange
-from transactor.server.problems import not_found
 from transactor.server.storage import deals, erasures
 
 
@@ -17,7 +24,9 @@ def summary(exchange: Exchange) -> str:
 
     def work(connection: Connection) -> list[str]:
         counts = deals.count_states(connection)
-        lines = [f"{counts.get(name, 0):>8}  {name}" for name in deals.NAMES.values()]
+        lines = [
+            f"{counts.get(name, 0):>8}  {name}" for name in deals.NAMES.values()
+        ]
         stuck = deals.with_state(connection, "stuck", limit=100)
         if stuck:
             lines += ["", "Stuck, oldest first:"]
@@ -29,22 +38,33 @@ def summary(exchange: Exchange) -> str:
 
 
 def details(exchange: Exchange, transaction: TransactionId) -> str:
-    """One deal, what became of each of its effects, and what an operator can do."""
+    """Describe one deal in text.
+
+    The deal, what became of each of its effects, and what an operator can do.
+    """
 
     def work(connection: Connection) -> tuple[Transaction | None, bool]:
         found = deals.load(connection, transaction)
-        return found, found is None and erasures.is_erased(connection, transaction)
+        return found, found is None and erasures.is_erased(
+            connection, transaction
+        )
 
     state, erased = exchange.database.run(work)
     if erased:
         return f"{transaction}: erased. Only its entries in the log are left."
     if state is None:
-        raise not_found()
+        raise errors.not_found()
     envelope = state.deal.envelope
     lines = [
         f"{transaction}: {deals.NAMES[type(state)]}",
-        f"Template: {envelope.template.name} version {envelope.template.version}",
-        *(f"{p.role.capitalize()}: {p.agent}, for {p.principal}" for p in envelope.parties),
+        (
+            f"Template: {envelope.template.name} version"
+            f" {envelope.template.version}"
+        ),
+        *(
+            f"{p.role.capitalize()}: {p.agent}, for {p.principal}"
+            for p in envelope.parties
+        ),
     ]
     if isinstance(state, Cancelled):
         lines.append(f"Reason: {state.reason}")
@@ -71,9 +91,18 @@ def _holds(state: Transaction) -> list[str]:
 
 
 def _steps(state: Committing | Stuck | Committed | RolledBack) -> list[str]:
-    ended = {fx.Step(result.call, result.undo): result for result in state.results}
-    current = fx.current_step(state) if isinstance(state, Committing | Stuck) else None
-    steps = [fx.Step(number, undo=False) for number in range(len(state.deal.plan.calls))]
+    ended = {
+        fx.Step(result.call, result.undo): result for result in state.results
+    }
+    current = (
+        fx.current_step(state)
+        if isinstance(state, Committing | Stuck)
+        else None
+    )
+    steps = [
+        fx.Step(number, undo=False)
+        for number in range(len(state.deal.plan.calls))
+    ]
     steps += [step for step in ended if step.undo]
     if current is not None and current not in steps:
         steps.append(current)
@@ -83,7 +112,9 @@ def _steps(state: Committing | Stuck | Committed | RolledBack) -> list[str]:
         result = ended.get(step)
         if result is not None:
             status = "done" if result.done else "failed"
-            status += f", reference {result.reference}" if result.reference else ""
+            status += (
+                f", reference {result.reference}" if result.reference else ""
+            )
             status += f", because: {result.reason}" if result.reason else ""
             status += ", according to an operator" if result.by_operator else ""
         elif step == current:
@@ -91,7 +122,9 @@ def _steps(state: Committing | Stuck | Committed | RolledBack) -> list[str]:
             status = "next" if waiting else "sent, result not known"
         else:
             status = "not sent"
-        lines.append(f"  step {step}: {call.service} {call.operation}: {status}")
+        lines.append(
+            f"  step {step}: {call.service} {call.operation}: {status}"
+        )
     return lines
 
 
@@ -106,6 +139,9 @@ def _advice(state: Stuck) -> list[str]:
         f"  Request: {json.dumps(call.request)}",
         f"If {call.service} works again, let the worker ask:",
         f"  transactor ask-again {transaction}",
-        f"Otherwise record it yourself, from {state.settle_from:%Y-%m-%d %H:%M:%S} UTC:",
+        (
+            "Otherwise record it yourself, from"
+            f" {state.settle_from:%Y-%m-%d %H:%M:%S} UTC:"
+        ),
         f"  transactor settle {transaction} {step} {choices}",
     ]

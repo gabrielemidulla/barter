@@ -20,12 +20,22 @@ from transactor.protocol.ids import RoleName, TransactionId
 
 
 def link_allows(deal: Deal, linked: LinkedFacts | None, now: datetime) -> bool:
+    """Whether the deal's link, or the lack of one, is allowed.
+
+    Args:
+        deal: The deal that is signed or committed.
+        linked: The deal that the link names, or None if none was found.
+        now: The current time.
+    """
     link = deal.envelope.link
     if not _right_kind(deal, None if link is None else link.kind):
         return False
     if link is None:
         return linked is None and not _uses_escrow(deal)
-    if linked is None or linked.transaction.deal.envelope.transaction != link.transaction:
+    if (
+        linked is None
+        or linked.transaction.deal.envelope.transaction != link.transaction
+    ):
         return False
     # Nobody can pose as the seller of an order they did not sell.
     if taken_role(deal, linked.transaction.deal) is not None:
@@ -41,7 +51,7 @@ def link_allows(deal: Deal, linked: LinkedFacts | None, now: datetime) -> bool:
 
 
 def _right_kind(deal: Deal, kind: LinkKind | None) -> bool:
-    """A refund must be linked as a refund, or its limits would not be checked."""
+    """A refund must be linked as a refund, or its limits go unchecked."""
     if deal.continues is not None:
         return kind is deal.continues
     return kind is not LinkKind.REVERSES
@@ -50,9 +60,12 @@ def _right_kind(deal: Deal, kind: LinkKind | None) -> bool:
 def taken_role(deal: Deal, original: Deal) -> RoleName | None:
     """A role that has to stay with the owner that has it in the original deal.
 
-    Its agent can change. Otherwise nobody could finish what a lost agent has begun.
+    Its agent can change. Otherwise nobody could finish what a lost agent has
+    begun.
     """
-    before = {party.role: party.principal for party in original.envelope.parties}
+    before = {
+        party.role: party.principal for party in original.envelope.parties
+    }
     return next(
         (
             each.role
@@ -83,7 +96,10 @@ def _can_follow(deal: Deal, linked: LinkedFacts) -> bool:
     # Units still in escrow must always be able to leave, even after a refund.
     if _fully_reversed(original, linked) and not _uses_escrow(deal):
         return False
-    return original.deal.public or deal.envelope.principals <= original.deal.envelope.principals
+    return (
+        original.deal.public
+        or deal.envelope.principals <= original.deal.envelope.principals
+    )
 
 
 def _can_reverse(deal: Deal, linked: LinkedFacts, now: datetime) -> bool:
@@ -104,7 +120,10 @@ def _can_reverse(deal: Deal, linked: LinkedFacts, now: datetime) -> bool:
 
 
 def _fully_reversed(original: Committed, linked: LinkedFacts) -> bool:
-    """Nothing is left to return. A listing moves nothing, so one reversal closes it."""
+    """Nothing is left to return.
+
+    A listing moves nothing, so one reversal closes it.
+    """
     return linked.reversals > 0 and all(
         linked.returned.get(thing, ZERO) >= quantity
         for thing, quantity in original.deal.plan.moved().items()
@@ -112,13 +131,19 @@ def _fully_reversed(original: Committed, linked: LinkedFacts) -> bool:
 
 
 def _uses_escrow(deal: Deal) -> bool:
-    return any(isinstance(hold.source.owner, TransactionId) for hold in deal.plan.holds)
+    return any(
+        isinstance(hold.source.owner, TransactionId) for hold in deal.plan.holds
+    )
 
 
 def _escrow_allows(deal: Deal, linked: LinkedFacts, now: datetime) -> bool:
     """Units leave escrow only as the original deal's signed terms say."""
     original = linked.transaction.deal
-    rules = [(hold.asset, rule) for hold in original.plan.holds for rule in hold.escrow]
+    rules = [
+        (hold.asset, rule)
+        for hold in original.plan.holds
+        for rule in hold.escrow
+    ]
 
     def allowed(hold: PlannedHold) -> bool:
         return hold.source.owner == original.envelope.transaction and any(
@@ -130,5 +155,7 @@ def _escrow_allows(deal: Deal, linked: LinkedFacts, now: datetime) -> bool:
         )
 
     return all(
-        allowed(hold) for hold in deal.plan.holds if isinstance(hold.source.owner, TransactionId)
+        allowed(hold)
+        for hold in deal.plan.holds
+        if isinstance(hold.source.owner, TransactionId)
     )

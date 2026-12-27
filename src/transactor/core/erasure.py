@@ -6,7 +6,10 @@ from transactor.core.states import Committed, Ended
 
 
 def refundable_until(state: Ended) -> datetime | None:
-    """A refund needs the terms and the payment reference. None means it never stops."""
+    """A refund needs the terms and the payment reference.
+
+    None means it never stops.
+    """
     deal = state.deal
     if not isinstance(state, Committed) or deal.reversed_by is None:
         return state.ended_at

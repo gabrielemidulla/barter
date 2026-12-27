@@ -1,7 +1,7 @@
 """All tables."""
 
-import sqlalchemy as sa
 from alembic import op
+import sqlalchemy as sa
 
 revision = "0001"
 down_revision = None
@@ -14,6 +14,7 @@ _HISTORY = (
 
 
 def upgrade() -> None:
+    """Create every table and the first row of the log's end."""
     op.create_table(
         "assets",
         sa.Column("issuer", sa.String(collation="C"), nullable=False),
@@ -30,8 +31,12 @@ def upgrade() -> None:
         sa.Column("asset", sa.String(collation="C"), nullable=False),
         sa.Column("total", sa.Numeric(), nullable=False),
         sa.Column("held", sa.Numeric(), nullable=False),
-        sa.CheckConstraint("held >= 0 AND held <= total", name=op.f("ck_balances_held")),
-        sa.PrimaryKeyConstraint("owner", "account", "issuer", "asset", name=op.f("pk_balances")),
+        sa.CheckConstraint(
+            "held >= 0 AND held <= total", name=op.f("ck_balances_held")
+        ),
+        sa.PrimaryKeyConstraint(
+            "owner", "account", "issuer", "asset", name=op.f("pk_balances")
+        ),
     )
     op.create_table(
         "erasures",
@@ -47,11 +52,18 @@ def upgrade() -> None:
         sa.Column("item", sa.Text(), nullable=False),
         sa.Column("at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("problem", sa.String(), nullable=True),
-        sa.PrimaryKeyConstraint("transaction", "ended", "agent", name=op.f("pk_handed_in")),
+        sa.PrimaryKeyConstraint(
+            "transaction", "ended", "agent", name=op.f("pk_handed_in")
+        ),
     )
     op.create_table(
         "handovers",
-        sa.Column("position", sa.BigInteger(), sa.Identity(always=False), nullable=False),
+        sa.Column(
+            "position",
+            sa.BigInteger(),
+            sa.Identity(always=False),
+            nullable=False,
+        ),
         sa.Column("token", sa.String(collation="C"), nullable=False),
         sa.PrimaryKeyConstraint("position", name=op.f("pk_handovers")),
     )
@@ -66,7 +78,9 @@ def upgrade() -> None:
     )
     op.create_table(
         "log",
-        sa.Column("position", sa.BigInteger(), autoincrement=False, nullable=False),
+        sa.Column(
+            "position", sa.BigInteger(), autoincrement=False, nullable=False
+        ),
         sa.Column("entry", sa.String(), nullable=False),
         sa.Column("hash", sa.String(collation="C"), nullable=False),
         sa.PrimaryKeyConstraint("position", name=op.f("pk_log")),
@@ -74,7 +88,9 @@ def upgrade() -> None:
     )
     op.create_table(
         "log_head",
-        sa.Column("one", sa.Boolean(), server_default=sa.text("true"), nullable=False),
+        sa.Column(
+            "one", sa.Boolean(), server_default=sa.text("true"), nullable=False
+        ),
         sa.Column("position", sa.BigInteger(), nullable=False),
         sa.Column("hash", sa.String(collation="C"), nullable=False),
         sa.Column("history", sa.String(), nullable=False),
@@ -102,7 +118,12 @@ def upgrade() -> None:
         sa.Column("name", sa.String(collation="C"), nullable=False),
         sa.Column("version", sa.Integer(), nullable=False),
         sa.Column("hash", sa.String(collation="C"), nullable=False),
-        sa.Column("enabled", sa.Boolean(), server_default=sa.text("true"), nullable=False),
+        sa.Column(
+            "enabled",
+            sa.Boolean(),
+            server_default=sa.text("true"),
+            nullable=False,
+        ),
         sa.Column("published_at", sa.DateTime(timezone=True), nullable=False),
         sa.PrimaryKeyConstraint("name", "version", name=op.f("pk_templates")),
     )
@@ -114,27 +135,43 @@ def upgrade() -> None:
         sa.Column("listed", sa.Boolean(), nullable=False),
         sa.Column("revoking", sa.String(), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.ForeignKeyConstraint(["principal"], ["principals.id"], name=op.f("fk_agents_principal")),
+        sa.ForeignKeyConstraint(
+            ["principal"], ["principals.id"], name=op.f("fk_agents_principal")
+        ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_agents")),
     )
     op.create_table(
         "movements",
-        sa.Column("position", sa.BigInteger(), sa.Identity(always=False), nullable=False),
+        sa.Column(
+            "position",
+            sa.BigInteger(),
+            sa.Identity(always=False),
+            nullable=False,
+        ),
         sa.Column("log_position", sa.BigInteger(), nullable=False),
         sa.Column("at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("transaction", sa.String(collation="C"), nullable=True),
         sa.Column("changes", sa.String(), nullable=False),
         sa.Column("salt", sa.String(collation="C"), nullable=False),
         sa.ForeignKeyConstraint(
-            ["log_position"], ["log.position"], name=op.f("fk_movements_log_position")
+            ["log_position"],
+            ["log.position"],
+            name=op.f("fk_movements_log_position"),
         ),
         sa.PrimaryKeyConstraint("position", name=op.f("pk_movements")),
     )
-    op.create_index("movements_by_transaction", "movements", ["transaction"], unique=False)
+    op.create_index(
+        "movements_by_transaction", "movements", ["transaction"], unique=False
+    )
     op.create_table(
         "transactions",
         sa.Column("id", sa.String(collation="C"), nullable=False),
-        sa.Column("position", sa.BigInteger(), sa.Identity(always=False), nullable=False),
+        sa.Column(
+            "position",
+            sa.BigInteger(),
+            sa.Identity(always=False),
+            nullable=False,
+        ),
         sa.Column("state", sa.String(), nullable=False),
         sa.Column("envelope", sa.Text(), nullable=False),
         sa.Column("rules", sa.Text(), nullable=False),
@@ -144,7 +181,12 @@ def upgrade() -> None:
         sa.Column("link_kind", sa.Text(), nullable=True),
         sa.Column("link_to", sa.String(collation="C"), nullable=True),
         sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("proposed", sa.Boolean(), server_default=sa.text("false"), nullable=False),
+        sa.Column(
+            "proposed",
+            sa.Boolean(),
+            server_default=sa.text("false"),
+            nullable=False,
+        ),
         sa.Column("signatures", sa.Text(), nullable=False),
         sa.Column("direction", sa.Text(), nullable=True),
         sa.Column("started_at", sa.DateTime(timezone=True), nullable=True),
@@ -153,7 +195,9 @@ def upgrade() -> None:
         sa.Column("ended_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("erase_from", sa.DateTime(timezone=True), nullable=True),
         sa.ForeignKeyConstraint(
-            ["link_to"], ["transactions.id"], name=op.f("fk_transactions_link_to")
+            ["link_to"],
+            ["transactions.id"],
+            name=op.f("fk_transactions_link_to"),
         ),
         sa.ForeignKeyConstraint(
             ["template_name", "template_version"],
@@ -191,7 +235,9 @@ def upgrade() -> None:
         unique=False,
         postgresql_where=sa.text("ended_at IS NULL"),
     )
-    op.create_index("transactions_by_link", "transactions", ["link_to"], unique=False)
+    op.create_index(
+        "transactions_by_link", "transactions", ["link_to"], unique=False
+    )
     op.create_index(
         "transactions_to_erase",
         "transactions",
@@ -206,9 +252,13 @@ def upgrade() -> None:
         sa.Column("transaction", sa.String(collation="C"), nullable=False),
         sa.Column("asked_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("approved_at", sa.DateTime(timezone=True), nullable=True),
-        sa.ForeignKeyConstraint(["agent"], ["agents.id"], name=op.f("fk_approvals_agent")),
         sa.ForeignKeyConstraint(
-            ["transaction"], ["transactions.id"], name=op.f("fk_approvals_transaction")
+            ["agent"], ["agents.id"], name=op.f("fk_approvals_agent")
+        ),
+        sa.ForeignKeyConstraint(
+            ["transaction"],
+            ["transactions.id"],
+            name=op.f("fk_approvals_transaction"),
         ),
         sa.PrimaryKeyConstraint("agent", "envelope", name=op.f("pk_approvals")),
     )
@@ -220,13 +270,21 @@ def upgrade() -> None:
         sa.Column("amount", sa.Numeric(), nullable=False),
         sa.Column("signed_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("counts", sa.Boolean(), nullable=False),
-        sa.ForeignKeyConstraint(["agent"], ["agents.id"], name=op.f("fk_commitments_agent")),
         sa.ForeignKeyConstraint(
-            ["transaction"], ["transactions.id"], name=op.f("fk_commitments_transaction")
+            ["agent"], ["agents.id"], name=op.f("fk_commitments_agent")
         ),
-        sa.PrimaryKeyConstraint("transaction", "agent", "currency", name=op.f("pk_commitments")),
+        sa.ForeignKeyConstraint(
+            ["transaction"],
+            ["transactions.id"],
+            name=op.f("fk_commitments_transaction"),
+        ),
+        sa.PrimaryKeyConstraint(
+            "transaction", "agent", "currency", name=op.f("pk_commitments")
+        ),
     )
-    op.create_index("used_limits", "commitments", ["agent", "signed_at"], unique=False)
+    op.create_index(
+        "used_limits", "commitments", ["agent", "signed_at"], unique=False
+    )
     op.create_table(
         "contents",
         sa.Column("transaction", sa.String(collation="C"), nullable=False),
@@ -235,7 +293,9 @@ def upgrade() -> None:
         sa.Column("results_salt", sa.String(collation="C"), nullable=False),
         sa.Column("suggestion", sa.Text(), nullable=True),
         sa.ForeignKeyConstraint(
-            ["transaction"], ["transactions.id"], name=op.f("fk_contents_transaction")
+            ["transaction"],
+            ["transactions.id"],
+            name=op.f("fk_contents_transaction"),
         ),
         sa.PrimaryKeyConstraint("transaction", name=op.f("pk_contents")),
     )
@@ -245,9 +305,13 @@ def upgrade() -> None:
         sa.Column("service", sa.String(collation="C"), nullable=False),
         sa.Column("due_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("waiting_since", sa.DateTime(timezone=True), nullable=False),
-        sa.Column("number", sa.BigInteger(), server_default="0", nullable=False),
+        sa.Column(
+            "number", sa.BigInteger(), server_default="0", nullable=False
+        ),
         sa.ForeignKeyConstraint(
-            ["transaction"], ["transactions.id"], name=op.f("fk_jobs_transaction")
+            ["transaction"],
+            ["transactions.id"],
+            name=op.f("fk_jobs_transaction"),
         ),
         sa.PrimaryKeyConstraint("transaction", name=op.f("pk_jobs")),
     )
@@ -258,11 +322,17 @@ def upgrade() -> None:
         sa.Column("key", sa.Text(), nullable=False),
         sa.Column("active", sa.Boolean(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.ForeignKeyConstraint(["agent"], ["agents.id"], name=op.f("fk_keys_agent")),
+        sa.ForeignKeyConstraint(
+            ["agent"], ["agents.id"], name=op.f("fk_keys_agent")
+        ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_keys")),
     )
     op.create_index(
-        "one_active_key", "keys", ["agent"], unique=True, postgresql_where=sa.text("active")
+        "one_active_key",
+        "keys",
+        ["agent"],
+        unique=True,
+        postgresql_where=sa.text("active"),
     )
     op.create_table(
         "logins",
@@ -270,12 +340,20 @@ def upgrade() -> None:
         sa.Column("kind", sa.String(), nullable=False),
         sa.Column("principal", sa.String(collation="C"), nullable=False),
         sa.Column("agent", sa.String(collation="C"), nullable=True),
-        sa.CheckConstraint("(kind = 'agent') = (agent IS NOT NULL)", name=op.f("ck_logins_agent")),
         sa.CheckConstraint(
-            "kind IN ('principal', 'agent', 'inventory')", name=op.f("ck_logins_kind")
+            "(kind = 'agent') = (agent IS NOT NULL)",
+            name=op.f("ck_logins_agent"),
         ),
-        sa.ForeignKeyConstraint(["agent"], ["agents.id"], name=op.f("fk_logins_agent")),
-        sa.ForeignKeyConstraint(["principal"], ["principals.id"], name=op.f("fk_logins_principal")),
+        sa.CheckConstraint(
+            "kind IN ('principal', 'agent', 'inventory')",
+            name=op.f("ck_logins_kind"),
+        ),
+        sa.ForeignKeyConstraint(
+            ["agent"], ["agents.id"], name=op.f("fk_logins_agent")
+        ),
+        sa.ForeignKeyConstraint(
+            ["principal"], ["principals.id"], name=op.f("fk_logins_principal")
+        ),
         sa.PrimaryKeyConstraint("subject", name=op.f("pk_logins")),
     )
     op.create_table(
@@ -285,16 +363,27 @@ def upgrade() -> None:
         sa.Column("mandate", sa.Text(), nullable=False),
         sa.Column("active", sa.Boolean(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
-        sa.ForeignKeyConstraint(["agent"], ["agents.id"], name=op.f("fk_mandates_agent")),
+        sa.ForeignKeyConstraint(
+            ["agent"], ["agents.id"], name=op.f("fk_mandates_agent")
+        ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_mandates")),
     )
     op.create_index(
-        "one_active_mandate", "mandates", ["agent"], unique=True, postgresql_where=sa.text("active")
+        "one_active_mandate",
+        "mandates",
+        ["agent"],
+        unique=True,
+        postgresql_where=sa.text("active"),
     )
     op.create_table(
         "messages",
         sa.Column("id", sa.String(collation="C"), nullable=False),
-        sa.Column("position", sa.BigInteger(), sa.Identity(always=False), nullable=False),
+        sa.Column(
+            "position",
+            sa.BigInteger(),
+            sa.Identity(always=False),
+            nullable=False,
+        ),
         sa.Column("sender", sa.String(collation="C"), nullable=False),
         sa.Column("recipient", sa.String(collation="C"), nullable=False),
         sa.Column("about", sa.String(collation="C"), nullable=True),
@@ -302,15 +391,28 @@ def upgrade() -> None:
         sa.Column("size", sa.Integer(), nullable=False),
         sa.Column("token", sa.String(collation="C"), nullable=False),
         sa.Column("key", sa.Text(), nullable=False),
-        sa.ForeignKeyConstraint(["about"], ["transactions.id"], name=op.f("fk_messages_about")),
-        sa.ForeignKeyConstraint(["recipient"], ["agents.id"], name=op.f("fk_messages_recipient")),
-        sa.ForeignKeyConstraint(["sender"], ["agents.id"], name=op.f("fk_messages_sender")),
+        sa.ForeignKeyConstraint(
+            ["about"], ["transactions.id"], name=op.f("fk_messages_about")
+        ),
+        sa.ForeignKeyConstraint(
+            ["recipient"], ["agents.id"], name=op.f("fk_messages_recipient")
+        ),
+        sa.ForeignKeyConstraint(
+            ["sender"], ["agents.id"], name=op.f("fk_messages_sender")
+        ),
         sa.PrimaryKeyConstraint("id", name=op.f("pk_messages")),
         sa.UniqueConstraint("position", name=op.f("uq_messages_position")),
     )
     op.create_index("messages_by_deal", "messages", ["about"], unique=False)
-    op.create_index("messages_by_recipient", "messages", ["recipient", "position"], unique=False)
-    op.create_index("messages_by_sender", "messages", ["sender", "position"], unique=False)
+    op.create_index(
+        "messages_by_recipient",
+        "messages",
+        ["recipient", "position"],
+        unique=False,
+    )
+    op.create_index(
+        "messages_by_sender", "messages", ["sender", "position"], unique=False
+    )
     op.create_index("messages_by_time", "messages", ["at"], unique=False)
     op.create_table(
         "receipts",
@@ -318,7 +420,9 @@ def upgrade() -> None:
         sa.Column("token", sa.String(collation="C"), nullable=False),
         sa.Column("key", sa.Text(), nullable=False),
         sa.ForeignKeyConstraint(
-            ["transaction"], ["transactions.id"], name=op.f("fk_receipts_transaction")
+            ["transaction"],
+            ["transactions.id"],
+            name=op.f("fk_receipts_transaction"),
         ),
         sa.PrimaryKeyConstraint("transaction", name=op.f("pk_receipts")),
     )
@@ -328,27 +432,45 @@ def upgrade() -> None:
         sa.Column("agent", sa.String(collation="C"), nullable=False),
         sa.Column("role", sa.String(collation="C"), nullable=False),
         sa.Column("initiator", sa.Boolean(), nullable=False),
-        sa.Column("signed", sa.Boolean(), server_default=sa.text("false"), nullable=False),
+        sa.Column(
+            "signed",
+            sa.Boolean(),
+            server_default=sa.text("false"),
+            nullable=False,
+        ),
         sa.Column("news", sa.BigInteger(), nullable=True),
         sa.ForeignKeyConstraint(
             ["agent"], ["agents.id"], name=op.f("fk_transaction_parties_agent")
         ),
         sa.ForeignKeyConstraint(
-            ["transaction"], ["transactions.id"], name=op.f("fk_transaction_parties_transaction")
+            ["transaction"],
+            ["transactions.id"],
+            name=op.f("fk_transaction_parties_transaction"),
         ),
-        sa.PrimaryKeyConstraint("transaction", "agent", name=op.f("pk_transaction_parties")),
+        sa.PrimaryKeyConstraint(
+            "transaction", "agent", name=op.f("pk_transaction_parties")
+        ),
     )
-    op.create_index("news_by_agent", "transaction_parties", ["agent", "news"], unique=False)
-    op.create_index("transactions_by_agent", "transaction_parties", ["agent"], unique=False)
+    op.create_index(
+        "news_by_agent", "transaction_parties", ["agent", "news"], unique=False
+    )
+    op.create_index(
+        "transactions_by_agent", "transaction_parties", ["agent"], unique=False
+    )
     op.create_table(
         "message_files",
         sa.Column("message", sa.String(collation="C"), nullable=False),
         sa.Column("number", sa.Integer(), nullable=False),
         sa.Column("content", sa.LargeBinary(), nullable=False),
         sa.ForeignKeyConstraint(
-            ["message"], ["messages.id"], name=op.f("fk_message_files_message"), ondelete="CASCADE"
+            ["message"],
+            ["messages.id"],
+            name=op.f("fk_message_files_message"),
+            ondelete="CASCADE",
         ),
-        sa.PrimaryKeyConstraint("message", "number", name=op.f("pk_message_files")),
+        sa.PrimaryKeyConstraint(
+            "message", "number", name=op.f("pk_message_files")
+        ),
     )
     op.execute(
         "INSERT INTO log_head (position, hash, history) "  # noqa: S608

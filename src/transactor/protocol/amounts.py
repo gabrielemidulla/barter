@@ -1,21 +1,25 @@
-"""Exact amounts. Floating-point numbers never appear, because rounding would change a hash."""
+"""Exact amounts.
 
-import re
+Floating-point numbers never appear, because rounding would change a hash.
+"""
+
 from dataclasses import dataclass
 from decimal import Context, Decimal, Inexact, InvalidOperation, Overflow
 from functools import total_ordering
+import re
 from typing import Any, Self
 
 from pydantic import GetCoreSchemaHandler, GetJsonSchemaHandler
 from pydantic_core import CoreSchema, core_schema
 
+from transactor.protocol.base import Struct
 from transactor.protocol.ids import Currency
-from transactor.protocol.struct import Struct
 
 # Shortest form only: "27", never "27.00", "027", "+27" or "2.7e1".
 _CANONICAL = re.compile(r"(0|[1-9][0-9]{0,29})(\.[0-9]{0,17}[1-9])?")
 
-# Large enough for any sum or product of valid amounts. Rounding raises instead of happening.
+# Large enough for any sum or product of valid amounts. Rounding raises instead
+# of happening.
 _EXACT = Context(prec=200, traps=[Inexact, InvalidOperation, Overflow])
 
 
@@ -34,10 +38,15 @@ class Amount:
 
     @classmethod
     def parse(cls, text: str) -> Self:
-        """Read an amount from a message. Only the canonical form is accepted."""
+        """Read an amount from a message.
+
+        Raises:
+            ValueError: The text is not in the canonical, shortest form.
+        """
         if not _CANONICAL.fullmatch(text):
             raise ValueError(
-                f"write an amount in its shortest form, such as 27.5 for 27.50: {text[:80]!r}"
+                "write an amount in its shortest form, such as 27.5 for 27.50:"
+                f" {text[:80]!r}"
             )
         return cls(text)
 
@@ -68,7 +77,9 @@ class Amount:
         return Amount(_EXACT.multiply(self.value, other.value))
 
     @classmethod
-    def __get_pydantic_core_schema__(cls, source: Any, handler: GetCoreSchemaHandler) -> CoreSchema:
+    def __get_pydantic_core_schema__(
+        cls, source: Any, handler: GetCoreSchemaHandler
+    ) -> CoreSchema:
         def read(value: object) -> Amount:
             if isinstance(value, Amount):
                 return Amount.parse(str(value))
@@ -92,8 +103,11 @@ ZERO = Amount(0)
 
 
 class Money(Struct):
+    """An amount in one currency."""
+
     amount: Amount
     currency: Currency
 
     def times(self, quantity: Amount) -> "Money":
+        """The price of this many, if this is the price of one."""
         return Money(amount=self.amount * quantity, currency=self.currency)

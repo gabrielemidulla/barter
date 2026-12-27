@@ -1,11 +1,19 @@
-"""One example of each kind of deal that comes with the framework, for the template tests."""
+"""One example of each kind of deal that comes with the framework.
+
+The template tests use them.
+"""
 
 from datetime import timedelta
 
 from transactor.protocol.amounts import Amount, Money
 from transactor.protocol.ids import AssetName, Currency
-from transactor.simulation.template_kit import START, Example
-from transactor.templates.listing import CloseListing, CloseTerms, Listing, ListingTerms
+from transactor.simulation.template_checker import START, Example
+from transactor.templates.listing import (
+    CloseListing,
+    CloseTerms,
+    Listing,
+    ListingTerms,
+)
 from transactor.templates.paid_work import (
     PaidWork,
     PaymentTerms,
@@ -26,7 +34,10 @@ _SENSOR = AssetName("sensor")
 _DEADLINE = START + timedelta(days=14)
 
 LISTING = Example(
-    Listing(), ListingTerms(description="A sensor for heat.", item=_SENSOR, unit_price=_PRICE)
+    Listing(),
+    ListingTerms(
+        description="A sensor for heat.", item=_SENSOR, unit_price=_PRICE
+    ),
 )
 CLOSE_LISTING = Example(CloseListing(), CloseTerms(), after=LISTING)
 PURCHASE_ORDER = Example(
@@ -43,11 +54,20 @@ REFUND = Example(
 )
 PAID_WORK = Example(
     PaidWork(),
-    WorkTerms(task="Translate the manual into Italian", credits=Amount("300"), deadline=_DEADLINE),
+    WorkTerms(
+        task="Translate the manual into Italian",
+        credits=Amount("300"),
+        deadline=_DEADLINE,
+    ),
 )
-RELEASE_PAYMENT = Example(ReleasePayment(), PaymentTerms(credits=Amount("300")), after=PAID_WORK)
+RELEASE_PAYMENT = Example(
+    ReleasePayment(), PaymentTerms(credits=Amount("300")), after=PAID_WORK
+)
 RECLAIM_PAYMENT = Example(
-    ReclaimPayment(), PaymentTerms(credits=Amount("300")), after=PAID_WORK, later=timedelta(days=15)
+    ReclaimPayment(),
+    PaymentTerms(credits=Amount("300")),
+    after=PAID_WORK,
+    later=timedelta(days=15),
 )
 
 ALL = (

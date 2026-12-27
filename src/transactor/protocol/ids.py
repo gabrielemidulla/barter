@@ -1,8 +1,11 @@
-"""IDs and names. They are opaque: nothing readable about a person or company."""
+"""IDs and names.
+
+They are opaque: nothing readable about a person or company.
+"""
 
 import re
 
-from transactor.protocol.text import Text
+from transactor.protocol.base import Text
 
 
 def _id(prefix: str) -> re.Pattern[str]:
@@ -10,14 +13,20 @@ def _id(prefix: str) -> re.Pattern[str]:
 
 
 class ExchangeId(Text):
+    """The ID of one exchange."""
+
     pattern = _id("exc")
 
 
 class TransactionId(Text):
+    """The ID of one deal."""
+
     pattern = _id("txn")
 
 
 class MessageId(Text):
+    """The ID of a message between agents."""
+
     pattern = _id("msg")
 
 
@@ -34,11 +43,16 @@ class PrincipalId(Text):
 
 
 class MandateId(Text):
+    """The ID of a mandate."""
+
     pattern = _id("mnd")
 
 
 class KeyId(Text):
-    """The RFC 7638 thumbprint of a public key, so an ID can never point to another key."""
+    """The RFC 7638 thumbprint of a public key.
+
+    This way, an ID can never point to another key.
+    """
 
     pattern = re.compile(r"[0-9A-Za-z_-]{43}")
 
@@ -49,19 +63,24 @@ class Name(Text):
     pattern = re.compile(r"[a-z][a-z0-9-]{0,63}")
 
 
-class TemplateName(Name): ...
+class TemplateName(Name):
+    """The name of one kind of deal."""
 
 
-class RoleName(Name): ...
+class RoleName(Name):
+    """The name of a role in a deal, as its template defines it."""
 
 
-class AssetName(Name): ...
+class AssetName(Name):
+    """The name of an asset. It is unique only for one issuer."""
 
 
-class AccountName(Name): ...
+class AccountName(Name):
+    """The name of one account of an owner, such as `main`."""
 
 
-class ServiceName(Name): ...
+class ServiceName(Name):
+    """The name of an outside service that deals can call."""
 
 
 class Currency(Text):

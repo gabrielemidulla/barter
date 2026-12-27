@@ -3,25 +3,28 @@ from itertools import count
 
 import httpx2
 import pytest
-import structlog
 from sqlalchemy import create_engine, make_url, text
+import structlog
 from testcontainers.community.postgres import PostgresContainer
 
-from tests.server.kit import Clock, RunningServer, Trader, World, make_exchange, set_up
-from transactor.server.storage import log
+from tests.server import helpers
+from tests.server.helpers import Clock, RunningServer, Trader, World
+from transactor.server.storage import log, migrate
 from transactor.server.storage.database import Database
-from transactor.server.storage.migrate import migrate
 
 _numbers = count()
 
 
 @pytest.fixture(scope="session")
 def postgres() -> Iterator[str]:
-    """One Postgres for each test process, with a migrated database to copy from."""
+    """One Postgres for each test process.
+
+    It has a migrated database to copy from.
+    """
     structlog.configure(logger_factory=structlog.ReturnLoggerFactory())
-    container = PostgresContainer("postgres:18-alpine", driver="psycopg").with_command(
-        "postgres -c fsync=off -c max_connections=300"
-    )
+    container = PostgresContainer(
+        "postgres:18-alpine", driver="psycopg"
+    ).with_command("postgres -c fsync=off -c max_connections=300")
     with container as running:
         url = running.get_connection_url()
         admin = create_engine(url, isolation_level="AUTOCOMMIT")
@@ -29,14 +32,16 @@ def postgres() -> Iterator[str]:
             connection.execute(text("CREATE ROLE api LOGIN PASSWORD 'api'"))
             connection.execute(text("CREATE DATABASE ready"))
         owner = Database(_named(url, "ready"))
-        migrate(owner, api_account="api")
+        migrate.migrate(owner, api_account="api")
         owner.close()
         admin.dispose()
         yield url
 
 
 def _named(url: str, name: str) -> str:
-    return make_url(url).set(database=name).render_as_string(hide_password=False)
+    return (
+        make_url(url).set(database=name).render_as_string(hide_password=False)
+    )
 
 
 @pytest.fixture
@@ -54,7 +59,9 @@ def owner_url(postgres: str) -> str:
 def database(owner_url: str) -> Iterator[Database]:
     """The same database, with the limited account that the server uses."""
     url = make_url(owner_url).set(username="api", password="api")  # noqa: S106
-    database = Database(url.render_as_string(hide_password=False), connections=20)
+    database = Database(
+        url.render_as_string(hide_password=False), connections=20
+    )
     yield database
     database.close()
 
@@ -62,14 +69,19 @@ def database(owner_url: str) -> Iterator[Database]:
 @pytest.fixture
 def world(database: Database) -> Iterator[World]:
     clock = Clock()
-    exchange = make_exchange(database, clock)
-    set_up(exchange)
+    exchange = helpers.make_exchange(database, clock)
+    helpers.set_up(exchange)
     with (
         RunningServer(exchange) as server,
-        # After a crash the server closes its connection, so never use one twice.
-        httpx2.Client(base_url=server.url, timeout=30, headers={"Connection": "close"}) as http,
+        # After a crash the server closes its connection, so never use one
+        # twice.
+        httpx2.Client(
+            base_url=server.url, timeout=30, headers={"Connection": "close"}
+        ) as http,
     ):
-        yield World(exchange, clock, http, server.provider, server.login_provider)
+        yield World(
+            exchange, clock, http, server.provider, server.login_provider
+        )
         database.run(log.verify)
 
 

@@ -42,7 +42,7 @@ from transactor.protocol.ids import (
 from transactor.protocol.keys import PublicKey, Token
 from transactor.protocol.receipts import RecordedSignature
 from transactor.server.storage.columns import Document, Exact, Moment, TextOf
-from transactor.server.storage.rules import DealRules
+from transactor.server.storage.deal_rules import DealRules
 
 metadata = MetaData(
     naming_convention={
@@ -67,7 +67,12 @@ agents = Table(
     "agents",
     metadata,
     Column("id", TextOf(AgentId), primary_key=True),
-    Column("principal", TextOf(PrincipalId), ForeignKey("principals.id"), nullable=False),
+    Column(
+        "principal",
+        TextOf(PrincipalId),
+        ForeignKey("principals.id"),
+        nullable=False,
+    ),
     Column("name", String, nullable=False),
     Column("listed", Boolean, nullable=False),
     # Why its open deals are being cancelled, until all of them are.
@@ -80,7 +85,12 @@ logins = Table(
     metadata,
     Column("subject", String, primary_key=True),
     Column("kind", String, nullable=False),
-    Column("principal", TextOf(PrincipalId), ForeignKey("principals.id"), nullable=False),
+    Column(
+        "principal",
+        TextOf(PrincipalId),
+        ForeignKey("principals.id"),
+        nullable=False,
+    ),
     Column("agent", TextOf(AgentId), ForeignKey("agents.id")),
     CheckConstraint("kind IN ('principal', 'agent', 'inventory')", name="kind"),
     CheckConstraint("(kind = 'agent') = (agent IS NOT NULL)", name="agent"),
@@ -106,7 +116,9 @@ keys = Table(
     Column("active", Boolean, nullable=False),
     Column("created_at", Moment, nullable=False),
 )
-Index("one_active_key", keys.c.agent, unique=True, postgresql_where=keys.c.active)
+Index(
+    "one_active_key", keys.c.agent, unique=True, postgresql_where=keys.c.active
+)
 
 mandates = Table(
     "mandates",
@@ -117,14 +129,24 @@ mandates = Table(
     Column("active", Boolean, nullable=False),
     Column("created_at", Moment, nullable=False),
 )
-Index("one_active_mandate", mandates.c.agent, unique=True, postgresql_where=mandates.c.active)
+Index(
+    "one_active_mandate",
+    mandates.c.agent,
+    unique=True,
+    postgresql_where=mandates.c.active,
+)
 
 approvals = Table(
     "approvals",
     metadata,
     Column("agent", TextOf(AgentId), ForeignKey("agents.id"), primary_key=True),
     Column("envelope", TextOf(Digest), primary_key=True),
-    Column("transaction", TextOf(TransactionId), ForeignKey("transactions.id"), nullable=False),
+    Column(
+        "transaction",
+        TextOf(TransactionId),
+        ForeignKey("transactions.id"),
+        nullable=False,
+    ),
     Column("asked_at", Moment, nullable=False),
     Column("approved_at", Moment),
 )
@@ -166,28 +188,36 @@ transactions = Table(
     Column("settle_from", Moment),
     Column("reason", String),
     Column("ended_at", Moment),
-    # From when its personal data can be erased. Empty if it has none, or can always be refunded.
+    # From when its personal data can be erased. Empty if it has none, or can
+    # always be refunded.
     Column("erase_from", Moment),
     ForeignKeyConstraint(
-        ["template_name", "template_version"], ["templates.name", "templates.version"]
+        ["template_name", "template_version"],
+        ["templates.name", "templates.version"],
     ),
 )
 Index("transactions_by_link", transactions.c.link_to)
 Index(
     "open_transactions",
     transactions.c.expires_at,
-    postgresql_where=transactions.c.state.in_(["draft", "proposed", "accepted"]),
+    postgresql_where=transactions.c.state.in_(
+        ["draft", "proposed", "accepted"]
+    ),
 )
 
 Index(
     "listings",
     transactions.c.position,
-    postgresql_where=and_(transactions.c.public, transactions.c.state == "committed"),
+    postgresql_where=and_(
+        transactions.c.public, transactions.c.state == "committed"
+    ),
 )
 Index(
     "discarded_drafts",
     transactions.c.ended_at,
-    postgresql_where=and_(transactions.c.state == "cancelled", not_(transactions.c.proposed)),
+    postgresql_where=and_(
+        transactions.c.state == "cancelled", not_(transactions.c.proposed)
+    ),
 )
 Index(
     "running_transactions",
@@ -203,12 +233,18 @@ Index(
 transaction_parties = Table(
     "transaction_parties",
     metadata,
-    Column("transaction", TextOf(TransactionId), ForeignKey("transactions.id"), primary_key=True),
+    Column(
+        "transaction",
+        TextOf(TransactionId),
+        ForeignKey("transactions.id"),
+        primary_key=True,
+    ),
     Column("agent", TextOf(AgentId), ForeignKey("agents.id"), primary_key=True),
     Column("role", TextOf(RoleName), nullable=False),
     Column("initiator", Boolean, nullable=False),
     Column("signed", Boolean, nullable=False, server_default=false()),
-    # The log entry with the last thing that someone else did. Empty if there was none.
+    # The log entry with the last thing that someone else did. Empty if there
+    # was none.
     Column("news", BigInteger),
 )
 Index("transactions_by_agent", transaction_parties.c.agent)
@@ -217,9 +253,18 @@ Index("news_by_agent", transaction_parties.c.agent, transaction_parties.c.news)
 contents = Table(
     "contents",
     metadata,
-    Column("transaction", TextOf(TransactionId), ForeignKey("transactions.id"), primary_key=True),
+    Column(
+        "transaction",
+        TextOf(TransactionId),
+        ForeignKey("transactions.id"),
+        primary_key=True,
+    ),
     Column("content", Document[Content](Content), nullable=False),
-    Column("results", Document[tuple[StepResult, ...]](tuple[StepResult, ...]), nullable=False),
+    Column(
+        "results",
+        Document[tuple[StepResult, ...]](tuple[StepResult, ...]),
+        nullable=False,
+    ),
     Column("results_salt", TextOf(Salt), nullable=False),
     Column("suggestion", Document[Suggestion](Suggestion)),
 )
@@ -227,7 +272,12 @@ contents = Table(
 commitments = Table(
     "commitments",
     metadata,
-    Column("transaction", TextOf(TransactionId), ForeignKey("transactions.id"), primary_key=True),
+    Column(
+        "transaction",
+        TextOf(TransactionId),
+        ForeignKey("transactions.id"),
+        primary_key=True,
+    ),
     Column("agent", TextOf(AgentId), ForeignKey("agents.id"), primary_key=True),
     Column("currency", TextOf(Currency), primary_key=True),
     Column("amount", Exact, nullable=False),
@@ -240,7 +290,12 @@ Index("used_limits", commitments.c.agent, commitments.c.signed_at)
 receipts = Table(
     "receipts",
     metadata,
-    Column("transaction", TextOf(TransactionId), ForeignKey("transactions.id"), primary_key=True),
+    Column(
+        "transaction",
+        TextOf(TransactionId),
+        ForeignKey("transactions.id"),
+        primary_key=True,
+    ),
     Column("token", TextOf(Token), nullable=False),
     # Kept with each receipt, because the exchange can change its key.
     Column("key", Document[PublicKey](PublicKey), nullable=False),
@@ -249,15 +304,22 @@ receipts = Table(
 jobs = Table(
     "jobs",
     metadata,
-    Column("transaction", TextOf(TransactionId), ForeignKey("transactions.id"), primary_key=True),
+    Column(
+        "transaction",
+        TextOf(TransactionId),
+        ForeignKey("transactions.id"),
+        primary_key=True,
+    ),
     # The outside service that the next step needs.
     Column("service", TextOf(ServiceName), nullable=False),
-    # A worker that takes the job moves this into the future. If the worker dies, the job is
-    # simply due again. Empty while the deal is stuck.
+    # A worker that takes the job moves this into the future. If the worker
+    # dies, the job is simply due again. Empty while the deal is stuck.
     Column("due_at", Moment),
-    # When the next answer should have come. A worker that only tries does not change it.
+    # When the next answer should have come. A worker that only tries does not
+    # change it.
     Column("waiting_since", Moment, nullable=False),
-    # Goes up whenever the job changes hands, so a worker that froze can no longer save.
+    # Goes up whenever the job changes hands, so a worker that froze can no
+    # longer save.
     Column("number", BigInteger, nullable=False, server_default="0"),
 )
 
@@ -270,7 +332,9 @@ messages = Table(
     # Rises for each recipient in the order in which its messages were saved.
     Column("position", BigInteger, Identity(), nullable=False, unique=True),
     Column("sender", TextOf(AgentId), ForeignKey("agents.id"), nullable=False),
-    Column("recipient", TextOf(AgentId), ForeignKey("agents.id"), nullable=False),
+    Column(
+        "recipient", TextOf(AgentId), ForeignKey("agents.id"), nullable=False
+    ),
     Column("about", TextOf(TransactionId), ForeignKey("transactions.id")),
     Column("at", Moment, nullable=False),
     Column("size", Integer, nullable=False),
@@ -323,7 +387,9 @@ movements = Table(
     "movements",
     metadata,
     Column("position", BigInteger, Identity(), primary_key=True),
-    Column("log_position", BigInteger, ForeignKey("log.position"), nullable=False),
+    Column(
+        "log_position", BigInteger, ForeignKey("log.position"), nullable=False
+    ),
     Column("at", Moment, nullable=False),
     # Empty if units were issued or removed.
     Column("transaction", TextOf(TransactionId)),
@@ -349,7 +415,7 @@ log_head = Table(
     Column("one", Boolean, primary_key=True, server_default=true()),
     Column("position", BigInteger, nullable=False),
     Column("hash", TextOf(Digest), nullable=False),
-    # Which database this is, as `history.py` explains.
+    # Which database this is, as `recovery_mode.py` explains.
     Column("history", String, nullable=False),
     Column("recovering_from", Moment),
     CheckConstraint("one", name="one"),
@@ -360,7 +426,8 @@ log_head = Table(
 erasures = Table(
     "erasures",
     metadata,
-    # Can name a deal that a restored database does not know, so that it never comes back.
+    # Can name a deal that a restored database does not know, so that it never
+    # comes back.
     Column("transaction", TextOf(TransactionId), primary_key=True),
     Column("at", Moment, nullable=False),
 )

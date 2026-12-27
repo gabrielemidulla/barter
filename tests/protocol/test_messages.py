@@ -1,9 +1,10 @@
 from datetime import UTC, datetime
 from typing import Any
 
-import pytest
 from pydantic import ValidationError
+import pytest
 
+from transactor.protocol import messages, statements
 from transactor.protocol.ids import AgentId, ExchangeId
 from transactor.protocol.keys import InvalidSignatureError, PrivateKey
 from transactor.protocol.messages import (
@@ -13,11 +14,8 @@ from transactor.protocol.messages import (
     FileName,
     Message,
     MessageText,
-    message_id,
-    open_message,
-    sign_message,
 )
-from transactor.protocol.statements import Action, check, sign
+from transactor.protocol.statements import Action
 
 MANDATE = "0" * 64
 
@@ -35,22 +33,30 @@ def _message(**changes: Any) -> Message:
 
 def test_a_message_is_what_its_sender_signed() -> None:
     key = PrivateKey.generate()
-    token = sign_message(key, _message())
-    assert open_message(token, key.public) == _message()
-    assert message_id(token) == message_id(sign_message(key, _message()))
-    assert message_id(token) != message_id(sign_message(key, _message(text=MessageText("No."))))
+    token = messages.sign_message(key, _message())
+    assert messages.open_message(token, key.public) == _message()
+    assert messages.message_id(token) == messages.message_id(
+        messages.sign_message(key, _message())
+    )
+    assert messages.message_id(token) != messages.message_id(
+        messages.sign_message(key, _message(text=MessageText("No.")))
+    )
     with pytest.raises(InvalidSignatureError):
-        open_message(token, PrivateKey.generate().public)
+        messages.open_message(token, PrivateKey.generate().public)
 
 
 def test_a_message_never_passes_as_a_statement_about_a_deal() -> None:
     key = PrivateKey.generate()
     with pytest.raises(InvalidSignatureError):
-        check(sign_message(key, _message()), key.public)
-    statement = sign(key, message_hash := FileInfo.of(FileName("a"), b"").hash, Action.WITHDRAW)
+        statements.check(messages.sign_message(key, _message()), key.public)
+    statement = statements.sign(
+        key,
+        message_hash := FileInfo.of(FileName("a"), b"").hash,
+        Action.WITHDRAW,
+    )
     assert statement.statement.envelope == message_hash
     with pytest.raises(InvalidSignatureError):
-        open_message(statement.token, key.public)
+        messages.open_message(statement.token, key.public)
 
 
 @pytest.mark.parametrize("name", ["offer.pdf", "a", "Plan_2-final.tar.gz"])
@@ -92,16 +98,23 @@ def test_files_travel_as_base64(data: bytes) -> None:
     assert Base64.of(data).data == data
 
 
-@pytest.mark.parametrize("text", ["a", "ab", "abc", "ab=c", "ab-_", "abcd=", "ab==ab=="])
+@pytest.mark.parametrize(
+    "text", ["a", "ab", "abc", "ab=c", "ab-_", "abcd=", "ab==ab=="]
+)
 def test_broken_base64(text: str) -> None:
     with pytest.raises(ValueError, match="not a valid Base64"):
         Base64(text)
 
 
 def test_files_have_different_names_and_are_small() -> None:
-    one, same = FileInfo.of(FileName("a.txt"), b"1"), FileInfo.of(FileName("A.txt"), b"2")
+    one, same = (
+        FileInfo.of(FileName("a.txt"), b"1"),
+        FileInfo.of(FileName("A.txt"), b"2"),
+    )
     with pytest.raises(ValidationError, match="the same name"):
         _message(files=(one, same))
     half = b"x" * (MOST_BYTES // 2 + 1)
     with pytest.raises(ValidationError, match="all files together"):
-        _message(files=tuple(FileInfo.of(FileName(name), half) for name in "ab"))
+        _message(
+            files=tuple(FileInfo.of(FileName(name), half) for name in "ab")
+        )

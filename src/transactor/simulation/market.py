@@ -1,7 +1,10 @@
-"""A small market with scripted agents: shops that sell, and buyers that shop and order work.
+"""A small market with scripted agents.
 
-They use every kind of deal that comes with the framework. They also haggle, change their minds,
-forget to answer and ask for too much, because real agents will.
+Shops sell. Buyers shop and order work.
+
+They use every kind of deal that comes with the framework. They also haggle,
+change their minds, forget to answer and ask for too much, because real agents
+will.
 """
 
 from dataclasses import dataclass, field
@@ -10,16 +13,25 @@ from decimal import Decimal
 
 from pydantic import JsonValue
 
-from transactor.connector.views import DealView
+from transactor.connector.views.deals import DealView
+from transactor.protocol import base
 from transactor.protocol.amounts import Amount
 from transactor.protocol.envelope import Link, LinkKind
 from transactor.protocol.ids import AgentId, AssetName, RoleName, TransactionId
-from transactor.protocol.struct import write_time
+from transactor.simulation.fake_services import Fault
 from transactor.simulation.runner import START, Participant, Simulation
-from transactor.simulation.services import Fault
 from transactor.templates.listing import CloseListing, Listing
-from transactor.templates.paid_work import PaidWork, ReclaimPayment, ReleasePayment
-from transactor.templates.purchase_order import FULFILMENT, PAYMENTS, PurchaseOrder, Refund
+from transactor.templates.paid_work import (
+    PaidWork,
+    ReclaimPayment,
+    ReleasePayment,
+)
+from transactor.templates.purchase_order import (
+    FULFILMENT,
+    PAYMENTS,
+    PurchaseOrder,
+    Refund,
+)
 
 TEMPLATES = (
     PurchaseOrder(),
@@ -37,7 +49,10 @@ FAULTS = {
     Fault.LOSE_ANSWER: 0.03,
     Fault.TAKE_TIME: 0.05,
 }
-"""Far more trouble than a real service gives, so that a short run meets all of it."""
+"""Far more trouble than a real service gives.
+
+A short run then meets all of it.
+"""
 
 _BUYER, _SELLER = RoleName("buyer"), RoleName("seller")
 _BUDGET, _CREDITS = AssetName("budget-eur"), AssetName("credits")
@@ -49,36 +64,63 @@ def open_market(simulation: Simulation, agents: int) -> None:
     """Half of them sell, half of them buy."""
     for number in range(agents):
         if number % 2 == 0:
-            simulation.add(f"shop-{number // 2 + 1}", Shop(), _mandate(simulation, "50000"))
+            simulation.add(
+                f"shop-{number // 2 + 1}", Shop(), _mandate(simulation, "50000")
+            )
         else:
             name = f"buyer-{number // 2 + 1}"
-            mandate = _mandate(simulation, "1500", month="6000", ask_above="1000")
+            mandate = _mandate(
+                simulation, "1500", month="6000", ask_above="1000"
+            )
             buyer = simulation.add(name, Buyer(), mandate, listed=False)
             simulation.give(buyer.principal, _CREDITS, Amount(1000))
 
 
 def _mandate(
-    simulation: Simulation, deal: str, *, month: str = "500000", ask_above: str | None = None
+    simulation: Simulation,
+    deal: str,
+    *,
+    month: str = "500000",
+    ask_above: str | None = None,
 ) -> dict[str, JsonValue]:
-    limit: dict[str, JsonValue] = {"currency": "EUR", "per_deal": deal, "per_period": month}
+    limit: dict[str, JsonValue] = {
+        "currency": "EUR",
+        "per_deal": deal,
+        "per_period": month,
+    }
     if ask_above is not None:
         limit["approval_above"] = ask_above
     return {
         "templates": [template.name for template in TEMPLATES],
         "limits": [limit],
         "period": "month",
-        "expires_at": write_time(simulation.clock.now + timedelta(days=3650)),
+        "expires_at": base.write_time(
+            simulation.clock.now + timedelta(days=3650)
+        ),
     }
 
 
 @dataclass
 class _Trader:
-    """What both sides do: finish the deals they started, and answer the ones they were offered."""
+    """What shops and buyers both do.
 
-    started: dict[TransactionId, None] = field(default_factory=dict[TransactionId, None])
-    """Their own deals that have not ended yet."""
+    They finish the deals they started, and answer the ones they were offered.
 
-    def start(self, me: Participant, deal: DealView | None) -> TransactionId | None:
+    Attributes:
+        started: Their own deals that have not ended yet.
+    """
+
+    started: dict[TransactionId, None] = field(
+        default_factory=dict[TransactionId, None]
+    )
+
+    def start(
+        self, me: Participant, deal: DealView | None
+    ) -> TransactionId | None:
+        """Proposes a deal that was just created, and keeps track of it.
+
+        Returns its id, or None if there is no deal.
+        """
         if deal is None:
             return None
         self.started[deal.transaction] = None
@@ -86,17 +128,32 @@ class _Trader:
         return deal.transaction
 
     def finish(self, me: Participant) -> list[DealView]:
-        """Take each started deal one step further. Returns those that have ended."""
+        """Take each started deal one step further.
+
+        Returns those that have ended.
+        """
         ended: list[DealView] = []
         for transaction in list(self.started):
             deal = me.agent.look(transaction)
             match deal.state:
                 case "draft":  # The owner had to approve it first.
-                    me.attempt(lambda deal=deal: me.agent.propose(deal.transaction, deal.hash))
+                    me.attempt(
+                        lambda deal=deal: me.agent.propose(
+                            deal.transaction, deal.hash
+                        )
+                    )
                 case "accepted" if me.random.random() < 0.04:
-                    me.attempt(lambda deal=deal: me.agent.back_out(deal.transaction, deal.hash))
+                    me.attempt(
+                        lambda deal=deal: me.agent.back_out(
+                            deal.transaction, deal.hash
+                        )
+                    )
                 case "accepted":
-                    me.attempt(lambda deal=deal: me.agent.commit(deal.transaction, deal.hash, 0))
+                    me.attempt(
+                        lambda deal=deal: me.agent.commit(
+                            deal.transaction, deal.hash, 0
+                        )
+                    )
                 case "committed" | "cancelled" | "rolled-back":
                     del self.started[transaction]
                     ended.append(deal)
@@ -107,25 +164,43 @@ class _Trader:
     def offers(self, me: Participant) -> list[DealView]:
         """Deals that wait for this agent's answer."""
         found, _ = me.agent.deals("mine", ["proposed"], 0)
-        waiting = [each.transaction for each in found if each.transaction not in self.started]
+        waiting = [
+            each.transaction
+            for each in found
+            if each.transaction not in self.started
+        ]
         return [me.agent.look(transaction) for transaction in waiting]
 
     def accept(self, me: Participant, deal: DealView) -> None:
+        """Accepts an offer. A refusal by the exchange is only counted."""
         me.attempt(lambda: me.agent.accept(deal.transaction, deal.hash))
 
-    def reject(self, me: Participant, deal: DealView, terms: dict[str, JsonValue] | None) -> None:
+    def reject(
+        self,
+        me: Participant,
+        deal: DealView,
+        terms: dict[str, JsonValue] | None,
+    ) -> None:
+        """Rejects an offer, and may suggest other terms."""
         me.attempt(lambda: me.agent.reject(deal.transaction, deal.hash, terms))
 
 
 @dataclass
 class Shop(_Trader):
+    """An agent that lists one item and sells it.
+
+    Attributes:
+        item: Chosen at random the first time it acts.
+        listing: What is on show now, or soon will be.
+    """
+
     item: AssetName | None = None
     price: Decimal = Decimal(0)
     listing: TransactionId | None = None
-    """What is on show now, or soon will be."""
     restocked: datetime = START - _WEEK
 
     def act(self, me: Participant) -> timedelta:
+        """Trades for one turn, and returns how long to wait until the next."""
         random = me.random
         item = self.item = self.item or AssetName(random.choice(_ITEMS))
         if me.clock.now - self.restocked >= _WEEK:
@@ -160,7 +235,10 @@ class Shop(_Trader):
         terms, mood = deal.written_by_parties.terms, me.random.random()
         if mood < 0.05:
             return  # It forgets, and the offer expires.
-        fair = "unit_price" not in terms or Decimal(terms["unit_price"]["amount"]) >= self.price
+        fair = (
+            "unit_price" not in terms
+            or Decimal(terms["unit_price"]["amount"]) >= self.price
+        )
         if fair:
             self.accept(me, deal)
         else:
@@ -183,7 +261,10 @@ class Shop(_Trader):
         terms = order.written_by_parties.terms
         price = Amount(terms["unit_price"]["amount"])
         broken = Amount(me.random.randint(1, int(terms["quantity"])))
-        wanted: dict[str, JsonValue] = {"quantity": str(broken), "amount": str(price * broken)}
+        wanted: dict[str, JsonValue] = {
+            "quantity": str(broken),
+            "amount": str(price * broken),
+        }
         link = Link(kind=LinkKind.REVERSES, transaction=order.transaction)
         buyer = _member(order, _BUYER)
         self.start(me, me.create(Refund.name, wanted, {_BUYER: buyer}, link))
@@ -199,11 +280,18 @@ class _Work:
 
 @dataclass
 class Buyer(_Trader):
+    """An agent that buys from shops and orders work.
+
+    Attributes:
+        jobs: Work whose payment is in escrow, or soon will be.
+        paid: When its budget was last issued.
+    """
+
     jobs: list[_Work] = field(default_factory=list[_Work])
-    """Work whose payment is in escrow, or soon will be."""
     paid: datetime = START - _MONTH
 
     def act(self, me: Participant) -> timedelta:
+        """Trades for one turn, and returns how long to wait until the next."""
         random = me.random
         if me.clock.now - self.paid >= _MONTH:
             self.paid = me.clock.now
@@ -223,12 +311,17 @@ class Buyer(_Trader):
 
     def _after(self, me: Participant, deal: DealView) -> None:
         if deal.state != "committed":
-            self.jobs = [job for job in self.jobs if job.transaction != deal.transaction]
+            self.jobs = [
+                job for job in self.jobs if job.transaction != deal.transaction
+            ]
         better = deal.written_by_parties.suggested_terms
         if better is not None and me.random.random() < 0.7:
             link = Link(kind=LinkKind.REPLACES, transaction=deal.transaction)
             seller = _member(deal, _SELLER)
-            self.start(me, me.create(PurchaseOrder.name, better, {_SELLER: seller}, link))
+            self.start(
+                me,
+                me.create(PurchaseOrder.name, better, {_SELLER: seller}, link),
+            )
 
     def _shop(self, me: Participant) -> None:
         on_show, _ = me.agent.deals("public", [], 0)
@@ -244,7 +337,9 @@ class Buyer(_Trader):
         terms["quantity"] = str(me.random.randint(1, 12))
         link = Link(kind=LinkKind.FOLLOWS, transaction=listing.transaction)
         seller = _member(listing, _SELLER)
-        self.start(me, me.create(PurchaseOrder.name, terms, {_SELLER: seller}, link))
+        self.start(
+            me, me.create(PurchaseOrder.name, terms, {_SELLER: seller}, link)
+        )
 
     def _order_work(self, me: Participant) -> None:
         seller = me.random.choice(me.agent.agents()).id
@@ -253,14 +348,19 @@ class Buyer(_Trader):
         terms: dict[str, JsonValue] = {
             "task": f"Repair {me.random.randint(1, 9)} machines",
             "credits": str(price),
-            "deadline": write_time(deadline),
+            "deadline": base.write_time(deadline),
         }
-        started = self.start(me, me.create(PaidWork.name, terms, {_SELLER: seller}))
+        started = self.start(
+            me, me.create(PaidWork.name, terms, {_SELLER: seller})
+        )
         if started is not None:
             self.jobs.append(_Work(started, price, seller, deadline))
 
     def _pay(self, me: Participant, job: _Work) -> None:
-        """Most work is confirmed, some of it in two parts. The rest is taken back."""
+        """Most work is confirmed, some of it in two parts.
+
+        The rest is taken back.
+        """
         if job.transaction in self.started:
             return
         late = me.clock.now >= job.deadline
@@ -274,7 +374,9 @@ class Buyer(_Trader):
         deal = me.create(template.name, {"credits": str(part)}, link=link)
         if deal is None or self.start(me, deal) is None:
             return
-        accepted = me.attempt(lambda: me.agent.commit(deal.transaction, deal.hash, 0))
+        accepted = me.attempt(
+            lambda: me.agent.commit(deal.transaction, deal.hash, 0)
+        )
         del self.started[deal.transaction]
         if accepted is not None and accepted.state == "committed":
             job.credits -= part

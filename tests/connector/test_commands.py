@@ -1,16 +1,18 @@
 """The commands for agents and their owners."""
 
 import json
+from pathlib import Path
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 import typer
 from typer.testing import CliRunner
 
-from tests.connector.kit import ORDER, buyer_and_seller, change_in
-from tests.server.kit import World, ok
+from tests.connector import helpers
+from tests.connector.helpers import ORDER
+from tests.server import helpers as server_helpers
+from tests.server.helpers import World
 from transactor.cli import app
 from transactor.protocol.api import RequestId
 from transactor.protocol.changes import (
@@ -40,7 +42,9 @@ def opened(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return pages
 
 
-def test_owners_commands_open_a_page_with_that_change(opened: list[str]) -> None:
+def test_owners_commands_open_a_page_with_that_change(
+    opened: list[str],
+) -> None:
     runs: list[tuple[list[str], type]] = [
         (["approve"], ReviewDeals),
         (["revoke", AGENT, "--key"], Revoke),
@@ -54,25 +58,49 @@ def test_owners_commands_open_a_page_with_that_change(opened: list[str]) -> None
         assert result.exit_code == 0, result.output
         assert opened[-1].startswith("https://exchange.example/confirm?change=")
         assert opened[-1] in result.output
-        assert type(change_in(opened[-1])) is kind
+        assert type(helpers.change_in(opened[-1])) is kind
     assert len(opened) == len(runs)
 
 
 def test_a_mandate_from_the_command_line_works(
     world: World, tmp_path: Path, opened: list[str]
 ) -> None:
-    buyer, _ = buyer_and_seller(world, tmp_path, give=False)
+    buyer, _ = helpers.buyer_and_seller(world, tmp_path, give=False)
     url = str(world.http.base_url).rstrip("/")
-    command = ["give-mandate", buyer.id, "--exchange", url, "--template", "purchase-order"]
-    command += ["--limit", "EUR:1500:3000:500", "--limit", "USD:1:2", "--period", "week"]
+    command = [
+        "give-mandate",
+        buyer.id,
+        "--exchange",
+        url,
+        "--template",
+        "purchase-order",
+    ]
+    command += [
+        "--limit",
+        "EUR:1500:3000:500",
+        "--limit",
+        "USD:1:2",
+        "--period",
+        "week",
+    ]
     result = CliRunner().invoke(app, command)
     assert result.exit_code == 0, result.output
-    ok(buyer.owner.confirm(change_in(opened[0])))
+    server_helpers.ok(buyer.owner.confirm(helpers.change_in(opened[0])))
     mandate = buyer.open()._client.mandate().mandate  # pyright: ignore[reportPrivateUsage]
     assert mandate["period"] == "week"
     assert mandate["limits"] == [
-        {"currency": "EUR", "per_deal": "1500", "per_period": "3000", "approval_above": "500"},
-        {"currency": "USD", "per_deal": "1", "per_period": "2", "approval_above": None},
+        {
+            "currency": "EUR",
+            "per_deal": "1500",
+            "per_period": "3000",
+            "approval_above": "500",
+        },
+        {
+            "currency": "USD",
+            "per_deal": "1",
+            "per_period": "2",
+            "approval_above": None,
+        },
     ]
 
 
@@ -88,7 +116,9 @@ def test_a_mandate_from_the_command_line_works(
         ["approve", "--exchange", "http://exchange.example"],
     ],
 )
-def test_mistakes_are_explained_and_open_nothing(command: list[str], opened: list[str]) -> None:
+def test_mistakes_are_explained_and_open_nothing(
+    command: list[str], opened: list[str]
+) -> None:
     where = [] if "--exchange" in command else AT
     result = CliRunner().invoke(app, [*command, *where])
     assert result.exit_code == 1
@@ -100,7 +130,7 @@ def test_a_stock_system_code(world: World, opened: list[str]) -> None:
     code = world.join("warehouse")
     result = CliRunner().invoke(app, ["add-stock-system", code, *AT])
     assert result.exit_code == 0, result.output
-    assert change_in(opened[0]) == AddStockSystem(code=code)
+    assert helpers.change_in(opened[0]) == AddStockSystem(code=code)
 
 
 SMALL_INSTALL = """
@@ -120,15 +150,21 @@ app()
 def test_a_receipt_is_checked_offline_and_without_the_server_packages(
     world: World, tmp_path: Path
 ) -> None:
-    buyer, seller = buyer_and_seller(world, tmp_path)
+    buyer, seller = helpers.buyer_and_seller(world, tmp_path)
     atlas = buyer.open()
-    order = (TemplateName("purchase-order"), ORDER, {RoleName("seller"): seller.id})
+    order = (
+        TemplateName("purchase-order"),
+        ORDER,
+        {RoleName("seller"): seller.id},
+    )
     deal = atlas.create(RequestId("r"), *order)
     atlas.propose(deal.transaction, deal.hash)
     atlas.back_out(deal.transaction, deal.hash)
     saved = buyer.home.receipt_file(deal.transaction)
 
-    def verify(file: Path, *more: str, home: Path = buyer.home.folder) -> tuple[int, str]:
+    def verify(
+        file: Path, *more: str, home: Path = buyer.home.folder
+    ) -> tuple[int, str]:
         done = subprocess.run(  # noqa: S603
             [sys.executable, "-c", SMALL_INSTALL, "verify", str(file), *more],
             env={"TRANSACTOR_HOME": str(home), "HOME": str(tmp_path)},
@@ -139,7 +175,10 @@ def test_a_receipt_is_checked_offline_and_without_the_server_packages(
         )
         return done.returncode, done.stdout + done.stderr
 
-    assert verify(saved) == (0, f"Genuine. {deal.transaction} ended as cancelled.\n")
+    assert verify(saved) == (
+        0,
+        f"Genuine. {deal.transaction} ended as cancelled.\n",
+    )
     key = world.exchange.key.public.id
     nowhere = tmp_path / "nowhere"
     assert verify(saved, "--exchange-key", key, home=nowhere)[0] == 0

@@ -1,20 +1,28 @@
-"""The published examples stay correct, also for someone who does not use this package."""
+"""The published examples stay correct.
+
+This holds also for someone who does not use this package.
+"""
 
 import base64
 import hashlib
 import json
 from typing import Any
 
-import pytest
-import rfc8785
 from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+import pytest
+import rfc8785
 
-from tests.vectors.generate import FOLDER, documents
+from tests.vectors import generate
+from tests.vectors.generate import FOLDER
+from transactor.protocol import receipts, statements
 from transactor.protocol.envelope import Content
-from transactor.protocol.keys import InvalidSignatureError, KeyMaterial, PublicKey, Token
-from transactor.protocol.receipts import verify
-from transactor.protocol.statements import check
+from transactor.protocol.keys import (
+    InvalidSignatureError,
+    KeyMaterial,
+    PublicKey,
+    Token,
+)
 
 
 def load(name: str) -> Any:
@@ -36,7 +44,7 @@ def _independently_valid(token: str, public_key: str) -> bool:
 
 
 def test_the_files_are_up_to_date() -> None:
-    for file, text in documents().items():
+    for file, text in generate.documents().items():
         assert (FOLDER / file).read_text(encoding="utf-8") == text
 
 
@@ -61,8 +69,13 @@ def test_statements_can_be_checked_without_this_package() -> None:
     data = load("statements")
     for item in data["valid"]:
         assert _independently_valid(item["token"], item["public_key"])
-        assert json.loads(_decode(item["token"].split(".")[1])) == item["statement"]
-        thumbprint = rfc8785.dumps({"crv": "Ed25519", "kty": "OKP", "x": item["public_key"]})
+        assert (
+            json.loads(_decode(item["token"].split(".")[1]))
+            == item["statement"]
+        )
+        thumbprint = rfc8785.dumps(
+            {"crv": "Ed25519", "kty": "OKP", "x": item["public_key"]}
+        )
         key_id = base64.urlsafe_b64encode(hashlib.sha256(thumbprint).digest())
         assert key_id.rstrip(b"=").decode() == item["key_id"]
 
@@ -71,11 +84,14 @@ def test_this_package_agrees_about_statements() -> None:
     data = load("statements")
     for item in data["valid"]:
         key = PublicKey(x=KeyMaterial(item["public_key"]))
-        signed = check(Token(item["token"]), key)
+        signed = statements.check(Token(item["token"]), key)
         assert signed.statement.model_dump(mode="json") == item["statement"]
     for item in data["refused"]:
         with pytest.raises(InvalidSignatureError):
-            check(Token(item["token"]), PublicKey(x=KeyMaterial(item["public_key"])))
+            statements.check(
+                Token(item["token"]),
+                PublicKey(x=KeyMaterial(item["public_key"])),
+            )
 
 
 def test_receipts() -> None:
@@ -84,9 +100,12 @@ def test_receipts() -> None:
     content = Content.model_validate_json(json.dumps(data["content"]))
     for item in data["valid"]:
         assert _independently_valid(item["token"], data["exchange_public_key"])
-        assert verify(Token(item["token"]), key, content).outcome == item["outcome"]
+        assert (
+            receipts.verify(Token(item["token"]), key, content).outcome
+            == item["outcome"]
+        )
     for item in data["refused"]:
         # The exchange's own signature is fine. What it claims is not.
         assert _independently_valid(item["token"], data["exchange_public_key"])
         with pytest.raises(InvalidSignatureError):
-            verify(Token(item["token"]), key)
+            receipts.verify(Token(item["token"]), key)

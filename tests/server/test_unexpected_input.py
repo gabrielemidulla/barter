@@ -1,43 +1,57 @@
-"""Many generated requests, right and wrong. None of them may crash the server."""
+"""Many generated requests, right and wrong.
 
-import json
-import warnings
+None of them may crash the server.
+"""
+
 from collections.abc import Mapping
 from contextlib import suppress
+import json
 from typing import Any
+import warnings
 
-import pytest
-import schemathesis
 from hypothesis import HealthCheck, given, settings
 from hypothesis.errors import Unsatisfiable
+import pytest
+import schemathesis
 from schemathesis import GenerationMode
 from schemathesis.core import NotSet
 
-from tests.server.kit import World, ok
+from tests.server import helpers
+from tests.server.helpers import World
+from transactor.protocol import messages
 from transactor.protocol.changes import AddStockSystem
 from transactor.protocol.keys import Token
-from transactor.protocol.messages import message_id
 
-UNCHECKED = (HealthCheck.too_slow, HealthCheck.filter_too_much, HealthCheck.data_too_large)
+UNCHECKED = (
+    HealthCheck.too_slow,
+    HealthCheck.filter_too_much,
+    HealthCheck.data_too_large,
+)
 SECTIONS = ("Transactions", "Messages", "Catalog", "Agents", "Assets")
 
 
-@pytest.mark.parametrize("mode", [GenerationMode.POSITIVE, GenerationMode.NEGATIVE])
+@pytest.mark.parametrize(
+    "mode", [GenerationMode.POSITIVE, GenerationMode.NEGATIVE]
+)
 @pytest.mark.parametrize("section", SECTIONS)
-def test_no_request_crashes_the_server(world: World, section: str, mode: GenerationMode) -> None:
+def test_no_request_crashes_the_server(
+    world: World, section: str, mode: GenerationMode
+) -> None:
     atlas, nova = world.buyer(), world.seller()
     deal = world.accepted(atlas, nova)
-    message = ok(atlas.write(nova, files={"a.txt": b"a"})).json()
+    message = helpers.ok(atlas.write(nova, files={"a.txt": b"a"})).json()
     known = {
         "transaction": deal["id"],
         "agent": atlas.id,
-        "message": message_id(Token(message["token"])),
+        "message": messages.message_id(Token(message["token"])),
     }
     login = atlas.login
     if section == "Assets":
         login = "stock-system"
-        ok(nova.owner.confirm(AddStockSystem(code=world.join(login))))
-    schema: Any = schemathesis.openapi.from_dict(world.http.get("/openapi.json").json())
+        helpers.ok(nova.owner.confirm(AddStockSystem(code=world.join(login))))
+    schema: Any = schemathesis.openapi.from_dict(
+        world.http.get("/openapi.json").json()
+    )
     tried = 0
     for found in schema.get_all_operations():
         operation = found.ok()
@@ -52,7 +66,11 @@ def test_no_request_crashes_the_server(world: World, section: str, mode: Generat
 
 
 def _send_many(
-    world: World, operation: Any, mode: GenerationMode, known: Mapping[str, str], login: str
+    world: World,
+    operation: Any,
+    mode: GenerationMode,
+    known: Mapping[str, str],
+    login: str,
 ) -> None:
     path: str = operation.path
     for name, value in known.items():
@@ -63,13 +81,19 @@ def _send_many(
     @given(case=operation.as_strategy(generation_mode=mode))
     def send(case: Any) -> None:
         body: Any = b"" if isinstance(case.body, NotSet) else case.body
-        content: bytes = body if isinstance(body, bytes) else json.dumps(body).encode()
+        content: bytes = (
+            body if isinstance(body, bytes) else json.dumps(body).encode()
+        )
         headers = {
             "Authorization": f"Bearer {world.token(login)}",
             "Content-Type": "application/json",
         }
         answer = world.http.request(
-            method, path, content=content, params=case.query or None, headers=headers
+            method,
+            path,
+            content=content,
+            params=case.query or None,
+            headers=headers,
         )
         assert answer.status_code < 500, answer.text
 

@@ -1,21 +1,28 @@
 """Access tokens, and requests that are too large, too many or nonsense."""
 
 import base64
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor, wait
 import hmac
 import json
 import threading
 import time
-from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor, wait
 
 import httpx2
-import pytest
 from joserfc import jwt
 from joserfc.jwk import KeySet, OKPKey, RSAKey
+import pytest
 
-from tests.server.kit import AUDIENCE, ISSUER, Trader, World, ok, problem
-from transactor.server.api.limits import RateLimit
-from transactor.server.logins import LoginError, LoginPage, Logins, ProviderError, PublishedKeys
+from tests.server import helpers
+from tests.server.helpers import AUDIENCE, ISSUER, Trader, World
+from transactor.server.api.rate_limit import RateLimit
+from transactor.server.logins import (
+    LoginError,
+    LoginPage,
+    Logins,
+    ProviderError,
+    PublishedKeys,
+)
 
 
 @pytest.mark.parametrize(
@@ -35,8 +42,10 @@ def test_a_token_for_someone_else_is_refused(
     world: World, atlas: Trader, changes: dict[str, object]
 ) -> None:
     token = world.token(atlas.login, **changes)
-    answer = world.http.get("/transactions", headers={"Authorization": f"Bearer {token}"})
-    assert problem(answer) == "login-needed"
+    answer = world.http.get(
+        "/transactions", headers={"Authorization": f"Bearer {token}"}
+    )
+    assert helpers.problem(answer) == "login-needed"
     assert answer.headers["WWW-Authenticate"] == "Bearer"
 
 
@@ -44,20 +53,39 @@ def test_forged_tokens_are_refused(world: World, atlas: Trader) -> None:
     good = world.token(atlas.login)
     head, body, signature = good.split(".")
     stranger = OKPKey.generate_key("Ed25519")
-    claims = {"iss": ISSUER, "aud": AUDIENCE, "sub": atlas.login, "exp": int(time.time()) + 60}
+    claims = {
+        "iss": ISSUER,
+        "aud": AUDIENCE,
+        "sub": atlas.login,
+        "exp": int(time.time()) + 60,
+    }
     forged = jwt.encode(
-        {"alg": "Ed25519", "kid": world.provider.kid}, claims, stranger, algorithms=["Ed25519"]
+        {"alg": "Ed25519", "kid": world.provider.kid},
+        claims,
+        stranger,
+        algorithms=["Ed25519"],
     )
     unsigned = "eyJhbGciOiJub25lIn0." + body + "."
-    for token in ("x", "a.b.c", f"{head}.{body}.{signature[::-1]}", forged, unsigned):
-        answer = world.http.get("/transactions", headers={"Authorization": f"Bearer {token}"})
-        assert problem(answer) == "login-needed"
-    assert problem(world.http.get("/transactions")) == "login-needed"
+    for token in (
+        "x",
+        "a.b.c",
+        f"{head}.{body}.{signature[::-1]}",
+        forged,
+        unsigned,
+    ):
+        answer = world.http.get(
+            "/transactions", headers={"Authorization": f"Bearer {token}"}
+        )
+        assert helpers.problem(answer) == "login-needed"
+    assert helpers.problem(world.http.get("/transactions")) == "login-needed"
 
 
 def test_a_login_nobody_registered(world: World) -> None:
     headers = {"Authorization": f"Bearer {world.token('stranger')}"}
-    assert problem(world.http.get("/templates", headers=headers)) == "not-registered"
+    assert (
+        helpers.problem(world.http.get("/templates", headers=headers))
+        == "not-registered"
+    )
 
 
 def test_keys_are_read_again_when_the_provider_changes_them() -> None:
@@ -68,7 +96,12 @@ def test_keys_are_read_again_when_the_provider_changes_them() -> None:
         return KeySet([published[-1] if again else old])
 
     logins = Logins(ISSUER, AUDIENCE, keys)
-    claims = {"iss": ISSUER, "aud": AUDIENCE, "sub": "me", "exp": int(time.time()) + 60}
+    claims = {
+        "iss": ISSUER,
+        "aud": AUDIENCE,
+        "sub": "me",
+        "exp": int(time.time()) + 60,
+    }
     token = jwt.encode({"alg": "RS256", "kid": new.kid}, claims, new)
     with pytest.raises(LoginError):
         logins.check(token)
@@ -77,10 +110,21 @@ def test_keys_are_read_again_when_the_provider_changes_them() -> None:
 
 
 def test_a_public_key_cannot_be_used_as_a_password() -> None:
-    """The classic trick: sign with HMAC, using the provider's public key as the secret."""
+    """The classic trick: sign with HMAC.
+
+    The provider's public key is used as the secret.
+    """
     provider = RSAKey.generate_key(2048, auto_kid=True)
-    claims = {"iss": ISSUER, "aud": AUDIENCE, "sub": "me", "exp": int(time.time()) + 60}
-    signed = ".".join(_encode(json.dumps(part).encode()) for part in ({"alg": "HS256"}, claims))
+    claims = {
+        "iss": ISSUER,
+        "aud": AUDIENCE,
+        "sub": "me",
+        "exp": int(time.time()) + 60,
+    }
+    signed = ".".join(
+        _encode(json.dumps(part).encode())
+        for part in ({"alg": "HS256"}, claims)
+    )
     mac = hmac.digest(provider.as_pem(private=False), signed.encode(), "sha256")
     token = f"{signed}.{_encode(mac)}"
     logins = Logins(ISSUER, AUDIENCE, lambda _: KeySet([provider]))
@@ -99,7 +143,9 @@ def test_a_slow_or_missing_provider_does_not_stop_known_logins(
         raise httpx2.ConnectError("nobody there")
 
     def quick(url: str, **_: object) -> httpx2.Response:
-        return httpx2.Response(200, json=keys, request=httpx2.Request("GET", url))
+        return httpx2.Response(
+            200, json=keys, request=httpx2.Request("GET", url)
+        )
 
     def slow(*_: object, **__: object) -> httpx2.Response:
         asked.set()
@@ -108,7 +154,12 @@ def test_a_slow_or_missing_provider_does_not_stop_known_logins(
 
     published = PublishedKeys("https://login.test/keys")
     logins = Logins(ISSUER, AUDIENCE, published)
-    claims = {"iss": ISSUER, "aud": AUDIENCE, "sub": "me", "exp": int(time.time()) + 60}
+    claims = {
+        "iss": ISSUER,
+        "aud": AUDIENCE,
+        "sub": "me",
+        "exp": int(time.time()) + 60,
+    }
     token = jwt.encode({"alg": "RS256", "kid": provider.kid}, claims, provider)
     monkeypatch.setattr(httpx2, "get", missing)
     with pytest.raises(ProviderError):
@@ -141,11 +192,14 @@ def test_large_requests_stop_early(world: World, atlas: Trader) -> None:
         assert streamed.status_code == 413
     except httpx2.TransportError:
         pass  # The server hung up while we were still sending.
-    ok(atlas.send("GET", "/transactions"))
+    helpers.ok(atlas.send("GET", "/transactions"))
 
 
 def test_strangers_cannot_keep_the_page_for_logins_busy() -> None:
-    """Each made-up code is asked about at the login provider, which can be slow."""
+    """Each made-up code is asked about at the login provider.
+
+    This can be slow.
+    """
     asked: list[str] = []
     gate = threading.Event()
     page = LoginPage(
@@ -176,13 +230,27 @@ def test_requests_per_login_are_limited() -> None:
 
 def test_nonsense_gets_a_clear_answer(world: World, atlas: Trader) -> None:
     headers = {"Authorization": f"Bearer {world.token(atlas.login)}"}
-    for body in (b"", b"{", b"[]", b"null", b'"x"', b"\xff", b'{"a":NaN}', b"[" * 50_000):
+    for body in (
+        b"",
+        b"{",
+        b"[]",
+        b"null",
+        b'"x"',
+        b"\xff",
+        b'{"a":NaN}',
+        b"[" * 50_000,
+    ):
         answer = world.http.post(
-            "/transactions", content=body, headers=headers | {"Content-Type": "application/json"}
+            "/transactions",
+            content=body,
+            headers=headers | {"Content-Type": "application/json"},
         )
-        assert problem(answer) == "invalid"
-    assert problem(atlas.send("GET", "/transactions/not-an-id")) == "invalid"
-    assert problem(atlas.send("GET", "/nowhere")) == "not-found"
+        assert helpers.problem(answer) == "invalid"
+    assert (
+        helpers.problem(atlas.send("GET", "/transactions/not-an-id"))
+        == "invalid"
+    )
+    assert helpers.problem(atlas.send("GET", "/nowhere")) == "not-found"
 
 
 def _encode(data: bytes) -> str:

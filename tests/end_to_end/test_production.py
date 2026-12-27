@@ -1,36 +1,36 @@
-"""The production setup, from the first start through every disaster that it has to survive.
+"""The production setup, from the first start through every disaster.
 
+These are the disasters that it has to survive.
 Runs only when asked for, because it needs two images and several minutes:
 
-    docker build -t transactor:rehearsal .
-    docker build -t transactor-postgres:rehearsal deploy/postgres
-    uv run pytest -m end_to_end -s
+docker build -t transactor:rehearsal .
+docker build -t transactor-postgres:rehearsal deploy/postgres
+uv run pytest -m end_to_end -s
 """
 
-import ssl
-import time
 from collections.abc import Iterator
 from pathlib import Path
+import ssl
+import time
 
 import httpx2
-import pytest
 from pydantic import JsonValue
+import pytest
 
-from tests.connector.kit import ORDER
-from tests.end_to_end.kit import (
-    Machine,
-    Owner,
-    helpers,
-    make_machines,
-    open_connector,
-    start_helpers,
-    wait_until,
-)
+from tests.connector.helpers import ORDER
+from tests.end_to_end import helpers
+from tests.end_to_end.helpers import Machine, Owner
 from transactor.connector.agent import Agent
 from transactor.protocol.amounts import Amount
 from transactor.protocol.api import ChangeAsset, RequestId
 from transactor.protocol.changes import ChangeUnits, GiveMandate
-from transactor.protocol.ids import AccountName, AssetName, RoleName, TemplateName, TransactionId
+from transactor.protocol.ids import (
+    AccountName,
+    AssetName,
+    RoleName,
+    TemplateName,
+    TransactionId,
+)
 
 pytestmark = [pytest.mark.end_to_end, pytest.mark.timeout(1500)]
 MANDATE: dict[str, JsonValue] = {
@@ -48,22 +48,27 @@ def _say(text: str) -> None:
 
 @pytest.fixture
 def machines(tmp_path: Path) -> Iterator[tuple[Machine, Machine]]:
-    first, second = make_machines(tmp_path)
+    first, second = helpers.make_machines(tmp_path)
     try:
-        start_helpers(tmp_path)
+        helpers.start_helpers(tmp_path)
         yield first, second
     finally:
         for machine in (first, second):
-            logs = machine.compose("--profile", "*", "logs", "--timestamps", "--no-color")
+            logs = machine.compose(
+                "--profile", "*", "logs", "--timestamps", "--no-color"
+            )
             (tmp_path / f"{machine.name}.log").write_text(logs)
         for machine in (first, second):
             machine.configure(COMPOSE_PROFILES="main,copy,alerts,operator")
             machine.compose("down", "--volumes", "--timeout", "1")
-        helpers(tmp_path, "down", "--volumes", "--timeout", "1")
+        helpers.helpers(tmp_path, "down", "--volumes", "--timeout", "1")
 
 
 class Market:
-    """A buyer and a seller with their owners, on the machine that runs the exchange."""
+    """A buyer and a seller with their owners.
+
+    They are on the machine that runs the exchange.
+    """
 
     def __init__(self, folder: Path) -> None:
         self._folder = folder
@@ -91,11 +96,14 @@ class Market:
             owner.change(GiveMandate(agent=agent.me.id, mandate=MANDATE))
 
     def connect(self, trust: ssl.SSLContext) -> None:
-        self.buyer = open_connector(self._folder / "buyer", trust)
-        self.seller = open_connector(self._folder / "seller", trust)
+        self.buyer = helpers.open_connector(self._folder / "buyer", trust)
+        self.seller = helpers.open_connector(self._folder / "seller", trust)
 
     def order(self) -> TransactionId:
-        """One sensor, committed by the buyer. Does not wait until it is carried out."""
+        """One sensor, committed by the buyer.
+
+        Does not wait until it is carried out.
+        """
         offer = self.buyer.create(
             RequestId(f"order-{len(self.deals)}"),
             TemplateName("purchase-order"),
@@ -113,12 +121,17 @@ class Market:
         return self.buyer.look(deal).state
 
     def wait_for(self, deal: TransactionId) -> None:
-        wait_until(f"{deal} commits", lambda: self.state(deal) == "committed", 90)
+        helpers.wait_until(
+            f"{deal} commits", lambda: self.state(deal) == "committed", 90
+        )
 
 
 def _calls() -> int:
     """How often the pretend services did something."""
-    addresses = [f"http://localhost:18001/{name}/happened" for name in ("payments", "fulfilment")]
+    addresses = [
+        f"http://localhost:18001/{name}/happened"
+        for name in ("payments", "fulfilment")
+    ]
     return sum(httpx2.get(address).json() for address in addresses)
 
 
@@ -128,11 +141,24 @@ def _start(one: Machine, two: Machine) -> None:
     one.compose("up", "--detach", "--wait", "--wait-timeout", "240", "postgres")
     two.configure(COMPOSE_PROFILES="copy", COPY_OF="postgres-one")
     two.compose("up", "--detach", "--wait", "--wait-timeout", "120")
-    one.compose("up", "--detach", "--wait", "--wait-timeout", "240", "migrate", "api", "caddy")
+    one.compose(
+        "up",
+        "--detach",
+        "--wait",
+        "--wait-timeout",
+        "240",
+        "migrate",
+        "api",
+        "caddy",
+    )
     one.operate("publish")
-    one.operate("add-principal", "--operator", "00000000-0000-4000-8000-000000000001")
+    one.operate(
+        "add-principal", "--operator", "00000000-0000-4000-8000-000000000001"
+    )
     for number in (2, 3):
-        one.operate("add-principal", f"00000000-0000-4000-8000-00000000000{number}")
+        one.operate(
+            "add-principal", f"00000000-0000-4000-8000-00000000000{number}"
+        )
     one.compose("up", "--detach")
 
 
@@ -142,8 +168,11 @@ def _trade(one: Machine, market: Market) -> None:
     kept = market.order()
     market.wait_for(kept)
     market.buyer.receipt(kept)
-    wait_until("numbers", lambda: one.number("transactor_open") == 1)
-    wait_until("a backup", lambda: one.number("transactor_backup_age_seconds") is not None)
+    helpers.wait_until("numbers", lambda: one.number("transactor_open") == 1)
+    helpers.wait_until(
+        "a backup",
+        lambda: one.number("transactor_backup_age_seconds") is not None,
+    )
     assert one.number("transactor_archive_failing") == 0
 
 
@@ -152,26 +181,35 @@ def _lose_the_copy(one: Machine, two: Machine, market: Market) -> None:
     two.compose("stop", "postgres")
     calls = _calls()
     waiting = market.order()
-    wait_until("the alert", lambda: "SecondCopyMissing" in one.firing())
+    helpers.wait_until("the alert", lambda: "SecondCopyMissing" in one.firing())
     assert market.state(waiting) == "committing"
     assert _calls() == calls
     two.compose("start", "postgres")
     market.wait_for(waiting)
-    wait_until("no alert", lambda: "SecondCopyMissing" not in one.firing())
+    helpers.wait_until(
+        "no alert", lambda: "SecondCopyMissing" not in one.firing()
+    )
 
 
 def _lose_the_main_machine(one: Machine, two: Machine, market: Market) -> None:
-    _say("The main machine dies in the middle of a deal: the second one takes over")
+    _say(
+        "The main machine dies in the middle of a deal: the second one takes"
+        " over"
+    )
     halfway = market.order()
     one.compose("kill")
-    two.compose("exec", "-T", "postgres", "gosu", "postgres", "pg_ctl", "promote")
+    two.compose(
+        "exec", "-T", "postgres", "gosu", "postgres", "pg_ctl", "promote"
+    )
     two.configure(COMPOSE_PROFILES="main,alerts")
-    two.compose("up", "--detach", "--wait", "--wait-timeout", "240", "api", "caddy")
+    two.compose(
+        "up", "--detach", "--wait", "--wait-timeout", "240", "api", "caddy"
+    )
     two.compose("up", "--detach")
     market.connect(two.trust())
     with pytest.raises(Exception, match="restored"):
         market.order()
-    wait_until("the alert", lambda: "ExchangeClosed" in two.firing())
+    helpers.wait_until("the alert", lambda: "ExchangeClosed" in two.firing())
 
     _say("The dead machine comes back as the new second copy")
     one.configure(COMPOSE_PROFILES="main,alerts")
@@ -190,7 +228,10 @@ def _lose_the_main_machine(one: Machine, two: Machine, market: Market) -> None:
 
 def _lose_everything(one: Machine, two: Machine, market: Market) -> None:
     _say("Both machines are lost: restore the backup")
-    wait_until("a backup", lambda: two.number("transactor_backup_age_seconds") is not None)
+    helpers.wait_until(
+        "a backup",
+        lambda: two.number("transactor_backup_age_seconds") is not None,
+    )
     lost = market.order()
     market.wait_for(lost)
     market.buyer.receipt(lost)
@@ -201,7 +242,9 @@ def _lose_everything(one: Machine, two: Machine, market: Market) -> None:
     for machine in (one, two):
         machine.compose("down", "--volumes")
     two.compose("run", "--rm", "-T", "postgres", "restore")
-    two.compose("up", "--detach", "--wait", "--wait-timeout", "240", "api", "caddy")
+    two.compose(
+        "up", "--detach", "--wait", "--wait-timeout", "240", "api", "caddy"
+    )
     two.compose("up", "--detach")
     one.compose("up", "--detach", "--wait", "--wait-timeout", "120")
     market.connect(two.trust())
@@ -218,7 +261,9 @@ def _lose_everything(one: Machine, two: Machine, market: Market) -> None:
     two.operate("check-log")
 
 
-def test_every_disaster(machines: tuple[Machine, Machine], tmp_path: Path) -> None:
+def test_every_disaster(
+    machines: tuple[Machine, Machine], tmp_path: Path
+) -> None:
     one, two = machines
     market = Market(tmp_path)
     _start(one, two)

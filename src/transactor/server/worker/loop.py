@@ -1,28 +1,29 @@
 """Takes jobs one by one, and never sends a call that it did not save first."""
 
-import threading
-import time
 from collections import Counter
 from collections.abc import Callable, Mapping
 from contextlib import suppress
 from datetime import timedelta
+import threading
+import time
 
-import structlog
 from opentelemetry import metrics, trace
 from sqlalchemy.exc import SQLAlchemyError
+import structlog
 
 from transactor.core.effects import Answer, Unknown
 from transactor.protocol.ids import ServiceName
 from transactor.server.exchange import Exchange
 from transactor.server.operations import agreements, effects, erasure, recovery
-from transactor.server.storage import history, jobs
+from transactor.server.storage import jobs, recovery_mode
 from transactor.server.storage.jobs import Job
 from transactor.server.storage.recovery_list import RecoveryList
 from transactor.server.worker.adapters import Adapter, OutsideCall
-from transactor.server.worker.watch import Watch
+from transactor.server.worker.metrics import Metrics
 
+# How much longer than its longest call a worker keeps a job, to save the
+# answer.
 _MARGIN = timedelta(seconds=30)
-"""How much longer than its longest call a worker keeps a job, to save the answer."""
 _TRY_SAVING_AGAIN = (0.2, 1.0, 3.0, 5.0)
 _LOOK_FOR_JOBS = 1.0
 _LOOK_FOR_EXPIRED = 5.0
@@ -52,7 +53,7 @@ class Worker:
         self._adapters = adapters
         self._threads = threads
         self._recovery_list = recovery_list
-        self._watch = Watch(exchange, has_list=recovery_list is not None)
+        self._metrics = Metrics(exchange, has_list=recovery_list is not None)
         # One service that hangs must never keep every thread busy.
         self._most_per_service = max(1, threads // 2)
         self._busy: Counter[ServiceName] = Counter()
@@ -65,9 +66,15 @@ class Worker:
             return False
         try:
             with (
-                structlog.contextvars.bound_contextvars(transaction=job.transaction),
+                structlog.contextvars.bound_contextvars(
+                    transaction=job.transaction
+                ),
                 _tracer.start_as_current_span(
-                    "step", attributes={"transaction": job.transaction, "service": job.service}
+                    "step",
+                    attributes={
+                        "transaction": job.transaction,
+                        "service": job.service,
+                    },
                 ),
             ):
                 if effects.can_do(self._exchange, job, self._adapters):
@@ -79,12 +86,16 @@ class Worker:
 
     def _take(self) -> Job | None:
         with self._choosing:
-            full = [name for name, count in self._busy.items() if count >= self._most_per_service]
+            full = [
+                name
+                for name, count in self._busy.items()
+                if count >= self._most_per_service
+            ]
             now = self._exchange.clock()
             job = self._exchange.database.run(
                 lambda connection: (
                     jobs.take(connection, now, now + _MARGIN, but_not=full)
-                    if history.mode(connection) is history.Mode.OPEN
+                    if recovery_mode.mode(connection) is recovery_mode.Mode.OPEN
                     else None
                 )
             )
@@ -93,7 +104,8 @@ class Worker:
             return job
 
     def _work_on(self, job: Job, adapter: Adapter) -> None:
-        # If the second copy is away, stop here, while the step still counts as never sent.
+        # If the second copy is away, stop here, while the step still counts as
+        # never sent.
         self._exchange.database.wait_for_copy()
         found = effects.start(self._exchange, job)
         if found is None:
@@ -103,27 +115,42 @@ class Worker:
         if sent_before:
             if not self._hold(job, adapter.service.longest_call + _MARGIN):
                 return
-            if not self._record(job, _ask(adapter.look_up, call, job.service), adapter):
+            if not self._record(
+                job, _ask(adapter.look_up, call, job.service), adapter
+            ):
                 return
-        # If the main database is lost right after the call, the copy still knows about it.
+        # If the main database is lost right after the call, the copy still
+        # knows about it.
         self._exchange.database.wait_for_copy()
-        # The last check before a call that moves money or goods. Waiting may have taken long,
-        # and the call must end before anyone else can take the job.
+        # The last check before a call that moves money or goods. Waiting may
+        # have taken long, and the call must end before anyone else can take the
+        # job.
         if self._hold(job, adapter.service.longest_call + _MARGIN):
             self._record(job, _ask(adapter.send, call, job.service), adapter)
         else:
             _log.warning("another worker has taken over, so nothing was sent")
 
     def _hold(self, job: Job, duration: timedelta) -> bool:
-        """Nobody else gets the job for this long. False if someone already has it."""
+        """Nobody else gets the job for this long.
+
+        False if someone already has it.
+        """
         until = self._exchange.clock() + duration
-        return self._exchange.database.run(lambda connection: jobs.keep(connection, job, until))
+        return self._exchange.database.run(
+            lambda connection: jobs.keep(connection, job, until)
+        )
 
     def _record(self, job: Job, answer: Answer, adapter: Adapter) -> bool:
-        """Tries for a while, because the answer may be the only proof of what happened."""
+        """Save what the service answered. True if the call must be sent again.
+
+        Tries for a while, because the answer may be the only proof of what
+        happened.
+        """
         for pause in _TRY_SAVING_AGAIN:
             try:
-                return effects.record(self._exchange, job, answer, adapter.service)
+                return effects.record(
+                    self._exchange, job, answer, adapter.service
+                )
             except SQLAlchemyError:
                 _log.exception("could not save an answer yet")
                 time.sleep(pause)
@@ -133,24 +160,32 @@ class Worker:
         """Work until told to stop, then finish the current steps."""
         wake = threading.Event()
         workers = [
-            threading.Thread(target=self._keep_working, args=(stop, wake), name=f"worker-{number}")
+            threading.Thread(
+                target=self._keep_working,
+                args=(stop, wake),
+                name=f"worker-{number}",
+            )
             for number in range(self._threads)
         ]
         upkeep = [
-            threading.Thread(target=_repeat, args=(stop, every, action), name=action.__name__)
+            threading.Thread(
+                target=_repeat, args=(stop, every, action), name=action.__name__
+            )
             for every, action in (
                 (_LOOK_FOR_EXPIRED, self._expire),
                 (_WRITE_LIST, self._write_recovery_list),
                 (_ERASE, self._erase),
-                (_MEASURE, self._watch.measure),
+                (_MEASURE, self._metrics.measure),
             )
         ]
         for thread in (*workers, *upkeep):
             thread.start()
         while not stop.is_set():
             try:
-                jobs.listen(self._exchange.database, wake.set, lambda: not stop.is_set())
-            except Exception:
+                jobs.listen(
+                    self._exchange.database, wake.set, lambda: not stop.is_set()
+                )
+            except Exception:  # noqa: BLE001
                 # Jobs are still found, only up to a second later.
                 _log.exception("cannot listen for jobs")
                 stop.wait(_AFTER_ERROR)
@@ -158,12 +193,15 @@ class Worker:
         for thread in (*workers, *upkeep):
             thread.join()
 
-    def _keep_working(self, stop: threading.Event, wake: threading.Event) -> None:
+    def _keep_working(
+        self, stop: threading.Event, wake: threading.Event
+    ) -> None:
         while not stop.is_set():
             try:
                 busy = self.work_once()
-            except Exception:
-                # Nothing is lost: the job is due again when our time with it is over.
+            except Exception:  # noqa: BLE001
+                # Nothing is lost: the job is due again when our time with it is
+                # over.
                 _log.exception("a step failed")
                 stop.wait(_AFTER_ERROR)
                 continue
@@ -181,26 +219,31 @@ class Worker:
 
     def _write_recovery_list(self) -> None:
         if self._recovery_list is not None:
-            with suppress(history.ClosedError):  # `Watch` already says so, less often.
+            # `Metrics` already says that it is closed, less often.
+            with suppress(recovery_mode.ClosedError):
                 self._recovery_list.catch_up(self._exchange.database)
-                self._watch.list_written()
+                self._metrics.list_written()
 
 
-def _repeat(stop: threading.Event, every: float, action: Callable[[], object]) -> None:
+def _repeat(
+    stop: threading.Event, every: float, action: Callable[[], object]
+) -> None:
     while not stop.wait(every):
         try:
             action()
-        except Exception:
+        except Exception:  # noqa: BLE001, one failure must not end the upkeep
             _log.exception("upkeep failed", action=action.__name__)
 
 
 def _ask(
-    action: Callable[[OutsideCall], Answer], call: OutsideCall, service: ServiceName
+    action: Callable[[OutsideCall], Answer],
+    call: OutsideCall,
+    service: ServiceName,
 ) -> Answer:
     try:
         with _tracer.start_as_current_span(f"{service} {action.__name__}"):
             answer = action(call)
-    except Exception:
+    except Exception:  # noqa: BLE001
         # A mistake in an adapter tells us nothing about what the service did.
         _log.exception("an adapter failed")
         answer = Unknown()

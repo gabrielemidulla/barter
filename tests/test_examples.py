@@ -1,9 +1,9 @@
 """The examples in the documentation still work."""
 
 from examples import event_ticket, first_order
-from transactor.core.template import has_personal_data
-from transactor.simulation.services import Fault
-from transactor.simulation.template_kit import problems
+from transactor.core import template
+from transactor.simulation import template_checker
+from transactor.simulation.fake_services import Fault
 
 
 def test_the_first_order() -> None:
@@ -12,5 +12,5 @@ def test_the_first_order() -> None:
 
 
 def test_a_template_of_your_own() -> None:
-    assert problems(event_ticket.TICKET) == []
-    assert has_personal_data(event_ticket.TicketTerms)
+    assert template_checker.problems(event_ticket.TICKET) == []
+    assert template.has_personal_data(event_ticket.TicketTerms)

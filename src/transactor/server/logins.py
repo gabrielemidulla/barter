@@ -1,14 +1,17 @@
-"""Checks access tokens. The login provider creates them; the exchange never sees a password."""
+"""Checks access tokens.
+
+The login provider creates them; the exchange never sees a password.
+"""
 
 import base64
-import hashlib
-import math
-import secrets
-import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
+import hashlib
+import math
+import secrets
 from threading import BoundedSemaphore, Lock
+import time
 from typing import Any
 from urllib.parse import urlencode
 
@@ -23,8 +26,8 @@ _FRESH = timedelta(minutes=5)
 _KEEP_KEYS = 3600
 _ASK_AGAIN = 30
 _AFTER_FAILURE = 2
+# Anyone can cause these calls, so they must not keep every thread busy.
 _WASTE_AT_ONCE = 4
-"""Anyone can cause these calls, so they must not keep every thread busy."""
 
 
 class LoginError(Exception):
@@ -37,13 +40,24 @@ class ProviderError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class Login:
+    """Who an accepted access token stands for.
+
+    Attributes:
+        subject: The login provider's ID for the person or program.
+        fresh: The person entered their login in the last few minutes.
+            Sensitive changes need this.
+    """
+
     subject: str
     fresh: bool
-    """The person entered their login in the last few minutes. Sensitive changes need this."""
 
 
 class Logins:
-    def __init__(self, issuer: str, audience: str, keys: Callable[[bool], KeySet]) -> None:
+    """Checks the access tokens that one login provider creates."""
+
+    def __init__(
+        self, issuer: str, audience: str, keys: Callable[[bool], KeySet]
+    ) -> None:
         self._keys = keys
         self._claims = jwt.JWTClaimsRegistry(
             leeway=_LEEWAY,
@@ -54,6 +68,12 @@ class Logins:
         )
 
     def check(self, token: str) -> Login:
+        """Check the token's signature, issuer, audience and expiry.
+
+        Raises:
+            LoginError: The token is not valid, or names nobody.
+            ProviderError: The provider's keys cannot be read.
+        """
         try:
             claims = self._decode(token)
             self._claims.validate(claims)
@@ -70,14 +90,21 @@ class Logins:
 
     def _decode(self, token: str) -> dict[str, Any]:
         try:
-            return jwt.decode(token, self._keys(False), algorithms=_ALGORITHMS).claims
+            return jwt.decode(
+                token, self._keys(False), algorithms=_ALGORITHMS
+            ).claims
         except (JoseError, ValueError):
             # The provider may have started using a new key.
-            return jwt.decode(token, self._keys(True), algorithms=_ALGORITHMS).claims
+            return jwt.decode(
+                token, self._keys(True), algorithms=_ALGORITHMS
+            ).claims
 
 
 class PublishedKeys:
-    """The login provider's public keys, read from its website and kept for an hour."""
+    """The login provider's public keys, from its website.
+
+    They are kept for an hour.
+    """
 
     def __init__(self, url: str) -> None:
         self._url = url
@@ -86,6 +113,18 @@ class PublishedKeys:
         self._asked_at = -math.inf
 
     def __call__(self, again: bool) -> KeySet:
+        """Return the keys, asking the website if they may be too old.
+
+        Only one thread asks at a time. The others go on with the old keys.
+
+        Args:
+            again: Ask again soon, not only after an hour. For a token that the
+                keys we have do not fit.
+
+        Raises:
+            ProviderError: There are no keys yet and the provider does not
+                answer.
+        """
         found = self._found
         age = time.monotonic() - self._asked_at
         if found is not None and age <= (_ASK_AGAIN if again else _KEEP_KEYS):
@@ -95,29 +134,38 @@ class PublishedKeys:
             assert found is not None  # noqa: S101
             return found
         try:
-            if self._found is None and time.monotonic() - self._asked_at < _AFTER_FAILURE:
-                raise ProviderError("the login provider did not answer a moment ago")
+            if (
+                self._found is None
+                and time.monotonic() - self._asked_at < _AFTER_FAILURE
+            ):
+                raise ProviderError(
+                    "the login provider did not answer a moment ago"
+                )
             if self._found is found:
                 self._asked_at = time.monotonic()
                 self._found = self._ask()
         except (httpx2.HTTPError, JoseError, ValueError) as error:
             if found is None:
-                raise ProviderError("the login provider does not answer") from error
+                raise ProviderError(
+                    "the login provider does not answer"
+                ) from error
         finally:
             self._lock.release()
         assert self._found is not None  # noqa: S101
         return self._found
 
     def _ask(self) -> KeySet:
-        return KeySet.import_key_set(httpx2.get(self._url, timeout=5).raise_for_status().json())
+        return KeySet.import_key_set(
+            httpx2.get(self._url, timeout=5).raise_for_status().json()
+        )
 
 
 @dataclass(frozen=True, slots=True)
 class LoginPage:
     """Sends an owner's browser to the login provider, and learns who came back.
 
-    The access token goes straight from the provider to the exchange. The owner's own machine
-    never holds it, so an agent running there cannot use it.
+    The access token goes straight from the provider to the exchange. The
+    owner's own machine never holds it, so an agent running there cannot use it.
     """
 
     address: str
@@ -131,9 +179,16 @@ class LoginPage:
 
     @property
     def return_to(self) -> str:
+        """Where the provider sends the browser back to."""
         return f"{self.public_url.rstrip('/')}/confirm/login"
 
     def link(self, state: str, verifier: str) -> str:
+        """The provider's address that starts one login, with PKCE.
+
+        Args:
+            state: Comes back unchanged with the answer.
+            verifier: A secret that `finish` needs for the same login.
+        """
         challenge = hashlib.sha256(verifier.encode()).digest()
         return f"{self.address}?" + urlencode(
             {
@@ -142,7 +197,9 @@ class LoginPage:
                 "redirect_uri": self.return_to,
                 "scope": "openid",
                 "state": state,
-                "code_challenge": base64.urlsafe_b64encode(challenge).rstrip(b"=").decode(),
+                "code_challenge": (
+                    base64.urlsafe_b64encode(challenge).rstrip(b"=").decode()
+                ),
                 "code_challenge_method": "S256",
                 # Ask for the password even if the browser is already logged in.
                 "prompt": "login",
@@ -151,7 +208,10 @@ class LoginPage:
         )
 
     def waste(self, code: str) -> None:
-        """Make a code useless. It works once, and the provider sees that the verifier is wrong."""
+        """Make a code useless.
+
+        It works once, and the provider sees that the verifier is wrong.
+        """
         if code and self._wasting.acquire(blocking=False):
             try:
                 self.finish(code, secrets.token_urlsafe(48))
@@ -161,7 +221,12 @@ class LoginPage:
                 self._wasting.release()
 
     def finish(self, code: str, verifier: str) -> str:
-        """The access token of whoever logged in."""
+        """Trade the code for the access token of whoever logged in.
+
+        Raises:
+            LoginError: The provider refused the code.
+            ProviderError: The provider does not answer, or sends no token.
+        """
         form = {
             "grant_type": "authorization_code",
             "client_id": self.client,

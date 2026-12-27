@@ -7,7 +7,7 @@ from sqlalchemy import Connection
 from transactor.protocol.api import News, NewsMark
 from transactor.protocol.ids import AgentId
 from transactor.server.exchange import Exchange
-from transactor.server.operations.agreements import describe
+from transactor.server.operations import agreements
 from transactor.server.storage import deals, messages, news
 from transactor.server.storage.news import Mark
 
@@ -16,7 +16,11 @@ _RECENTLY = timedelta(days=7)
 
 
 def read(exchange: Exchange, agent: AgentId, after: NewsMark | None) -> News:
-    """Without a mark, or with one from before a restore: whatever may still matter."""
+    """What others did since the mark.
+
+    Without a mark, or with one from before a restore: whatever may still
+    matter.
+    """
 
     def work(connection: Connection) -> News:
         now = news.now(connection)
@@ -39,7 +43,10 @@ def read(exchange: Exchange, agent: AgentId, after: NewsMark | None) -> News:
             received[-1][0] if received else start.message,
         )
         return News(
-            deals=tuple(describe(connection, agent, state) for _, state in changed),
+            deals=tuple(
+                agreements.describe(connection, agent, state)
+                for _, state in changed
+            ),
             messages=tuple(info for _, info in received),
             more=_AT_ONCE in (len(changed), len(received)),
             mark=NewsMark(".".join(map(str, mark))),

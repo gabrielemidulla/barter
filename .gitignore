@@ -11,4 +11,4 @@ dist/
 deploy/.env
 deploy/exchange.env
 deploy/secrets/
-trial-results/
+eval-results/

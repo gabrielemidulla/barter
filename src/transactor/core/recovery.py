@@ -1,10 +1,12 @@
 """Entering a deal again that its receipt proves, after a backup was restored.
 
-A receipt always wins over what the backup says, because the exchange itself signed it later.
+A receipt always wins over what the backup says, because the exchange itself
+signed it later.
 """
 
 from collections.abc import Sequence
 
+from transactor.core import transitions
 from transactor.core.deal import Deal
 from transactor.core.ledger import Change, Hold, Release
 from transactor.core.states import (
@@ -20,15 +22,24 @@ from transactor.core.states import (
     Stuck,
     Transaction,
 )
-from transactor.core.transitions import transfers
 from transactor.protocol.receipts import Outcome, Receipt
 
 
-def ended_as(receipt: Receipt, deal: Deal, references: Sequence[str | None]) -> Ended:
-    """`references` are what the services call each step, as far as they still say."""
+def ended_as(
+    receipt: Receipt, deal: Deal, references: Sequence[str | None]
+) -> Ended:
+    """The ended state that a receipt proves.
+
+    Args:
+        receipt: The receipt of the deal.
+        deal: The deal that the receipt is about.
+        references: What the services call each step, as far as they still say.
+    """
     match receipt.outcome:
         case Outcome.CANCELLED:
-            return Cancelled(deal, receipt.signatures, receipt.reason or "", receipt.ended_at)
+            return Cancelled(
+                deal, receipt.signatures, receipt.reason or "", receipt.ended_at
+            )
         case Outcome.ROLLED_BACK:
             return RolledBack(deal, receipt.signatures, (), receipt.ended_at)
         case Outcome.COMMITTED:
@@ -43,23 +54,39 @@ def ended_as(receipt: Receipt, deal: Deal, references: Sequence[str | None]) -> 
                 )
                 for call, reference in enumerate(references)
             )
-            return Committed(deal, receipt.signatures, results, receipt.ended_at)
+            return Committed(
+                deal, receipt.signatures, results, receipt.ended_at
+            )
 
 
-def missing_changes(before: Transaction | None, after: Ended) -> tuple[Change, ...]:
-    """What the ledger needs to get from the backup's state to the real one.
+def missing_changes(
+    before: Transaction | None, after: Ended
+) -> tuple[Change, ...]:
+    """The ledger changes from the backup's state to the real one.
 
-    Raises ValueError if both cannot be true.
+    Args:
+        before: The deal as the backup has it, or None if it does not.
+        after: The deal as the receipt says it ended.
+
+    Raises:
+        ValueError: Both cannot be true.
     """
-    holds = tuple(Hold(h.asset, h.source, h.quantity) for h in after.deal.plan.holds)
+    holds = tuple(
+        Hold(h.asset, h.source, h.quantity) for h in after.deal.plan.holds
+    )
     match before, after:
         case None | Draft() | Proposed() | Accepted(), Committed():
-            return (*holds, *transfers(after.deal))
+            return (*holds, *transitions.transfers(after.deal))
         case Committing() | Stuck(), Committed():
-            return transfers(after.deal)
+            return transitions.transfers(after.deal)
         case Committing() | Stuck(), RolledBack():
             return tuple(Release(h.asset, h.account, h.quantity) for h in holds)
-        case None | Draft() | Proposed() | Accepted(), Cancelled() | RolledBack():
+        case (
+            None | Draft() | Proposed() | Accepted(),
+            Cancelled() | RolledBack(),
+        ):
             return ()
         case _:
-            raise ValueError("the receipt and the database say that it ended differently")
+            raise ValueError(
+                "the receipt and the database say that it ended differently"
+            )

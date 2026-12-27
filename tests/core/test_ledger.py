@@ -18,20 +18,31 @@ from transactor.protocol.ids import AssetName, PrincipalId, TransactionId
 
 NOVA, ATLAS = PrincipalId("prn_nova"), PrincipalId("prn_atlas")
 STOCK = AssetId(issuer=NOVA, name=AssetName("sensor"))
-SHELF, OTHER = AccountId(owner=NOVA, name=MAIN), AccountId(owner=ATLAS, name=MAIN)
+SHELF, OTHER = (
+    AccountId(owner=NOVA, name=MAIN),
+    AccountId(owner=ATLAS, name=MAIN),
+)
 TEN = Amount(10)
 
 
 def test_held_units_cannot_be_removed() -> None:
-    ledger = Ledger().apply([Issue(STOCK, SHELF, TEN), Hold(STOCK, SHELF, Amount(4))])
+    ledger = Ledger().apply(
+        [Issue(STOCK, SHELF, TEN), Hold(STOCK, SHELF, Amount(4))]
+    )
     with pytest.raises(NotEnoughError):
         ledger.apply([Remove(STOCK, SHELF, Amount(7))])
-    assert ledger.apply([Remove(STOCK, SHELF, Amount(6))]).balance(SHELF, STOCK).total == Amount(4)
+    assert ledger.apply([Remove(STOCK, SHELF, Amount(6))]).balance(
+        SHELF, STOCK
+    ).total == Amount(4)
 
 
 def test_an_issuer_cannot_take_units_from_others() -> None:
     ledger = Ledger().apply(
-        [Issue(STOCK, SHELF, TEN), Hold(STOCK, SHELF, TEN), Transfer(STOCK, SHELF, OTHER, TEN)]
+        [
+            Issue(STOCK, SHELF, TEN),
+            Hold(STOCK, SHELF, TEN),
+            Transfer(STOCK, SHELF, OTHER, TEN),
+        ]
     )
     with pytest.raises(LedgerError, match="own accounts"):
         ledger.apply([Remove(STOCK, OTHER, TEN)])

@@ -1,33 +1,41 @@
-"""Killing or freezing a worker at any point loses nothing and repeats nothing."""
+"""Killing or freezing a worker loses and repeats nothing.
 
-import threading
-import time
+This holds at any point.
+"""
+
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
+import threading
+import time
 from typing import Any
 
 import pytest
 from sqlalchemy import Connection, create_engine, text
 from sqlalchemy.exc import OperationalError
 
-from tests.server.kit import ADDRESSES, FULFILMENT, PAYMENTS, Trader, World, ok, problem, together
+from tests.server import helpers
+from tests.server.helpers import ADDRESSES, FULFILMENT, PAYMENTS, Trader, World
 from transactor.core.effects import Answer, Service
 from transactor.protocol.ids import TransactionId
-from transactor.server.library import Library
+from transactor.server.errors import ProblemError
 from transactor.server.operations import agreements, effects
-from transactor.server.problems import ProblemError
 from transactor.server.storage import jobs
 from transactor.server.storage.database import Database
+from transactor.server.template_library import Library
 from transactor.server.worker.adapters import Adapter, OutsideCall
 from transactor.server.worker.loop import Worker
-from transactor.simulation.services import FakeService, Fault
+from transactor.simulation.fake_services import FakeService, Fault
 from transactor.templates.purchase_order import PurchaseOrder
 
 LEASE = timedelta(seconds=36)
 """Longer than any worker keeps a job without saying so."""
-NO_REPEATS = Service(can_look_up=True, recognises_repeats=False, longest_call=timedelta(seconds=5))
+NO_REPEATS = Service(
+    can_look_up=True,
+    recognises_repeats=False,
+    longest_call=timedelta(seconds=5),
+)
 
 
 @dataclass
@@ -37,8 +45,12 @@ class Shop:
     world: World
     atlas: Trader
     nova: Trader
-    payments: FakeService = field(default_factory=lambda: FakeService("payments"))
-    fulfilment: FakeService = field(default_factory=lambda: FakeService("fulfilment"))
+    payments: FakeService = field(
+        default_factory=lambda: FakeService("payments")
+    )
+    fulfilment: FakeService = field(
+        default_factory=lambda: FakeService("fulfilment")
+    )
 
     def worker(self, threads: int = 8) -> Worker:
         services = {PAYMENTS: self.payments, FULFILMENT: self.fulfilment}
@@ -46,11 +58,16 @@ class Shop:
 
     def commit(self, quantity: str = "1") -> Any:
         deal = self.world.accepted(self.atlas, self.nova, quantity=quantity)
-        assert ok(self.atlas.commit(deal)).json()["state"] == "committing"
+        assert (
+            helpers.ok(self.atlas.commit(deal)).json()["state"] == "committing"
+        )
         return deal
 
     def finish(self, worker: Worker | None = None) -> None:
-        """Work until nothing is left to do, letting time pass when there is a wait."""
+        """Work until nothing is left to do.
+
+        Time passes when there is a wait.
+        """
         worker = worker or self.worker()
         for _ in range(400):
             if not worker.work_once():
@@ -65,7 +82,9 @@ class Shop:
         calls = [*self.payments.happened, *self.fulfilment.happened]
         keys = _keys(state)
         return Counter(
-            ("undo " if call.undo else "") + call.operation for call in calls if call.key in keys
+            ("undo " if call.undo else "") + call.operation
+            for call in calls
+            if call.key in keys
         )
 
 
@@ -77,12 +96,16 @@ def _waiting_jobs(connection: Connection) -> int:
 
 def _keys(deal: Any) -> set[str]:
     from transactor.core import effects as fx  # noqa: PLC0415
-    from transactor.protocol.canonical import canonical_json  # noqa: PLC0415
+    from transactor.protocol import canonical  # noqa: PLC0415
     from transactor.protocol.envelope import Envelope  # noqa: PLC0415
 
-    envelope = Envelope.model_validate_json(canonical_json(deal["envelope"]))
+    envelope = Envelope.model_validate_json(
+        canonical.canonical_json(deal["envelope"])
+    )
     return {
-        fx.repeat_key(envelope, fx.Step(call, undo)) for call in range(2) for undo in (False, True)
+        fx.repeat_key(envelope, fx.Step(call, undo))
+        for call in range(2)
+        for undo in (False, True)
     }
 
 
@@ -100,25 +123,27 @@ def test_a_purchase_order_and_its_refund(shop: Shop) -> None:
     assert atlas.balance("budget-eur") == ("3650", "0")
     assert atlas.balance("budget-eur", "spent") == ("1350", "0")
     assert nova.balance("sensor", "sold") == ("50", "0")
-    ok(atlas.send("GET", f"/transactions/{deal['id']}/receipt"))
+    helpers.ok(atlas.send("GET", f"/transactions/{deal['id']}/receipt"))
 
     def refund(quantity: str, amount: str) -> Any:
         terms = {"quantity": quantity, "amount": amount}
         link = {"kind": "reverses", "transaction": deal["id"]}
-        back = ok(nova.draft("refund", terms, others={"buyer": atlas.id}, link=link)).json()
+        back = helpers.ok(
+            nova.draft("refund", terms, others={"buyer": atlas.id}, link=link)
+        ).json()
         return back, nova.propose(back)
 
     back, proposed = refund("50", "1350")
-    ok(proposed)
-    ok(atlas.accept(back))
-    ok(nova.commit(back))
+    helpers.ok(proposed)
+    helpers.ok(atlas.accept(back))
+    helpers.ok(nova.commit(back))
     shop.finish()
     assert nova.state(back) == "committed"
     assert shop.payments.happened[-1].request["payment"] == "payments_1"
     assert atlas.balance("budget-eur") == ("5000", "0")
     assert nova.balance("sensor") == ("100", "0")
     _, again = refund("0", "1")
-    assert problem(again) == "linked-deal-does-not-allow-it"
+    assert helpers.problem(again) == "linked-deal-does-not-allow-it"
 
 
 def test_a_failed_shipment_gives_everything_back(shop: Shop) -> None:
@@ -134,7 +159,9 @@ def test_a_failed_shipment_gives_everything_back(shop: Shop) -> None:
     assert shop.nova.balance("sensor") == ("100", "0")
 
 
-@pytest.mark.parametrize("fault", [Fault.LOSE_CALL, Fault.LOSE_ANSWER, Fault.TAKE_TIME])
+@pytest.mark.parametrize(
+    "fault", [Fault.LOSE_CALL, Fault.LOSE_ANSWER, Fault.TAKE_TIME]
+)
 def test_a_bad_connection_repeats_nothing(shop: Shop, fault: Fault) -> None:
     shop.payments.faults.append(fault)
     shop.fulfilment.faults.append(fault)
@@ -221,22 +248,36 @@ SCENARIOS: dict[str, tuple[Fault | None, Fault | None, str, dict[str, int]]] = {
         "committed",
         {"charge": 1, "ship": 1},
     ),
-    "a call is lost": (Fault.LOSE_CALL, None, "committed", {"charge": 1, "ship": 1}),
-    "shipping fails": (None, Fault.FAIL, "rolled-back", {"charge": 1, "undo charge": 1}),
+    "a call is lost": (
+        Fault.LOSE_CALL,
+        None,
+        "committed",
+        {"charge": 1, "ship": 1},
+    ),
+    "shipping fails": (
+        None,
+        Fault.FAIL,
+        "rolled-back",
+        {"charge": 1, "undo charge": 1},
+    ),
 }
 
 
 @pytest.mark.parametrize("scenario", SCENARIOS)
 @pytest.mark.parametrize("how", ["killed", "frozen", "frozen for one step"])
-def test_a_worker_stopped_at_any_point(shop: Shop, how: str, scenario: str) -> None:
+def test_a_worker_stopped_at_any_point(
+    shop: Shop, how: str, scenario: str
+) -> None:
     charge, ship, expected, outside = SCENARIOS[scenario]
-    ok(shop.nova.owner.issue("sensor", "1000"))
-    ok(shop.atlas.owner.issue("budget-eur", "50000"))
+    helpers.ok(shop.nova.owner.issue("sensor", "1000"))
+    helpers.ok(shop.atlas.owner.issue("budget-eur", "50000"))
     shop.atlas.owner.give_mandate(
-        shop.atlas, limits=[{"currency": "EUR", "per_deal": "1500", "per_period": "90000"}]
+        shop.atlas,
+        limits=[{"currency": "EUR", "per_deal": "1500", "per_period": "90000"}],
     )
     shop.nova.owner.give_mandate(
-        shop.nova, limits=[{"currency": "EUR", "per_deal": "1500", "per_period": "90000"}]
+        shop.nova,
+        limits=[{"currency": "EUR", "per_deal": "1500", "per_period": "90000"}],
     )
 
     def let_another_worker_go_on() -> None:
@@ -244,7 +285,8 @@ def test_a_worker_stopped_at_any_point(shop: Shop, how: str, scenario: str) -> N
         if how == "frozen":
             shop.finish()
         else:
-            # The deal is still committing, but at a later step than the frozen worker thinks.
+            # The deal is still committing, but at a later step than the frozen
+            # worker thinks.
             shop.worker().work_once()
 
     point = 0
@@ -255,7 +297,9 @@ def test_a_worker_stopped_at_any_point(shop: Shop, how: str, scenario: str) -> N
         if ship:
             shop.fulfilment.faults.append(ship)
         deal = shop.commit()
-        trap = Trap(point, _die if how == "killed" else let_another_worker_go_on)
+        trap = Trap(
+            point, _die if how == "killed" else let_another_worker_go_on
+        )
         worker = _trapped(shop, trap)
         try:
             shop.finish(worker)
@@ -272,7 +316,9 @@ def test_a_worker_stopped_at_any_point(shop: Shop, how: str, scenario: str) -> N
 
 
 @pytest.mark.parametrize("how", ["killed", "frozen"])
-def test_a_service_without_repeat_keys_is_never_called_twice(shop: Shop, how: str) -> None:
+def test_a_service_without_repeat_keys_is_never_called_twice(
+    shop: Shop, how: str
+) -> None:
     """When we cannot know, the deal waits for a person."""
     shop.payments.abilities = NO_REPEATS
 
@@ -283,7 +329,10 @@ def test_a_service_without_repeat_keys_is_never_called_twice(shop: Shop, how: st
     seen: Counter[str] = Counter()
     for point in range(1, 25):
         deal = shop.commit()
-        worker = _trapped(shop, Trap(point, _die if how == "killed" else let_another_worker_finish))
+        worker = _trapped(
+            shop,
+            Trap(point, _die if how == "killed" else let_another_worker_finish),
+        )
         try:
             shop.finish(worker)
         except Killed:
@@ -324,7 +373,8 @@ def test_a_new_job_wakes_the_worker_at_once(shop: Shop) -> None:
     woken, stop = threading.Event(), threading.Event()
     database = shop.world.exchange.database
     thread = threading.Thread(
-        target=jobs.listen, args=(database, woken.set, lambda: not stop.is_set())
+        target=jobs.listen,
+        args=(database, woken.set, lambda: not stop.is_set()),
     )
     thread.start()
     time.sleep(0.3)
@@ -340,16 +390,24 @@ def test_many_workers_share_the_work(shop: Shop) -> None:
     deals = [shop.commit() for _ in range(12)]
     stop = threading.Event()
     workers = [shop.worker(threads=3) for _ in range(3)]
-    threads = [threading.Thread(target=worker.run, args=(stop,)) for worker in workers]
+    threads = [
+        threading.Thread(target=worker.run, args=(stop,)) for worker in workers
+    ]
     for thread in threads:
         thread.start()
     deadline = time.monotonic() + 20
-    while shop.world.exchange.database.run(_waiting_jobs) and time.monotonic() < deadline:
+    while (
+        shop.world.exchange.database.run(_waiting_jobs)
+        and time.monotonic() < deadline
+    ):
         time.sleep(0.05)
         shop.world.clock.advance(timedelta(seconds=0.05))
     late = shop.commit()
     started = time.monotonic()
-    while shop.atlas.state(late) != "committed" and time.monotonic() < started + 10:
+    while (
+        shop.atlas.state(late) != "committed"
+        and time.monotonic() < started + 10
+    ):
         time.sleep(0.01)
     stop.set()
     for thread in threads:
@@ -359,7 +417,9 @@ def test_many_workers_share_the_work(shop: Shop) -> None:
         assert shop.happened(deal) == {"charge": 1, "ship": 1}
 
 
-def test_nothing_is_sent_before_the_second_copy_has_it(shop: Shop, postgres: str) -> None:
+def test_nothing_is_sent_before_the_second_copy_has_it(
+    shop: Shop, postgres: str
+) -> None:
     """Here the second copy is missing, so the worker has to wait for it."""
     shop.world.exchange.database.needs_copy = True
     deal = shop.commit()
@@ -367,8 +427,12 @@ def test_nothing_is_sent_before_the_second_copy_has_it(shop: Shop, postgres: str
     with admin.connect() as connection:
 
         def second_copy(name: str) -> None:
-            connection.execute(text(f"ALTER SYSTEM SET synchronous_standby_names = '{name}'"))
-            connection.execute(text("ALTER SYSTEM SET synchronous_commit = 'local'"))
+            connection.execute(
+                text(f"ALTER SYSTEM SET synchronous_standby_names = '{name}'")
+            )
+            connection.execute(
+                text("ALTER SYSTEM SET synchronous_commit = 'local'")
+            )
             connection.execute(text("SELECT pg_reload_conf()"))
 
         second_copy("missing")
@@ -379,17 +443,24 @@ def test_nothing_is_sent_before_the_second_copy_has_it(shop: Shop, postgres: str
             thread.join(1.5)
             assert thread.is_alive()
             assert shop.payments.happened == []
-            # It still counts as never sent, so a long wait cannot make the deal stuck.
+            # It still counts as never sent, so a long wait cannot make the deal
+            # stuck.
             query = text("SELECT started_at FROM transactions WHERE id = :id")
             started = shop.world.exchange.database.run(
-                lambda connection: connection.execute(query, {"id": deal["id"]}).scalar_one()
+                lambda connection: connection.execute(
+                    query, {"id": deal["id"]}
+                ).scalar_one()
             )
             assert started is None
             # Everyone else goes on.
-            ok(shop.nova.owner.issue("sensor", "1"))
+            helpers.ok(shop.nova.owner.issue("sensor", "1"))
         finally:
-            shop.world.exchange.database.needs_copy = False  # The operator goes on without one.
-            connection.execute(text("ALTER SYSTEM RESET synchronous_standby_names"))
+            shop.world.exchange.database.needs_copy = (
+                False  # The operator goes on without one.
+            )
+            connection.execute(
+                text("ALTER SYSTEM RESET synchronous_standby_names")
+            )
             connection.execute(text("ALTER SYSTEM RESET synchronous_commit"))
             connection.execute(text("SELECT pg_reload_conf()"))
         thread.join(10)
@@ -403,7 +474,9 @@ def test_nothing_is_sent_before_the_second_copy_has_it(shop: Shop, postgres: str
 
 def _stuck(shop: Shop) -> TransactionId:
     """The charge was made, but the service never says so."""
-    shop.payments.abilities = replace(shop.payments.abilities, can_look_up=False)
+    shop.payments.abilities = replace(
+        shop.payments.abilities, can_look_up=False
+    )
     shop.payments.faults.append(Fault.LOSE_ANSWER)
     deal = shop.commit()
     shop.finish()
@@ -422,12 +495,17 @@ def test_an_operator_settles_a_step(shop: Shop) -> None:
     deal, exchange = _stuck(shop), shop.world.exchange
 
     def settle(step: str = "1", *, done: bool = True) -> None:
-        effects.settle(exchange, deal, step, done=done, reference="pay_7" if done else None)
+        effects.settle(
+            exchange, deal, step, done=done, reference="pay_7" if done else None
+        )
 
     assert _refusal(settle) == "too-early"
     shop.world.clock.advance(timedelta(seconds=5))
     assert _refusal(lambda: settle("2")) == "wrong-state"
-    nonsense = lambda: effects.settle(exchange, deal, "1", done=True, reference="")  # noqa: E731
+
+    def nonsense() -> None:
+        effects.settle(exchange, deal, "1", done=True, reference="")
+
     assert _refusal(nonsense) == "invalid"
     settle()
     assert _refusal(settle) == "wrong-state"
@@ -451,13 +529,15 @@ def test_two_operators_settle_one_step_once(shop: Shop) -> None:
 
     def settle(done: bool) -> Any:
         try:
-            effects.settle(shop.world.exchange, deal, "1", done=done, reference=None)
+            effects.settle(
+                shop.world.exchange, deal, "1", done=done, reference=None
+            )
             found.append("settled")
         except ProblemError as error:
             found.append(error.problem)
         return shop.atlas.send("GET", f"/transactions/{deal}")
 
-    together(lambda: settle(True), lambda: settle(False))
+    helpers.together(lambda: settle(True), lambda: settle(False))
     assert sorted(found) == ["settled", "wrong-state"]
 
 
@@ -465,7 +545,10 @@ def test_the_worker_asks_again_after_an_outage(shop: Shop) -> None:
     deal = _stuck(shop)
     shop.payments.abilities = replace(shop.payments.abilities, can_look_up=True)
     effects.ask_again(shop.world.exchange, deal)
-    assert _refusal(lambda: effects.ask_again(shop.world.exchange, deal)) == "wrong-state"
+    assert (
+        _refusal(lambda: effects.ask_again(shop.world.exchange, deal))
+        == "wrong-state"
+    )
     shop.finish()
     assert shop.atlas.state({"id": deal}) == "committed"
     assert shop.happened({"id": deal}) == {"charge": 1, "ship": 1}
@@ -496,7 +579,10 @@ def test_expired_deals_are_cancelled(shop: Shop) -> None:
 
 
 def test_a_service_that_moved_is_not_asked_about_old_calls(shop: Shop) -> None:
-    """The new one would not know the charge that the old one made, and would repeat it."""
+    """The new one would not know the old charge, and would repeat it.
+
+    The old one made that charge.
+    """
     shop.payments.faults.append(Fault.LOSE_ANSWER)
     deal = shop.commit()
     shop.worker().work_once()
@@ -505,7 +591,10 @@ def test_a_service_that_moved_is_not_asked_about_old_calls(shop: Shop) -> None:
     exchange, moved = shop.world.exchange, FakeService("moved")
     services = {PAYMENTS: moved, FULFILMENT: shop.fulfilment}
     elsewhere = ADDRESSES | {PAYMENTS: "https://elsewhere.test"}
-    for library in (Library([PurchaseOrder()], elsewhere), Library([], elsewhere)):
+    for library in (
+        Library([PurchaseOrder()], elsewhere),
+        Library([], elsewhere),
+    ):
         shop.world.clock.advance(timedelta(minutes=2))
         assert Worker(replace(exchange, library=library), services).work_once()
         assert moved.happened == []
@@ -533,7 +622,10 @@ def test_an_answer_survives_a_short_database_problem(
 
 
 def test_a_service_that_hangs_does_not_stop_the_others(shop: Shop) -> None:
-    """Three deals wait for a payment that hangs, while another only needs to ship."""
+    """Three deals wait for a payment that hangs.
+
+    Meanwhile another only needs to ship.
+    """
     ready = shop.commit()
     worker = shop.worker(threads=2)
     assert worker.work_once()
@@ -559,7 +651,9 @@ def test_a_service_that_hangs_does_not_stop_the_others(shop: Shop) -> None:
     thread = threading.Thread(target=worker.run, args=(stop,))
     thread.start()
     deadline = time.monotonic() + 10
-    while shop.atlas.state(ready) != "committed" and time.monotonic() < deadline:
+    while (
+        shop.atlas.state(ready) != "committed" and time.monotonic() < deadline
+    ):
         time.sleep(0.02)
     assert shop.atlas.state(ready) == "committed"
     assert {shop.atlas.state(deal) for deal in hanging} == {"committing"}

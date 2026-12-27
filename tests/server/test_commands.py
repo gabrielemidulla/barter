@@ -1,17 +1,20 @@
-"""The `transactor` command against a real database, and real worker processes that are killed."""
+"""The `transactor` command against a real database.
 
+Also real worker processes that are killed.
+"""
+
+from collections import Counter
+from collections.abc import Iterator
+from dataclasses import dataclass
+from datetime import UTC, datetime
 import json
 import os
+from pathlib import Path
 import random
 import signal
 import subprocess
 import sys
 import time
-from collections import Counter
-from collections.abc import Iterator
-from dataclasses import dataclass
-from datetime import UTC, datetime
-from pathlib import Path
 from typing import Any
 
 import httpx2
@@ -19,7 +22,8 @@ import pytest
 from sqlalchemy import make_url, text
 from typer.testing import CliRunner, Result
 
-from tests.server.kit import (
+from tests.server import helpers
+from tests.server.helpers import (
     EXCHANGE,
     FULFILMENT,
     OPERATOR_ID,
@@ -28,15 +32,13 @@ from tests.server.kit import (
     Running,
     RunningServer,
     World,
-    make_exchange,
-    ok,
-    set_up,
 )
 from tests.server.restore import Backup
 from transactor.cli import app
-from transactor.server.library import Library
 from transactor.server.storage.database import Database
-from transactor.simulation.services import FakeService, Fault, create_app
+from transactor.server.template_library import Library
+from transactor.simulation import fake_services
+from transactor.simulation.fake_services import FakeService, Fault
 from transactor.templates.purchase_order import PurchaseOrder, Refund
 
 
@@ -51,9 +53,16 @@ class Setup:
         return CliRunner().invoke(app, list(arguments), env=self.environment)
 
     def start_worker(self) -> "subprocess.Popen[bytes]":
-        command = [sys.executable, "-c", "from transactor.cli import app; app()", "worker"]
+        command = [
+            sys.executable,
+            "-c",
+            "from transactor.cli import app; app()",
+            "worker",
+        ]
         return subprocess.Popen(  # noqa: S603
-            command, env=os.environ | self.environment, stdout=subprocess.DEVNULL
+            command,
+            env=os.environ | self.environment,
+            stdout=subprocess.DEVNULL,
         )
 
     def let_time_pass(self) -> None:
@@ -65,7 +74,9 @@ class Setup:
         )
 
     def committing(self) -> int:
-        query = text("SELECT count(*) FROM transactions WHERE state = 'committing'")
+        query = text(
+            "SELECT count(*) FROM transactions WHERE state = 'committing'"
+        )
         return self.world.exchange.database.run(
             lambda connection: connection.execute(query).scalar_one()
         )
@@ -73,18 +84,26 @@ class Setup:
 
 @pytest.fixture
 def setup(database: Database, tmp_path: Path) -> Iterator[Setup]:
-    """Everything runs on real time here, because the worker is a process of its own."""
-    services = {PAYMENTS: FakeService("payments"), FULFILMENT: FakeService("fulfilment")}
+    """Everything runs on real time here.
+
+    This is because the worker is a process of its own.
+    """
+    services = {
+        PAYMENTS: FakeService("payments"),
+        FULFILMENT: FakeService("fulfilment"),
+    }
     clock = Clock(datetime.now(UTC))
-    with Running(create_app(services)) as outside:
+    with Running(fake_services.create_app(services)) as outside:
         addresses = {name: f"{outside.url}/{name}" for name in services}
-        exchange = make_exchange(database, clock)
+        exchange = helpers.make_exchange(database, clock)
         library = Library([PurchaseOrder(), Refund()], addresses)
         object.__setattr__(exchange, "library", library)
-        set_up(exchange)
+        helpers.set_up(exchange)
         key = tmp_path / "key.json"
         key.write_text(exchange.key.to_json())
-        url = make_url(database.engine.url).render_as_string(hide_password=False)
+        url = make_url(database.engine.url).render_as_string(
+            hide_password=False
+        )
         environment = {
             "TRANSACTOR_DATABASE_URL": url,
             "TRANSACTOR_EXCHANGE_ID": EXCHANGE,
@@ -107,8 +126,12 @@ def setup(database: Database, tmp_path: Path) -> Iterator[Setup]:
             RunningServer(exchange) as server,
             httpx2.Client(base_url=server.url, timeout=30) as http,
         ):
-            world = World(exchange, clock, http, server.provider, server.login_provider)
-            yield Setup(world, services[PAYMENTS], services[FULFILMENT], environment)
+            world = World(
+                exchange, clock, http, server.provider, server.login_provider
+            )
+            yield Setup(
+                world, services[PAYMENTS], services[FULFILMENT], environment
+            )
 
 
 def _wait_until(done: Any, seconds: float = 20) -> None:
@@ -122,15 +145,21 @@ def test_killed_processes_lose_and_repeat_nothing(setup: Setup) -> None:
     luck = random.Random(7)  # noqa: S311
     atlas, nova = setup.world.buyer(budget="50000"), setup.world.seller()
     deals = [setup.world.accepted(atlas, nova, quantity="1") for _ in range(16)]
-    setup.payments.faults.extend(luck.choice([Fault.LOSE_ANSWER, Fault.TAKE_TIME]) for _ in deals)
-    setup.fulfilment.faults.extend([Fault.FAIL, Fault.LOSE_ANSWER, Fault.LOSE_CALL] * 2)
+    setup.payments.faults.extend(
+        luck.choice([Fault.LOSE_ANSWER, Fault.TAKE_TIME]) for _ in deals
+    )
+    setup.fulfilment.faults.extend(
+        [Fault.FAIL, Fault.LOSE_ANSWER, Fault.LOSE_CALL] * 2
+    )
     for deal in deals:
-        ok(atlas.commit(deal))
+        helpers.ok(atlas.commit(deal))
 
     for _ in range(4):
         before = len(setup.payments.happened)
         process = setup.start_worker()
-        _wait_until(lambda before=before: len(setup.payments.happened) > before + 1)
+        _wait_until(
+            lambda before=before: len(setup.payments.happened) > before + 1
+        )
         time.sleep(luck.random() / 20)
         process.kill()
         process.wait()
@@ -146,7 +175,9 @@ def test_killed_processes_lose_and_repeat_nothing(setup: Setup) -> None:
     assert states == {"committed": 14, "rolled-back": 2}
     calls = [*setup.payments.happened, *setup.fulfilment.happened]
     assert len({call.key for call in calls}) == len(calls)
-    kinds = Counter(("undo " if call.undo else "") + call.operation for call in calls)
+    kinds = Counter(
+        ("undo " if call.undo else "") + call.operation for call in calls
+    )
     assert kinds == {"charge": 16, "undo charge": 2, "ship": 14}
     assert atlas.balance("budget-eur", "spent") == (str(14 * 27), "0")
     assert "are in order" in setup.run("check-log").output
@@ -155,10 +186,10 @@ def test_killed_processes_lose_and_repeat_nothing(setup: Setup) -> None:
 def test_an_operator_solves_a_stuck_deal(setup: Setup) -> None:
     atlas, nova = setup.world.buyer(), setup.world.seller()
     deal = setup.world.accepted(atlas, nova, quantity="1")
-    ok(atlas.commit(deal))
-    setup.environment["TRANSACTOR_SERVICES"] = setup.environment["TRANSACTOR_SERVICES"].replace(
-        '"can_look_up": true', '"can_look_up": false'
-    )
+    helpers.ok(atlas.commit(deal))
+    setup.environment["TRANSACTOR_SERVICES"] = setup.environment[
+        "TRANSACTOR_SERVICES"
+    ].replace('"can_look_up": true', '"can_look_up": false')
     setup.payments.faults.append(Fault.LOSE_ANSWER)
     process = setup.start_worker()
     _wait_until(lambda: atlas.state(deal) == "stuck")
@@ -174,13 +205,18 @@ def test_an_operator_solves_a_stuck_deal(setup: Setup) -> None:
     assert unclear.exit_code == 2
     wrong = setup.run("settle", deal["id"], "2", "--failed")
     assert (wrong.exit_code, "Not possible" in wrong.output) == (1, True)
-    settled = setup.run("settle", deal["id"], "1", "--done", "--reference", "pay_9")
+    settled = setup.run(
+        "settle", deal["id"], "1", "--done", "--reference", "pay_9"
+    )
     assert settled.exit_code == 0, settled.output
     _wait_until(lambda: atlas.state(deal) == "committed")
     process.terminate()
     assert process.wait(10) == 0
     shown = setup.run("show", deal["id"]).output
-    assert "step 1: payments charge: done, reference pay_9, according to an operator" in shown
+    assert (
+        "step 1: payments charge: done, reference pay_9, according to an"
+        " operator" in shown
+    )
 
 
 def test_other_commands_explain_what_is_wrong(setup: Setup) -> None:
@@ -189,8 +225,14 @@ def test_other_commands_explain_what_is_wrong(setup: Setup) -> None:
     assert "Not possible" in setup.run("show", "txn_nothing").output
     assert "Not possible" in setup.run("show", "nonsense").output
     assert "not stuck" in setup.run("ask-again", deal["id"]).output
-    assert "never published" in setup.run("disable-template", "purchase-order", "9").output
-    assert "1 open deals" in setup.run("disable-template", "purchase-order", "1").output
+    assert (
+        "never published"
+        in setup.run("disable-template", "purchase-order", "9").output
+    )
+    assert (
+        "1 open deals"
+        in setup.run("disable-template", "purchase-order", "1").output
+    )
     assert atlas.state(deal) == "cancelled"
     assert "Reason: template-disabled" in setup.run("show", deal["id"]).output
 
@@ -203,30 +245,35 @@ def test_a_missing_setting_does_not_print_the_others(setup: Setup) -> None:
 
 
 def test_what_a_service_can_do_must_be_said(setup: Setup) -> None:
-    unclear = setup.environment["TRANSACTOR_SERVICES"].replace('"recognises_repeats": true', "")
+    unclear = setup.environment["TRANSACTOR_SERVICES"].replace(
+        '"recognises_repeats": true', ""
+    )
     setup.environment["TRANSACTOR_SERVICES"] = unclear.replace(", }", "}")
     assert "recognises_repeats" in setup.run("show").output
 
 
-def test_an_operator_restores_a_backup(setup: Setup, owner_url: str, tmp_path: Path) -> None:
+def test_an_operator_restores_a_backup(
+    setup: Setup, owner_url: str, tmp_path: Path
+) -> None:
     folder = tmp_path / "list"
     folder.mkdir()
     atlas, nova = setup.world.buyer(), setup.world.seller()
     deal = setup.world.accepted(atlas, nova, quantity="1")
-    ok(atlas.commit(deal))
+    helpers.ok(atlas.commit(deal))
     database = setup.world.exchange.database
     backup = Backup.take(database, owner_url)
     assert "not being restored" in setup.run("recover", "status").output
 
     backup.restore()
-    setup.environment["TRANSACTOR_DATABASE_URL"] = make_url(database.engine.url).render_as_string(
-        hide_password=False
-    )
+    setup.environment["TRANSACTOR_DATABASE_URL"] = make_url(
+        database.engine.url
+    ).render_as_string(hide_password=False)
     assert "recover start" in setup.run("recover", "status").output
     assert "TRANSACTOR_RECOVERY_LIST" in setup.run("recover", "start").output
     setup.environment["TRANSACTOR_RECOVERY_LIST"] = str(folder)
     assert "0 lost" in setup.run("recover", "start").output
-    # Before the last step, a deal that began may still have ended for its parties.
+    # Before the last step, a deal that began may still have ended for its
+    # parties.
     status = setup.run("recover", "status")
     assert "recover finish" in status.output, status.output
     finished = setup.run("recover", "finish")
@@ -239,11 +286,13 @@ def test_an_operator_restores_a_backup(setup: Setup, owner_url: str, tmp_path: P
     assert process.wait(10) == 0
 
 
-def test_an_operator_erases_and_replaces_the_key(setup: Setup, tmp_path: Path) -> None:
+def test_an_operator_erases_and_replaces_the_key(
+    setup: Setup, tmp_path: Path
+) -> None:
     atlas, nova = setup.world.buyer(), setup.world.seller()
     deal = setup.world.accepted(atlas, nova, quantity="1")
     assert "has ended" in setup.run("erase", deal["id"]).output
-    ok(atlas.withdraw(deal))
+    helpers.ok(atlas.withdraw(deal))
     assert "Erased" in setup.run("erase", deal["id"]).output
     assert "erased" in setup.run("show", deal["id"]).output
     assert "Erased" in setup.run("erase-owner", nova.owner.id).output
@@ -251,6 +300,11 @@ def test_an_operator_erases_and_replaces_the_key(setup: Setup, tmp_path: Path) -
 
     new = tmp_path / "new.json"
     assert setup.run("create-key", str(new)).exit_code == 0
-    assert "is the next key" in setup.run("replace-receipt-key", str(new)).output
-    assert setup.run("replace-receipt-key", str(tmp_path / "missing")).exit_code == 1
+    assert (
+        "is the next key" in setup.run("replace-receipt-key", str(new)).output
+    )
+    assert (
+        setup.run("replace-receipt-key", str(tmp_path / "missing")).exit_code
+        == 1
+    )
     assert "are in order" in setup.run("check-log").output

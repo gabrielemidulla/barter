@@ -24,7 +24,7 @@ if [ ! -e secrets/pgbackrest ]; then
     echo "Now say in secrets/pgbackrest where backups go."
 fi
 if [ ! -e secrets/alertmanager ]; then
-    cp watch/alertmanager.example.yaml secrets/alertmanager
+    cp monitoring/alertmanager.example.yaml secrets/alertmanager
     echo "Now say in secrets/alertmanager who gets alerts."
 fi
 # Containers read them as users of their own. The folder itself is closed to everyone else.
