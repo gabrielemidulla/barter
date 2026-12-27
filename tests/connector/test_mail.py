@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import anyio
+import httpx2
 import pytest
 from mcp import Client as McpClient
 
@@ -26,7 +27,7 @@ from tests.connector.test_hostile import changed, lie_about
 from tests.server.kit import World
 from transactor.connector import mail, watch
 from transactor.connector.agent import Agent
-from transactor.connector.problems import ConnectorError, DishonestError
+from transactor.connector.problems import ConnectorError, DishonestError, UnreachableError
 from transactor.protocol.api import (
     MessageInfo,
     MessageList,
@@ -108,6 +109,36 @@ def test_news_are_shown_once_and_survive_a_restart(world: World, tmp_path: Path)
             assert "suggested terms" in answer["next_steps"][0]
 
     anyio.run(trade)
+
+
+def test_news_that_nobody_waited_for_are_not_lost(world: World, tmp_path: Path) -> None:
+    buyer, seller = buyer_and_seller(world, tmp_path)
+
+    async def give_up() -> None:
+        async with model(seller) as client:
+            nova = Model(client)
+            await nova.news()
+            with anyio.move_on_after(0.3) as waiting:
+                await client.call_tool("get_news", {"wait_seconds": 1})
+            assert waiting.cancelled_caught
+            buyer.open().mail.send(seller.id, HELLO)
+            await anyio.sleep(1)
+            assert len((await nova.news())["messages"]) == 1
+
+    anyio.run(give_up)
+
+
+def test_a_message_that_may_have_arrived_is_not_simply_repeated(
+    world: World, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("transactor.connector.client._PAUSES", (0,))
+    buyer, seller = buyer_and_seller(world, tmp_path)
+    buyer.wire.change = lambda request, answer: (
+        httpx2.Response(503) if request.url.path == "/messages" else answer
+    )
+    with pytest.raises(UnreachableError, match="list_messages before you send it again"):
+        buyer.open().mail.send(seller.id, HELLO)
+    assert len(seller.open().mail.news(0).messages) == 1
 
 
 def test_waiting_for_news(world: World, tmp_path: Path) -> None:

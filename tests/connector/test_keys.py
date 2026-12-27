@@ -33,6 +33,20 @@ def test_only_the_owner_of_the_folder_can_read_it(world: World, tmp_path: Path) 
         assert stat.S_IMODE(file.stat().st_mode) == 0o600
 
 
+def test_the_current_key_is_ours_even_if_the_list_lost_it(tmp_path: Path) -> None:
+    home = Home(tmp_path / "agent")
+    key = home.first_signing_key()
+    (home.folder / "my-keys.txt").write_text("")
+    assert home.my_keys() == {key.public.id}
+
+
+def test_copies_that_someone_made_are_not_our_deals(tmp_path: Path) -> None:
+    home = Home(tmp_path / "agent")
+    for part in ("deals", "receipts"):
+        (home.folder / part / "txn_1 (copy).json").write_text("{}")
+    assert [*home.open_deals(), *home.receipts()] == []
+
+
 @pytest.mark.parametrize("name", ["", "signing-key.json", "login-key.json"])
 def test_a_folder_that_others_can_open_is_refused(world: World, tmp_path: Path, name: str) -> None:
     machine = join(world, tmp_path, "atlas")

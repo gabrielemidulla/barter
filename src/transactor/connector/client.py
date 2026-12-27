@@ -45,55 +45,11 @@ class Tokens(Protocol):
     def token(self, *, not_this: str | None = None) -> str: ...
 
 
-class Connection(Protocol):
-    """What an agent asks of its exchange. Every refusal is an ExchangeError."""
-
-    def exchange(self) -> ExchangeInfo: ...
-
-    def hand_in(self, item: HandIn) -> None: ...
-
-    def mandate(self) -> MandateInfo: ...
-
-    def templates(self) -> tuple[TemplateInfo, ...]: ...
-
-    def agents(self) -> tuple[AgentInfo, ...]: ...
-
-    def balances(self) -> tuple[BalanceInfo, ...]: ...
-
-    def create(self, wanted: CreateTransaction) -> TransactionInfo: ...
-
-    def find(
-        self,
-        scope: Literal["mine", "public"],
-        states: Sequence[StateName],
-        after: int,
-        limit: int,
-        *,
-        initiator: AgentId | None = None,
-    ) -> TransactionList: ...
-
-    def read(self, transaction: TransactionId) -> TransactionInfo: ...
-
-    def sign(self, transaction: TransactionId, signed: SignTransaction) -> TransactionInfo: ...
-
-    def discard(self, transaction: TransactionId) -> TransactionInfo: ...
-
-    def receipt(self, transaction: TransactionId) -> ReceiptInfo: ...
-
-    def news(self, after: NewsMark | None) -> News: ...
-
-    def send_message(self, wanted: SendMessage) -> MessageInfo: ...
-
-    def messages(self, other: AgentId | None, before: int | None, limit: int) -> MessageList: ...
-
-    def message(self, message: MessageId) -> WholeMessage: ...
-
-
 class Client:
-    """The connection over HTTP. Repeats a request that may not have arrived.
+    """What an agent asks of its exchange. Repeats a request that may not have arrived.
 
-    That is safe, because the exchange recognises everything it has seen: drafts by their
-    request ID, signatures and messages by their content.
+    Every refusal is an ExchangeError. Repeating is safe, because the exchange recognises everything
+    it has seen: drafts by their request ID, signatures and messages by their content.
     """
 
     def __init__(self, http: httpx2.Client, url: str, tokens: Tokens | None = None) -> None:

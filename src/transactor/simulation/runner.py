@@ -16,6 +16,7 @@ from typing import Any, Protocol
 from pydantic import JsonValue
 
 from transactor.connector.agent import Agent
+from transactor.connector.client import Client
 from transactor.connector.home import Known
 from transactor.connector.problems import ExchangeError
 from transactor.connector.views import DealView
@@ -50,7 +51,7 @@ from transactor.server.operations import agreements, assets, catalog, effects, p
 from transactor.server.storage import deals, jobs
 from transactor.server.storage.database import Database
 from transactor.server.worker.loop import Worker
-from transactor.simulation.local import LocalConnection, MemoryRecords, key_from
+from transactor.simulation.local import NOWHERE, MemoryRecords, Named, key_from, serve
 from transactor.simulation.services import FakeService, Fault, find_out
 
 START = datetime(2027, 1, 1, tzinfo=UTC)
@@ -95,6 +96,7 @@ class Participant:
     clock: Clock
     refusals: Counter[str]
     _exchange: Exchange
+    asked_owner: bool = False
     _requests: Iterator[int] = field(default_factory=lambda: count(1))
 
     @property
@@ -120,7 +122,9 @@ class Participant:
     def attempt(self, action: Callable[[], DealView]) -> DealView | None:
         """None if the exchange refused, which is a normal thing to happen."""
         try:
-            return action()
+            deal = action()
+            self.asked_owner = self.asked_owner or deal.waiting_for_your_owner is not None
+            return deal
         except ExchangeError as error:
             self.refusals[error.problem] += 1
             return None
@@ -154,7 +158,6 @@ class Simulation:
         self._seed = seed
         self._events: list[_Event] = []
         self._numbers = count()
-        self._waiting: dict[PrincipalId, None] = {}
         self.clock = Clock(START)
         self._end = START
         self.participants: list[Participant] = []
@@ -178,6 +181,7 @@ class Simulation:
         )
         catalog.publish(self.exchange)
         people.add_principal(self.exchange, "operator", operator=True)
+        self._http = serve(self.exchange)
         self._worker = Worker(self.exchange, self.services, threads=1)
         self._owners = self.random("owners")
         self.every(_LOOK_FOR_EXPIRED, self._expire)
@@ -209,7 +213,7 @@ class Simulation:
         people.give_mandate(exchange, me.id, mandate)
         records = MemoryRecords(key.public.id)
         agent = Agent(
-            LocalConnection(exchange, me, lambda: self._waiting.update({principal: None})),
+            Client(self._http, NOWHERE, Named(name)),
             key,
             records,
             _known(exchange, me),
@@ -234,13 +238,14 @@ class Simulation:
         """Can be called again to go on. Two short runs do the same as a long one."""
         self._end += duration
         end = self._end
-        while self._events and self._events[0].at <= end:
-            event = heapq.heappop(self._events)
-            self._work_until(event.at)
-            again = event.act()
-            if again is not None:
-                self._add(self.clock.now + max(again, _TICK), event.act)
-        self._work_until(end)
+        with self._http:  # Keeps one event loop instead of a new one for every request.
+            while self._events and self._events[0].at <= end:
+                event = heapq.heappop(self._events)
+                self._work_until(event.at)
+                again = event.act()
+                if again is not None:
+                    self._add(self.clock.now + max(again, _TICK), event.act)
+            self._work_until(end)
 
     def _add(self, at: datetime, act: Callable[[], timedelta | None]) -> None:
         heapq.heappush(self._events, _Event(at, next(self._numbers), act))
@@ -269,9 +274,10 @@ class Simulation:
 
     def _expire(self) -> None:
         agreements.expire_due(self.exchange)
-        for principal in list(self._waiting):
-            self._approve(principal)
-        self._waiting.clear()
+        for participant in self.participants:
+            if participant.asked_owner:
+                participant.asked_owner = False
+                self._approve(participant.principal)
 
     def _approve(self, principal: PrincipalId) -> None:
         """The owner looks at what its agent may not sign alone, and approves most of it."""

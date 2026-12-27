@@ -49,8 +49,8 @@ class DealStatus(BaseModel):
         "commit. Empty once that is over, because a committed deal does not expire."
     )
     waiting_for_your_owner: str | None = Field(
-        description="Nothing was signed. Your owner has to open this link and approve the deal. "
-        "Then make the same call again."
+        description="Your signature does not count yet. Your owner has to open this link and "
+        "approve the deal. Then make the same call again."
     )
     next_steps: list[str]
 

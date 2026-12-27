@@ -1,54 +1,31 @@
-"""The parts of an agent that differ in a simulation: its key, its files and its connection.
+"""The parts of an agent that differ in a simulation: its key, its files and its login.
 
-Everything else is the real connector, so a simulated agent signs only what a real one would.
+Everything else is the real connector and the real API, so a simulated agent signs only what a
+real one would.
 """
 
 import base64
 import json
-from collections.abc import Callable, Generator, Iterator, Sequence
-from contextlib import contextmanager
+from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from starlette.testclient import TestClient
 
 from transactor.connector.home import Known
-from transactor.connector.problems import ConnectorError, ExchangeError
-from transactor.protocol.api import (
-    AgentInfo,
-    BalanceInfo,
-    CreateTransaction,
-    ExchangeInfo,
-    HandIn,
-    LoginInfo,
-    MandateInfo,
-    MessageInfo,
-    MessageList,
-    News,
-    NewsMark,
-    ReceiptInfo,
-    SendMessage,
-    SignTransaction,
-    StateName,
-    TemplateInfo,
-    TransactionInfo,
-    TransactionList,
-    WholeMessage,
-)
-from transactor.protocol.ids import AgentId, KeyId, MessageId, TransactionId
+from transactor.connector.problems import ConnectorError
+from transactor.protocol.api import LoginInfo, NewsMark, ReceiptInfo, TransactionInfo
+from transactor.protocol.ids import KeyId, MessageId, TransactionId
 from transactor.protocol.keys import PrivateKey
 from transactor.protocol.messages import FileName
+from transactor.server.api.app import create_app
+from transactor.server.api.callers import Services
+from transactor.server.api.limits import RateLimit
 from transactor.server.exchange import Exchange
-from transactor.server.operations import (
-    agreements,
-    assets,
-    catalog,
-    messages,
-    news,
-    people,
-    recovery,
-)
-from transactor.server.problems import ProblemError
+from transactor.server.logins import Login, LoginPage, Logins
+
+NOWHERE = "http://simulation"
 
 
 def key_from(secret: bytes) -> PrivateKey:
@@ -118,108 +95,34 @@ class MemoryRecords:
         return Path("in-memory") / f"{transaction}.json"
 
 
-class LocalConnection:
-    """Calls the same operations as the HTTP API, without the network in between."""
+class _AnyLogin(Logins):
+    """Nobody can attack a simulation, so the name of a login is its access token."""
 
-    def __init__(self, exchange: Exchange, me: AgentInfo, asked_owner: Callable[[], None]) -> None:
-        self._exchange = exchange
-        self._me = me
-        self._asked_owner = asked_owner
+    def __init__(self) -> None: ...
 
-    def mandate(self) -> MandateInfo:
-        with _refusals():
-            return people.read_mandate(self._exchange, self._me.id)
-
-    def exchange(self) -> ExchangeInfo:
-        return ExchangeInfo(
-            id=self._exchange.id,
-            operator=self._exchange.operator,
-            key=self._exchange.key.public,
-            login=LoginInfo(issuer="none", audience="none"),
-            **recovery.state(self._exchange),
-        )
-
-    def hand_in(self, item: HandIn) -> None:
-        with _refusals():
-            recovery.hand_in(self._exchange, self._me.id, item)
-
-    def templates(self) -> tuple[TemplateInfo, ...]:
-        with _refusals():
-            return catalog.available(self._exchange)
-
-    def agents(self) -> tuple[AgentInfo, ...]:
-        with _refusals():
-            return catalog.listed_agents(self._exchange)
-
-    def balances(self) -> tuple[BalanceInfo, ...]:
-        with _refusals():
-            return assets.read_balances(self._exchange, self._me.principal)
-
-    def create(self, wanted: CreateTransaction) -> TransactionInfo:
-        with _refusals():
-            return agreements.create(self._exchange, self._me.id, wanted)
-
-    def find(
-        self,
-        scope: Literal["mine", "public"],
-        states: Sequence[StateName],
-        after: int,
-        limit: int,
-        *,
-        initiator: AgentId | None = None,
-    ) -> TransactionList:
-        with _refusals():
-            return agreements.find(
-                self._exchange,
-                self._me.id,
-                scope=scope,
-                initiator=initiator,
-                states=list(states),
-                after=after,
-                limit=limit,
-            )
-
-    def read(self, transaction: TransactionId) -> TransactionInfo:
-        with _refusals():
-            return agreements.read(self._exchange, self._me.id, transaction)
-
-    def sign(self, transaction: TransactionId, signed: SignTransaction) -> TransactionInfo:
-        with _refusals():
-            info = agreements.sign(self._exchange, self._me.id, transaction, signed)
-        if info.waiting_for_approval:
-            self._asked_owner()
-        return info
-
-    def discard(self, transaction: TransactionId) -> TransactionInfo:
-        with _refusals():
-            return agreements.discard(self._exchange, self._me.id, transaction)
-
-    def receipt(self, transaction: TransactionId) -> ReceiptInfo:
-        with _refusals():
-            return agreements.receipt(self._exchange, self._me.id, transaction)
-
-    def news(self, after: NewsMark | None) -> News:
-        with _refusals():
-            return news.read(self._exchange, self._me.id, after)
-
-    def send_message(self, wanted: SendMessage) -> MessageInfo:
-        with _refusals():
-            return messages.send(self._exchange, self._me.id, wanted)
-
-    def messages(self, other: AgentId | None, before: int | None, limit: int) -> MessageList:
-        with _refusals():
-            return messages.find(
-                self._exchange, self._me.id, other=other, before=before, limit=limit
-            )
-
-    def message(self, message: MessageId) -> WholeMessage:
-        with _refusals():
-            return messages.read(self._exchange, self._me.id, message)
+    def check(self, token: str) -> Login:
+        return Login(token, fresh=False)
 
 
-@contextmanager
-def _refusals() -> Generator[None]:
-    try:
-        yield
-    except ProblemError as error:
-        raise ExchangeError(error.problem, error.title) from error
+@dataclass(frozen=True, slots=True)
+class Named:
+    """The access token of one agent."""
+
+    login: str
+
+    def token(self, *, not_this: str | None = None) -> str:
+        del not_this
+        return self.login
+
+
+def serve(exchange: Exchange) -> TestClient:
+    """The real API, called directly instead of over a network."""
+    page = LoginPage(address=NOWHERE, token_url=NOWHERE, client="none", public_url=NOWHERE)
+    services = Services(
+        exchange=exchange,
+        login=LoginInfo(issuer=NOWHERE, audience="none"),
+        logins=_AnyLogin(),
+        login_page=page,
+        rate_limit=RateLimit(1_000_000),
+    )
+    return TestClient(create_app(services), base_url=NOWHERE)

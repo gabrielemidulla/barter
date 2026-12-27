@@ -47,6 +47,7 @@ def who_signed(
     We know our own keys. Which key belongs to another party, only the exchange can say.
     """
     signed: dict[AgentId, list[Action]] = {}
+    suggested = None if info.suggestion is None else info.suggestion.hash()
     for signature in info.signatures:
         try:
             statement = check(signature.token, signature.key).statement
@@ -56,10 +57,11 @@ def who_signed(
             raise DishonestError("The exchange showed a signature from another deal.")
         if signature.agent == me and signature.key.id not in my_keys:
             raise DishonestError("The exchange showed a signature of yours that is not yours.")
-        suggested = None if info.suggestion is None else info.suggestion.hash()
         if statement.action is Action.REJECT and statement.suggestion != suggested:
             raise DishonestError("The suggested terms are not the ones that were signed.")
         signed.setdefault(signature.agent, []).append(statement.action)
+    if suggested is not None and not any(Action.REJECT in actions for actions in signed.values()):
+        raise DishonestError("The exchange showed suggested terms that nobody signed.")
     return signed
 
 

@@ -11,7 +11,7 @@ import httpx2
 from pydantic import JsonValue
 
 from transactor.connector.checks import check_deal, check_mandate, party_to_sign, who_signed
-from transactor.connector.client import Client, Connection
+from transactor.connector.client import Client
 from transactor.connector.home import Home, Known, Records
 from transactor.connector.login import Login
 from transactor.connector.mail import Mail, real_time
@@ -53,7 +53,7 @@ _log = logging.getLogger(__name__)
 class Agent:
     def __init__(
         self,
-        client: Connection,
+        client: Client,
         signer: Signer,
         home: Records,
         known: Known,
@@ -139,10 +139,7 @@ class Agent:
             expires_after_seconds=expires_after_seconds,
             link=link,
         )
-        try:
-            canonical_json(wanted)
-        except ValueError as error:
-            raise ConnectorError(f"These terms cannot be signed: {error}.") from error
+        _check_terms(terms)
         info = self._client.create(wanted)
         return self._view(check_deal(info, info.id, self._known.exchange, self.me))
 
@@ -158,6 +155,8 @@ class Agent:
     def reject(
         self, transaction: TransactionId, seen: Digest, terms: dict[str, JsonValue] | None = None
     ) -> DealView:
+        if terms is not None:
+            _check_terms(terms)
         suggestion = None if terms is None else Suggestion(terms=terms, salt=self._new_salt())
         return self._view(self._sign(transaction, seen, Action.REJECT, suggestion))
 
@@ -314,8 +313,12 @@ class Agent:
     ) -> TransactionInfo:
         info = self._read(transaction)
         party_to_sign(info, seen, self.me)
-        if action in self._who_signed(info).get(self.me.id, []):
+        signed_before = self._who_signed(info)
+        if action in signed_before.get(self.me.id, []):
             return info  # Done before. Repeating a call returns the existing result.
+        if action is Action.COMMIT and not signed_before.keys() >= info.envelope.agents:
+            # The exchange would refuse, but it could keep our signature and use it later.
+            raise ConnectorError("Not everyone has agreed to this deal yet. Nothing was signed.")
         if seen not in self._shown:
             raise ConnectorError(
                 "You have not looked at this deal yet. Read it with preview_transaction first."
@@ -370,6 +373,13 @@ class Agent:
                     f"'reverses' to {info.id}."
                 )
         return "This deal is committed, and this kind of deal has no refund."
+
+
+def _check_terms(terms: dict[str, JsonValue]) -> None:
+    try:
+        canonical_json(terms)
+    except ValueError as error:
+        raise ConnectorError(f"These terms cannot be signed: {error}.") from error
 
 
 def open_agent(

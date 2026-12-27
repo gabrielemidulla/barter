@@ -107,6 +107,8 @@ def test_sentences() -> None:
         "seller has at least 17 cable (issued by seller) free in seller's stock account"
     ]
     assert words().limits() == {"buyer": ["271 EUR"]}
+    twice = FULL | {"commitments": [*FULL["commitments"], *FULL["commitments"]]}
+    assert words(twice).limits() == {"buyer": ["271 EUR", "271 EUR"]}
     assert words().final_steps() == ["payments charge"]
 
 

@@ -14,7 +14,8 @@ from transactor.connector.agent import Agent
 from transactor.connector.problems import ConnectorError, DishonestError, UnreachableError
 from transactor.connector.views import DealView
 from transactor.protocol.api import MandateInfo, ReceiptInfo, RequestId, TransactionInfo
-from transactor.protocol.canonical import Digest
+from transactor.protocol.canonical import Digest, Salt
+from transactor.protocol.envelope import Suggestion
 from transactor.protocol.ids import ExchangeId, PrincipalId, RoleName, TemplateName, TransactionId
 from transactor.protocol.keys import PrivateKey
 from transactor.protocol.receipts import Receipt, RecordedSignature
@@ -253,6 +254,29 @@ def test_a_changed_suggestion_is_not_shown(world: World, tmp_path: Path) -> None
         lie_about(buyer, TransactionInfo, lie, deal.transaction)
         with pytest.raises(DishonestError, match="suggested terms"):
             atlas.look(deal.transaction)
+
+
+def test_suggested_terms_that_nobody_signed_are_not_shown(world: World, tmp_path: Path) -> None:
+    buyer, seller = buyer_and_seller(world, tmp_path)
+    atlas = buyer.open()
+    deal = draft(atlas, seller)
+    invented = Suggestion(terms=ORDER | {"quantity": "9"}, salt=Salt.random())
+    lie_about(
+        buyer, TransactionInfo, lambda info: changed(info, suggestion=invented), deal.transaction
+    )
+    with pytest.raises(DishonestError, match="nobody signed"):
+        atlas.look(deal.transaction)
+
+
+def test_a_commit_is_not_signed_before_everyone_agreed(world: World, tmp_path: Path) -> None:
+    """The exchange could keep the signature, and use it once the others have accepted."""
+    buyer, seller = buyer_and_seller(world, tmp_path)
+    atlas = buyer.open()
+    deal = draft(atlas, seller)
+    atlas.propose(deal.transaction, deal.hash)
+    with pytest.raises(ConnectorError, match="Not everyone has agreed"):
+        atlas.commit(deal.transaction, deal.hash, 0)
+    assert buyer.wire.signatures() == 1
 
 
 def test_a_missing_receipt_does_not_hide_that_it_worked(world: World, tmp_path: Path) -> None:

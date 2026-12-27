@@ -285,7 +285,7 @@ def test_only_the_seller_can_create_a_refund(world: World, tmp_path: Path) -> No
             told = await atlas.fail("create_transaction", **refund, others={"seller": seller.id})
             assert "Whoever creates a refund is its seller" in told
             told = await atlas.fail("create_transaction", **refund, others={"buyer": seller.id})
-            assert "Only that agent can create this refund" in told
+            assert "Only its agents can create this refund" in told
 
     with working(world):
         anyio.run(trade)

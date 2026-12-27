@@ -110,10 +110,11 @@ class Words:
         ]
 
     def limits(self) -> dict[str, list[str]]:
-        return {
-            self._agent(item.agent): [f"{money.amount} {money.currency}" for money in item.amounts]
-            for item in self._preview.commitments
-        }
+        found: dict[str, list[str]] = {}
+        for item in self._preview.commitments:
+            amounts = found.setdefault(self._agent(item.agent), [])
+            amounts += [f"{money.amount} {money.currency}" for money in item.amounts]
+        return found
 
     def final_steps(self) -> list[str]:
         return [f"{call.service} {call.operation}" for call in self._preview.calls if call.final]

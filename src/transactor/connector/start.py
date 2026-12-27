@@ -56,3 +56,5 @@ def _collect(agent: Agent, stop: threading.Event) -> None:
             agent.collect_receipts()
         except (ConnectorError, OSError) as error:
             _log.warning("Receipts will be fetched later: %s", error)
+        except Exception:  # Nobody would notice that this thread is gone.
+            _log.exception("Receipts will be fetched later")

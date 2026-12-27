@@ -117,7 +117,10 @@ class Home:
 
     def my_keys(self) -> frozenset[KeyId]:
         """Every signing key this agent ever had, to recognise its own signatures."""
-        return frozenset(KeyId(line) for line in (self._read(_MY_KEYS) or "").split())
+        listed = frozenset(KeyId(line) for line in (self._read(_MY_KEYS) or "").split())
+        # Two commands that ran at once can have lost an entry of the list.
+        current = self._read_secret(_KEY)
+        return listed if current is None else listed | {_signing_key(current).public.id}
 
     def _new_signing_key(self, name: str) -> PrivateKey:
         key = PrivateKey.generate()
@@ -142,8 +145,7 @@ class Home:
         self._write(f"deals/{info.id}.json", info.model_dump_json())
 
     def open_deals(self) -> Iterator[TransactionId]:
-        for file in sorted((self.folder / "deals").glob("txn_*.json")):
-            yield TransactionId(file.stem)
+        yield from self._ids("deals")
 
     def kept_deal(self, transaction: TransactionId) -> TransactionInfo | None:
         return self._read_saved(f"deals/{transaction}.json", TransactionInfo)
@@ -155,8 +157,7 @@ class Home:
         return self._read_saved(f"receipts/{transaction}.json", ReceiptInfo)
 
     def receipts(self) -> Iterator[TransactionId]:
-        for file in sorted((self.folder / "receipts").glob("txn_*.json")):
-            yield TransactionId(file.stem)
+        yield from self._ids("receipts")
 
     def receipt_file(self, transaction: TransactionId) -> Path:
         return self.folder / "receipts" / f"{transaction}.json"
@@ -198,6 +199,11 @@ class Home:
         folder.mkdir(mode=0o700, exist_ok=True)
         self._write(f"inbox/{message}/{name}", data)
         return folder / name
+
+    def _ids(self, part: str) -> Iterator[TransactionId]:
+        for file in sorted((self.folder / part).glob("txn_*.json")):
+            with suppress(ValueError):  # Not one of ours, such as a copy that someone made.
+                yield TransactionId(file.stem)
 
     def _read_saved[T: Struct](self, name: str, kind: type[T]) -> T | None:
         text = self._read(name)

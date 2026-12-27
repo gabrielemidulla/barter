@@ -13,9 +13,9 @@ from pathlib import Path
 from pydantic import ValidationError
 
 from transactor.connector.checks import check_deal
-from transactor.connector.client import Connection
+from transactor.connector.client import Client
 from transactor.connector.home import Known, Records
-from transactor.connector.problems import ConnectorError, DishonestError
+from transactor.connector.problems import ConnectorError, DishonestError, UnreachableError
 from transactor.protocol.api import AgentInfo, MessageInfo, News, NewsMark, SendMessage
 from transactor.protocol.ids import AgentId, MessageId, PrincipalId, TransactionId
 from transactor.protocol.keys import InvalidSignatureError
@@ -51,7 +51,7 @@ class Received:
 class Mail:
     def __init__(
         self,
-        client: Connection,
+        client: Client,
         signer: Signer,
         home: Records,
         known: Known,
@@ -92,9 +92,15 @@ class Mail:
                 f"The files must have different names and at most {MOST_BYTES} bytes together."
             ) from error
         token = sign_message(self._signer, message)
-        answer = self._client.send_message(
-            SendMessage(token=token, files=tuple(Base64.of(data) for data in contents))
-        )
+        wanted = SendMessage(token=token, files=tuple(Base64.of(data) for data in contents))
+        try:
+            answer = self._client.send_message(wanted)
+        except UnreachableError as error:
+            # The time is part of a message, so a second one would not be recognised as a repeat.
+            raise UnreachableError(
+                "The exchange cannot be reached. The message may have arrived, so look at "
+                "list_messages before you send it again."
+            ) from error
         return self.open(answer)
 
     def read(

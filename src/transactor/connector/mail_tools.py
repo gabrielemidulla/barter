@@ -1,8 +1,10 @@
 """The MCP tools for news and messages."""
 
 from datetime import UTC, datetime
+from functools import partial
 from typing import Annotated
 
+from anyio import to_thread
 from mcp.server.mcpserver import MCPServer
 from pydantic import BaseModel, Field
 
@@ -50,7 +52,7 @@ class SavedFiles(BaseModel):
 
 def add_mail_tools(server: MCPServer, agent: Agent) -> None:
     @server.tool(annotations=READS)
-    def get_news(
+    async def get_news(
         wait_seconds: Annotated[
             float,
             Field(ge=0, le=50, description="If there is nothing yet, wait this long for it."),
@@ -59,7 +61,11 @@ def add_mail_tools(server: MCPServer, agent: Agent) -> None:
         """Show what others did since you last asked: offers to you, answers, deals that ended,
         approvals by your owner, and messages. Everything is shown once."""
         with explained():
-            news = agent.mail.news(wait_seconds)
+            # If the client stops waiting, nobody has read what is found later. Then the call must
+            # not reach `has_read`.
+            news = await to_thread.run_sync(
+                partial(agent.mail.news, wait_seconds), abandon_on_cancel=True
+            )
             view = NewsView(
                 deals=[agent.summary(info) for info in news.deals],
                 messages=[_view(agent.mail.open(info), agent) for info in news.messages],
