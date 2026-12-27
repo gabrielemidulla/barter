@@ -12,7 +12,13 @@ updates:
     directories: [/, /infra/production/postgres, /examples/ticket-shop]
     schedule: { interval: weekly }
     groups: { images: { patterns: ["*"] } }
+    ignore:
+      # A new Postgres needs the data moved, and a new Python all our libraries.
+      - { dependency-name: postgres, update-types: ["version-update:semver-major"] }
+      - { dependency-name: python, update-types: ["version-update:semver-major", "version-update:semver-minor"] }
   - package-ecosystem: docker-compose
     directories: [/infra/development, /infra/production, /tests/end_to_end]
     schedule: { interval: weekly }
     groups: { services: { patterns: ["*"] } }
+    ignore:
+      - { dependency-name: postgres, update-types: ["version-update:semver-major"] }
