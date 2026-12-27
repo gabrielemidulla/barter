@@ -24,7 +24,7 @@ from transactor.connector.errors import (
     UnreachableError,
 )
 from transactor.connector.login import Login
-from transactor.connector.mailbox import Mailbox
+from transactor.connector.mailbox import Mailbox, News
 from transactor.connector.views import deals as views_deals
 from transactor.connector.views.deals import ENDED, DealSummary, DealView
 from transactor.protocol import canonical, receipts, statements
@@ -75,7 +75,14 @@ class Agent:
         *,
         new_salt: Callable[[], Salt] = Salt.random,
         clock: Callable[[], datetime] = mailbox.real_time,
+        can_wait: bool = True,
     ) -> None:
+        """Without `can_wait`, it never waits for others.
+
+        In a simulation, nothing happens while an agent takes its turn.
+        """
+        self.now = clock
+        self._can_wait = can_wait
         self._client = client
         self._signer = signer
         self._home = home
@@ -86,6 +93,10 @@ class Agent:
         self._shown: set[Digest] = set()
         self._handed_in: set[TransactionId] = set()
         self._recovery: Digest | None = None
+
+    def news(self, wait_seconds: float) -> News:
+        """What others did. If there is nothing, waits up to this long."""
+        return self.mailbox.news(wait_seconds if self._can_wait else 0)
 
     def templates(self) -> tuple[TemplateInfo, ...]:
         """The kinds of deal that the exchange offers, in every version."""
@@ -214,7 +225,8 @@ class Agent:
     ) -> DealView:
         """Starts the commit, and waits a little for its end."""
         info = self._sign(transaction, seen, Action.COMMIT)
-        deadline, pause = time.monotonic() + wait_seconds, 0.1
+        wait = wait_seconds if self._can_wait else 0
+        deadline, pause = time.monotonic() + wait, 0.1
         while info.state == "committing" and time.monotonic() < deadline:
             time.sleep(pause)
             pause = min(pause * 1.5, _LONGEST_PAUSE)

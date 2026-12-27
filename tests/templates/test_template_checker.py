@@ -13,8 +13,8 @@ import pytest
 from transactor.core.template import Action, Call, Move, Request
 from transactor.protocol.amounts import Amount, Money
 from transactor.protocol.ids import Currency, RoleName
-from transactor.simulation import examples, template_checker
-from transactor.simulation.template_checker import START, Example
+from transactor.simulation.rehearsal import checker, examples
+from transactor.simulation.rehearsal.checker import START, Example
 from transactor.templates.purchase_order import (
     CHARGE,
     HOUR,
@@ -31,14 +31,11 @@ from transactor.templates.purchase_order import (
     "example", examples.ALL, ids=lambda example: str(example.template.name)
 )
 def test_every_template_that_comes_with_it(example: Example) -> None:
-    assert template_checker.problems(example) == []
+    assert checker.problems(example) == []
 
 
 def test_it_tries_every_step() -> None:
-    names = [
-        trial.name
-        for trial in template_checker.try_out(examples.PURCHASE_ORDER)
-    ]
+    names = [trial.name for trial in checker.try_out(examples.PURCHASE_ORDER)]
     assert "The mandate of the buyer is too small" in names
     assert "Another deal takes the 50 sensor first" in names
     assert "Step 2 (fulfilment ship) fails" in names
@@ -52,9 +49,7 @@ def found(template: PurchaseOrder | Refund) -> str:
         if isinstance(template, Refund)
         else examples.PURCHASE_ORDER
     )
-    return "\n".join(
-        template_checker.problems(replace(example, template=template))
-    )
+    return "\n".join(checker.problems(replace(example, template=template)))
 
 
 def test_a_template_that_uses_chance() -> None:
@@ -145,22 +140,18 @@ def test_work_whose_deadline_has_passed() -> None:
     terms = examples.PAID_WORK.terms.model_copy(update={"deadline": START})
     assert (
         "already passed"
-        in template_checker.problems(replace(examples.PAID_WORK, terms=terms))[
-            0
-        ]
+        in checker.problems(replace(examples.PAID_WORK, terms=terms))[0]
     )
 
 
 def test_an_example_whose_first_deal_does_not_fit() -> None:
     wrong = replace(examples.REFUND, after=examples.LISTING)
-    assert "TemplateError" in template_checker.problems(wrong)[0]
+    assert "TemplateError" in checker.problems(wrong)[0]
 
 
 def test_an_order_without_a_listing() -> None:
     terms = examples.PURCHASE_ORDER.terms
     assert (
-        template_checker.problems(
-            Example(PurchaseOrder(), terms, moves_nothing=(SHIP,))
-        )
+        checker.problems(Example(PurchaseOrder(), terms, moves_nothing=(SHIP,)))
         == []
     )

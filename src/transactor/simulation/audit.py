@@ -38,7 +38,7 @@ from transactor.protocol.canonical import Digest
 from transactor.protocol.ids import TransactionId
 from transactor.protocol.receipts import Outcome
 from transactor.server.storage import deals, ledger, log, tables
-from transactor.simulation.runner import Simulation
+from transactor.simulation.engine import Simulation
 
 _PATIENCE = timedelta(hours=2)
 _OUTCOMES = {

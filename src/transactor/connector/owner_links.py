@@ -42,15 +42,30 @@ def mandate(
     counterparties: Sequence[str],
 ) -> GiveMandate:
     """Without counterparties, the agent may deal with anyone."""
-    body: dict[str, JsonValue] = {
-        "templates": [TemplateName(name) for name in templates],
-        "limits": [_limit(text) for text in limits],
-        "period": period,
-        "expires_at": base.write_time(datetime.now(UTC) + timedelta(days=days)),
-    }
+    until = datetime.now(UTC) + timedelta(days=days)
+    body = mandate_body(templates, limits, period, until)
     if counterparties:
         body["counterparties"] = [PrincipalId(each) for each in counterparties]
     return GiveMandate(agent=agent, mandate=body)
+
+
+def mandate_body(
+    templates: Sequence[str],
+    limits: Sequence[str],
+    period: str,
+    expires_at: datetime,
+) -> dict[str, JsonValue]:
+    """A mandate from limits such as EUR:500:2000.
+
+    Raises:
+        ConnectorError: A limit is written in another way.
+    """
+    return {
+        "templates": [TemplateName(name) for name in templates],
+        "limits": [_limit(text) for text in limits],
+        "period": period,
+        "expires_at": base.write_time(expires_at),
+    }
 
 
 def _limit(text: str) -> dict[str, JsonValue]:

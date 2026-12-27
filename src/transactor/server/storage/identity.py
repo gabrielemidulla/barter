@@ -200,6 +200,17 @@ def is_waiting(
     return found is not None
 
 
+def agents_waiting(connection: Connection) -> set[AgentId]:
+    """The agents that wait for an approval of their owner."""
+    return set(
+        connection.scalars(
+            select(tables.approvals.c.agent).where(
+                tables.approvals.c.approved_at.is_(None)
+            )
+        )
+    )
+
+
 def ask_approval(
     connection: Connection,
     agent: AgentId,

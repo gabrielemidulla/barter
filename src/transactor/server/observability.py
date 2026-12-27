@@ -7,6 +7,7 @@ until this has run. Logs are not sent: they go to standard output, where every
 container platform collects them.
 """
 
+from collections.abc import Callable
 import socket
 
 from opentelemetry import metrics, trace
@@ -28,15 +29,18 @@ from structlog.typing import EventDict
 _EVERY_MILLISECONDS = 15_000
 
 
-def send_telemetry(service: str, collector: str | None) -> None:
+def send_telemetry(service: str, collector: str | None) -> Callable[[], None]:
     """Send numbers and traces to the collector. Does nothing if it is None.
 
     Args:
         service: The name that this process reports.
         collector: Base address of an OpenTelemetry collector over HTTP.
+
+    Returns:
+        A function that sends at once what is still waiting.
     """
     if collector is None:
-        return
+        return lambda: None
     collector = collector.rstrip("/")
     resource = Resource.create(
         {"service.name": service, "service.instance.id": socket.gethostname()}
@@ -45,12 +49,19 @@ def send_telemetry(service: str, collector: str | None) -> None:
         OTLPMetricExporter(f"{collector}/v1/metrics"),
         export_interval_millis=_EVERY_MILLISECONDS,
     )
-    metrics.set_meter_provider(MeterProvider([reader], resource))
+    counting = MeterProvider([reader], resource)
+    metrics.set_meter_provider(counting)
     tracing = TracerProvider(resource=resource)
     tracing.add_span_processor(
         BatchSpanProcessor(OTLPSpanExporter(f"{collector}/v1/traces"))
     )
     trace.set_tracer_provider(tracing)
+
+    def flush() -> None:
+        tracing.force_flush()
+        counting.force_flush()
+
+    return flush
 
 
 def _add_trace(_: object, __: str, event: EventDict) -> EventDict:

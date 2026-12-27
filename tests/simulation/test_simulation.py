@@ -22,14 +22,19 @@ from transactor.protocol import receipts
 from transactor.protocol.amounts import Amount
 from transactor.protocol.ids import AssetName, TransactionId
 from transactor.protocol.receipts import Outcome
+from transactor.server import template_library
 from transactor.server.operations import agreements
 from transactor.server.storage import jobs, tables
 from transactor.server.storage.log import START, Entry
-from transactor.simulation import audit, market, report
+from transactor.simulation import audit, report, runs, scenario
+from transactor.simulation.engine import EXCHANGE, Participant, Simulation
 from transactor.simulation.fake_services import Fault
-from transactor.simulation.runner import EXCHANGE, Participant, Simulation
+from transactor.simulation.scenario import Scenario
 from transactor.templates.listing import Listing
 from transactor.templates.purchase_order import PAYMENTS
+
+SIMULATIONS = Path(__file__).parents[2] / "simulations"
+MARKET = str(SIMULATIONS / "market.yaml")
 
 # A slow machine needs more than the usual minute for a whole market.
 pytestmark = pytest.mark.timeout(300)
@@ -40,6 +45,21 @@ TROUBLE = {
     Fault.LOSE_ANSWER: 0.1,
     Fault.TAKE_TIME: 0.1,
 }
+
+
+def market(faults: dict[Fault, float], count: int = 6) -> Scenario:
+    """Six shops and six buyers, from the file that everyone can run."""
+    content = scenario.change(
+        scenario.read(SIMULATIONS / "market.yaml"),
+        {
+            "services.payments": faults,
+            "services.fulfilment": faults,
+            "agents.shop.count": count,
+            "agents.buyer.count": count,
+        },
+    )
+    [(_, only)] = scenario.variants(content)
+    return only
 
 
 def trade(
@@ -54,15 +74,10 @@ def trade(
 
     Every short run ends with an audit.
     """
-    with report.fresh_database(server) as database:
-        simulation = Simulation(
-            database,
-            market.TEMPLATES,
-            market.SERVICES,
-            seed=seed,
-            faults=TROUBLE,
+    with runs.fresh_database(server) as database:
+        simulation = scenario.open_simulation(
+            market(TROUBLE), database, seed=seed, run="test"
         )
-        market.open_market(simulation, 12)
         for _ in range(steps):
             simulation.run(timedelta(days=days) / steps)
         assert audit.find_problems(simulation) == []
@@ -85,7 +100,9 @@ def test_a_market_where_much_goes_wrong(postgres: str) -> None:
     found = trade(postgres, check, seed=2, days=18)
     deals = found["deals"]
     assert isinstance(deals, dict)
-    assert deals.keys() == {template.name for template in market.TEMPLATES}
+    assert deals.keys() == {
+        template.name for template in template_library.installed()
+    } - {"trade"}
     orders = deals["purchase-order"]
     assert isinstance(orders, dict)
     assert {"committed", "cancelled", "rolled-back"} <= orders.keys()
@@ -168,9 +185,10 @@ def test_the_audit_notices_mistakes(postgres: str) -> None:
 
 def found_after(server: str, days: int = 8) -> str:
     """What the audit says about a short run on a server that has a mistake."""
-    with report.fresh_database(server) as database:
-        simulation = Simulation(database, market.TEMPLATES, market.SERVICES)
-        market.open_market(simulation, 8)
+    with runs.fresh_database(server) as database:
+        simulation = scenario.open_simulation(
+            market({}, count=4), database, seed=1, run="test"
+        )
         simulation.run(timedelta(days=days))
         return "\n".join(audit.find_problems(simulation))
 
@@ -245,7 +263,7 @@ class Lister:
 
 
 def test_an_agent_of_your_own(postgres: str) -> None:
-    with report.fresh_database(postgres) as database:
+    with runs.fresh_database(postgres) as database:
         simulation = Simulation(database, [Listing()])
         policy = Lister()
         mandate: dict[str, JsonValue] = {
@@ -287,7 +305,9 @@ def test_stopping_it_leaves_no_database(
         " signal.default_int_handler); from transactor.cli import app; app()"
     )
     command = [sys.executable, "-c", program]
-    process = subprocess.Popen([*command, "simulate", "--server", postgres])  # noqa: S603
+    process = subprocess.Popen(  # noqa: S603
+        [*command, "simulate", MARKET, "--server", postgres]
+    )
     until = time.monotonic() + 30
     while databases(postgres) == before and time.monotonic() < until:
         time.sleep(0.1)
@@ -301,12 +321,15 @@ def test_stopping_it_leaves_no_database(
 def simulate(server: str, *options: str) -> Result:
     command = [
         "simulate",
+        MARKET,
         "--server",
         server,
-        "--agents",
-        "4",
-        "--days",
-        "3",
+        "--set",
+        "agents.shop.count=2",
+        "--set",
+        "agents.buyer.count=2",
+        "--set",
+        "days=3",
         *options,
     ]
     return CliRunner().invoke(app, command)
@@ -315,28 +338,27 @@ def simulate(server: str, *options: str) -> Result:
 def test_the_command_leaves_files_but_no_database(
     postgres: str, tmp_path: Path
 ) -> None:
-    before, folder = databases(postgres), tmp_path / "result"
-    result = simulate(postgres, "--output", str(folder))
+    before = databases(postgres)
+    result = simulate(postgres, "--output", str(tmp_path))
     assert result.exit_code == 0, result.output
     assert "Everything adds up." in result.output
     assert databases(postgres) == before
 
+    [folder] = tmp_path.iterdir()
     last = START
     lines = (folder / "log.jsonl").read_text().splitlines()
     for entry in map(Entry.model_validate_json, lines):
         assert entry.previous == last
         last = entry.hash()
-    found = json.loads((folder / "summary.json").read_text())
-    assert (found["last_hash"], found["log_entries"]) == (last, len(lines))
+    found = json.loads((folder / "result.json").read_text())
+    summary = found["summary"]
+    assert (summary["last_hash"], summary["log_entries"]) == (last, len(lines))
+    assert found["problems"] == []
     deals = [
         json.loads(line)
         for line in (folder / "deals.jsonl").read_text().splitlines()
     ]
     assert {"listing"} <= {deal["template"] for deal in deals}
-
-    again = simulate(postgres, "--output", str(folder))
-    assert again.exit_code != 0
-    assert "already" in again.output
 
 
 def test_a_server_that_cannot_be_used() -> None:
@@ -360,7 +382,7 @@ def test_the_template_command(
 
     (tmp_path / "my_deals.py").write_text(
         "from dataclasses import replace\n"
-        "from transactor.simulation.examples import LISTING, REFUND\n"
+        "from transactor.simulation.rehearsal.examples import LISTING, REFUND\n"
         "GOOD = LISTING\n"
         "BAD = replace(REFUND, after=LISTING)\n"
     )

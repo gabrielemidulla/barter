@@ -94,7 +94,10 @@ OPERATOR: Final = Issuer.OPERATOR
 
 @dataclass(frozen=True, slots=True)
 class Asset:
-    """An asset, named by the role that issues it."""
+    """An asset, named by the role that issues it.
+
+    Use an `AssetId` instead if the terms already say who the issuer is.
+    """
 
     issuer: RoleName | Issuer
     name: AssetName
@@ -104,7 +107,7 @@ class Asset:
 class Units:
     """How much of an asset that is issued on the exchange."""
 
-    asset: Asset
+    asset: Asset | AssetId
     amount: Amount
 
 
@@ -152,7 +155,7 @@ class Move:
         to: Where they go.
     """
 
-    asset: Asset
+    asset: Asset | AssetId
     quantity: Amount
     source: Account | OriginalEscrow
     to: Account | Escrow
@@ -187,7 +190,7 @@ class AtLeast:
     """The role must have this much free."""
 
     role: RoleName
-    asset: Asset
+    asset: Asset | AssetId
     quantity: Amount
 
 
@@ -554,7 +557,9 @@ class _Planner[T: Terms]:
             raise TemplateError(f"there is no role called {role}")
         return self._known[role]
 
-    def _asset(self, asset: Asset) -> AssetId:
+    def _asset(self, asset: Asset | AssetId) -> AssetId:
+        if isinstance(asset, AssetId):
+            return asset
         if isinstance(asset.issuer, Issuer):
             return AssetId.of(self._request.operator, asset.name)
         return AssetId.of(self._anyone(asset.issuer).principal, asset.name)

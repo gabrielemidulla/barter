@@ -36,7 +36,7 @@ from transactor.protocol.ids import (
     TemplateName,
 )
 from transactor.protocol.keys import PrivateKey
-from transactor.simulation.memory_exchange import (
+from transactor.simulation.rehearsal.memory_exchange import (
     EXCHANGE,
     LONGEST_CALL,
     NOW,

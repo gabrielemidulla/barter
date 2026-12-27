@@ -1,0 +1,23 @@
+about: >
+  The same small market with a payment service that fails more and more often.
+  How many orders still go through, and does anyone lose money?
+days: 10
+
+services:
+  payments: {fail: 0}
+  fulfilment: {}
+
+agents:
+  shop:
+    count: 3
+    policy: transactor.simulation.agents.market:Shop
+    limits: [EUR:50000:500000, credits@operator:50000:500000]
+  buyer:
+    count: 6
+    policy: transactor.simulation.agents.market:Buyer
+    listed: false
+    has: {credits@operator: 1000}
+    limits: [EUR:1500:6000, credits@operator:1500:6000]
+
+vary:
+  services.payments.fail: [0, 0.1, 0.3]

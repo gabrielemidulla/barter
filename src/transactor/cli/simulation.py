@@ -1,104 +1,133 @@
 """Commands for trying things out before they are real."""
 
-from datetime import timedelta
-import json
 from pathlib import Path
-from typing import Annotated
+from typing import TYPE_CHECKING, Annotated
 
 import typer
 
 from transactor.cli import errors
 
+if TYPE_CHECKING:
+    from transactor.simulation.runs import Result
+
 app = typer.Typer()
+_PANEL = "Simulation"
 
 
-@app.command(rich_help_panel="Simulation")
+@app.command(rich_help_panel=_PANEL)
 def simulate(
+    file: Annotated[
+        Path,
+        typer.Argument(
+            exists=True, dir_okay=False, help="A scenario, as a YAML file."
+        ),
+    ],
     *,
     server: Annotated[
         str,
         typer.Option(
             envvar="TRANSACTOR_SIMULATION_SERVER",
-            help="A Postgres server where this account may create a database.",
+            help="A Postgres server where this account may create databases.",
         ),
     ],
-    agents: Annotated[int, typer.Option(min=2, max=1000)] = 100,
-    days: Annotated[int, typer.Option(min=1, max=3650)] = 90,
-    seed: int = 1,
+    change: Annotated[
+        list[str],
+        typer.Option(
+            "--set", help="Another value, as agents.shop.count=5. Repeatable."
+        ),
+    ] = [],  # noqa: B006
+    case: Annotated[
+        list[str],
+        typer.Option(help="Run only this case of the file. Repeatable."),
+    ] = [],  # noqa: B006
+    seeds: Annotated[
+        str, typer.Option(help="One, such as 1, or several, such as 1-5.")
+    ] = "1",
     output: Annotated[
         Path | None,
+        typer.Option(help="A folder that gets one folder for each run."),
+    ] = None,
+    telemetry_url: Annotated[
+        str | None,
         typer.Option(
-            help="A new folder for the log and the deals, for scoring."
+            envvar="TRANSACTOR_TELEMETRY_URL",
+            help="An OpenTelemetry collector that gets the traces.",
         ),
     ] = None,
+    at_once: Annotated[int, typer.Option(min=1)] = 4,
     keep: Annotated[
-        bool, typer.Option("--keep", help="Do not delete the database.")
+        bool, typer.Option("--keep", help="Do not delete the databases.")
     ] = False,
 ) -> None:
-    """Let scripted agents trade for a while.
+    """Let agents trade on a simulated clock, and check the result.
 
-    Then check that everything adds up.
-
-    It creates a database of its own and deletes it afterwards.
+    Each run has a database of its own, which is deleted at the end.
     """
     from signal import SIGTERM, signal
     import sys
 
     with errors.needs("simulation"):
         from sqlalchemy.exc import ArgumentError, OperationalError
+        import yaml
 
-        from transactor.simulation import (
-            audit,
-            market,
-            report,
-        )
-        from transactor.simulation.runner import Simulation
-
-    if output is not None and output.exists():
-        raise typer.BadParameter(
-            f"{output} exists already.", param_hint="--output"
-        )
-    report.write_only_mistakes()
+        from transactor.simulation import runs, scenario
 
     def stop(*_: object) -> None:
-        """End as Ctrl-C does, so that the database is deleted."""
+        """End as Ctrl-C does, so that the databases are deleted."""
         sys.exit(143)
 
     signal(SIGTERM, stop)
+    # A scenario can name code that lies next to it.
+    sys.path[:0] = [str(file.resolve().parent), str(Path.cwd())]
     try:
-        report.check_server(server)
+        values = {
+            path: yaml.safe_load(value)
+            for path, _, value in (each.partition("=") for each in change)
+        }
+        content = scenario.change(scenario.read(file), values)
+        first, _, last = seeds.partition("-")
+        planned = runs.plan(
+            file.stem, content, range(int(first), int(last or first) + 1), case
+        )
+        runs.administer(server, "SELECT 1")
+        options = runs.Options(server, output, telemetry_url, keep)
+        failed = 0
+        for result in runs.run_all(planned, options, at_once):
+            _show(result)
+            failed += bool(result.problems)
     except (ArgumentError, OperationalError) as error:
         reason = str(error).splitlines()[0]
         typer.echo(
             f"Not possible: cannot use this Postgres server. {reason}", err=True
         )
         raise typer.Exit(1) from error
-    with report.fresh_database(server, keep=keep) as database:
-        simulation = Simulation(
-            database,
-            market.TEMPLATES,
-            market.SERVICES,
-            seed=seed,
-            faults=market.FAULTS,
-        )
-        market.open_market(simulation, agents)
-        with typer.progressbar(range(days), label="Simulated days") as each_day:
-            for _ in each_day:
-                simulation.run(timedelta(days=1))
-        problems = audit.find_problems(simulation)
-        typer.echo(json.dumps(report.summary(simulation), indent=2))
-        if output is not None:
-            report.save(simulation, output)
-        if keep:
-            typer.echo(f"The database is {database.engine.url.database}.")
-        for problem in problems:
-            typer.echo(f"Problem: {problem}", err=True)
-    if problems:
+    except ValueError as error:
+        typer.echo(f"Not possible: {error}", err=True)
+        raise typer.Exit(1) from error
+    if failed:
         raise typer.Exit(1)
-    typer.echo("Everything adds up.")
 
 
-@app.command("test-template", rich_help_panel="Simulation")
+def _show(result: "Result") -> None:
+    run = result.run
+    varied = "".join(f" {path}={value}" for path, value in run.varied.items())
+    typer.echo(f"{run.name} seed={run.seed}{varied}")
+    # The numbers of each agent in a crowd are only in the output folder.
+    crowds = tuple(
+        f"{name}-"
+        for name, group in run.scenario.agents.items()
+        if group.count > 1
+    )
+    for name, number in sorted(result.numbers.items()):
+        if not name.startswith(crowds):
+            typer.echo(f"  {name}: {number:g}")
+    for problem in result.problems:
+        typer.echo(f"  Problem: {problem}", err=True)
+    if not result.problems:
+        typer.echo("  Everything adds up.")
+
+
+@app.command("test-template", rich_help_panel=_PANEL)
 def try_template(
     example: Annotated[
         str,
@@ -108,7 +137,7 @@ def try_template(
                 " one in the module."
             )
         ),
-    ] = "transactor.simulation.examples",
+    ] = "transactor.simulation.rehearsal.examples",
 ) -> None:
     """Let every step of a template fail, get lost or stay unclear.
 
@@ -117,18 +146,18 @@ def try_template(
     import sys
 
     with errors.needs("simulation"):
-        from transactor.simulation import template_checker
+        from transactor.simulation.rehearsal import checker
 
     sys.path.insert(0, str(Path.cwd()))
     try:
-        examples = template_checker.find_examples(example)
+        examples = checker.find_examples(example)
     except (ImportError, ValueError) as error:
         typer.echo(f"Not possible: {error}", err=True)
         raise typer.Exit(1) from error
     failed = 0
     for each in examples:
         typer.echo(f"{each.template.name} version {each.template.version}")
-        for trial in template_checker.try_out(each):
+        for trial in checker.try_out(each):
             typer.echo(
                 f"  {'ok    ' if trial.problem is None else 'FAILED'} "
                 f" {trial.name}"

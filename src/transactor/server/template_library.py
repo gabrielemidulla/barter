@@ -58,21 +58,11 @@ class Library:
     ) -> Self:
         """Load the named templates from installed packages.
 
-        Each package announces its template classes through a Python entry
-        point.
-
         Raises:
             ValueError: A name is not installed, or two templates have the same
                 name and version.
         """
-        points = entry_points(group=ENTRY_POINT)
-        installed = {point.name: point for point in points}
-        if missing := set(names) - installed.keys():
-            raise ValueError(
-                "these templates are not installed:"
-                f" {', '.join(sorted(missing))}"
-            )
-        return cls([installed[name].load()() for name in names], addresses)
+        return cls(installed(names), addresses)
 
     def get(self, name: TemplateName, version: int) -> Installed | None:
         """The template with this name and version, or None."""
@@ -80,6 +70,23 @@ class Library:
 
     def __iter__(self) -> Any:
         return iter(self._installed.values())
+
+
+def installed(names: Iterable[str] | None = None) -> list[Template[Any]]:
+    """The named templates, or all of them, from installed packages.
+
+    Each package announces its template classes through a Python entry point.
+
+    Raises:
+        ValueError: A name is not installed.
+    """
+    points = {point.name: point for point in entry_points(group=ENTRY_POINT)}
+    chosen = sorted(points) if names is None else list(names)
+    if missing := set(chosen) - points.keys():
+        raise ValueError(
+            f"these templates are not installed: {', '.join(sorted(missing))}"
+        )
+    return [points[name].load()() for name in chosen]
 
 
 def source_of(template: Template[Any]) -> str:

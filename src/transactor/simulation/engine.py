@@ -6,21 +6,24 @@ Everything random comes from the seed, and only one thing happens at a time. So
 the same agents with the same seed produce exactly the same log.
 """
 
-from collections import Counter
-from collections.abc import Callable, Iterable, Iterator
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from functools import cached_property
 import heapq
 from itertools import count
 from random import Random
 from typing import Any, Protocol
 
+from opentelemetry import trace
 from pydantic import JsonValue
 
 from transactor.connector.agent import Agent
 from transactor.connector.agent_folder import Known
 from transactor.connector.client import Client
 from transactor.connector.errors import ExchangeError
+from transactor.connector.toolbox import Toolbox
 from transactor.connector.views.deals import DealView
 from transactor.core import effects as fx
 from transactor.core.ledger import MAIN
@@ -35,7 +38,7 @@ from transactor.protocol.api import (
     RequestId,
     RequestJoin,
 )
-from transactor.protocol.canonical import Salt
+from transactor.protocol.canonical import Digest, Salt
 from transactor.protocol.changes import AddAgent
 from transactor.protocol.envelope import Link
 from transactor.protocol.ids import (
@@ -55,13 +58,13 @@ from transactor.server.operations import (
     effects,
     people,
 )
-from transactor.server.storage import deals, jobs
+from transactor.server.storage import deals, identity, jobs
 from transactor.server.storage.database import Database
 from transactor.server.template_library import Library
 from transactor.server.worker.loop import Worker
-from transactor.simulation import fake_services, local_agent
+from transactor.simulation import fake_services, in_process
 from transactor.simulation.fake_services import FakeService, Fault
-from transactor.simulation.local_agent import NOWHERE, MemoryRecords, Named
+from transactor.simulation.in_process import NOWHERE, MemoryRecords, Named
 
 START = datetime(2027, 1, 1, tzinfo=UTC)
 EXCHANGE = ExchangeId("exc_simulation")
@@ -70,6 +73,10 @@ _TICK = timedelta(milliseconds=1)
 _LOOK_FOR_EXPIRED = timedelta(hours=1)
 _OPERATOR_COMES_BY = timedelta(hours=12)
 _AT_ONCE = 100
+_tracer = trace.get_tracer("transactor.simulation")
+
+
+_NO_SERVICES: Mapping[ServiceName, Mapping[Fault, float]] = {}
 
 
 class Clock:
@@ -95,7 +102,10 @@ class Clock:
 
 
 class Policy(Protocol):
-    """What one agent wants. It can be a few rules, or ask a real model."""
+    """Decides what one agent does.
+
+    It can follow a few rules, ask a model, or run any other framework.
+    """
 
     def act(self, me: "Participant") -> timedelta:
         """Do something now, and say how long to wait before looking again."""
@@ -104,8 +114,23 @@ class Policy(Protocol):
 
 @dataclass
 class Participant:
-    """One agent and its owner."""
+    """One agent and its owner, as its policy sees them.
 
+    Attributes:
+        name: Unique in this simulation.
+        agent: The real connector. Rules call its methods.
+        toolbox: The same as tools for a model, in the form that every framework
+            understands.
+        numbers: What a policy counts, such as tokens. They end up in the
+            results.
+        story: What a policy writes down, for people to read later.
+        approves: How likely the owner approves what the agent may not sign
+            alone.
+        world: What every agent can see, such as the price of something outside.
+            The same for all.
+    """
+
+    name: str
     agent: Agent
     records: MemoryRecords
     policy: Policy
@@ -113,7 +138,12 @@ class Participant:
     clock: Clock
     refusals: Counter[str]
     _exchange: Exchange
-    asked_owner: bool = False
+    approves: float
+    world: Mapping[str, Any]
+    numbers: defaultdict[str, float] = field(
+        default_factory=lambda: defaultdict[str, float](float)
+    )
+    story: list[str] = field(default_factory=list[str])
     _requests: Iterator[int] = field(default_factory=lambda: count(1))
 
     @property
@@ -125,6 +155,20 @@ class Participant:
     def principal(self) -> PrincipalId:
         """The owner of the agent."""
         return self.agent.me.principal
+
+    @cached_property
+    def toolbox(self) -> Toolbox:
+        """The tools that a model of this agent can call."""
+        return Toolbox(self.agent)
+
+    def has_news(self) -> bool:
+        """Whether others did something that the agent has not read yet.
+
+        Asking does not count as reading. A model costs money, so its policy
+        looks here before it wakes the model.
+        """
+        found = self.agent.mailbox.look(self.agent.mailbox.last_read())
+        return bool(found.deals or found.messages)
 
     def create(
         self,
@@ -144,11 +188,7 @@ class Participant:
     def attempt(self, action: Callable[[], DealView]) -> DealView | None:
         """None if the exchange refused, which is a normal thing to happen."""
         try:
-            deal = action()
-            self.asked_owner = (
-                self.asked_owner or deal.waiting_for_your_owner is not None
-            )
-            return deal
+            return action()
         except ExchangeError as error:
             self.refusals[error.problem] += 1
             return None
@@ -176,18 +216,33 @@ class Simulation:
         refusals: How often the exchange refused, by problem.
         faults: How often each fault happened.
         settled: How many steps an operator had to clear up.
+        world: What every agent can see, and the seed. Policies and measures
+            say what else is in it.
     """
 
     def __init__(
         self,
         database: Database,
         templates: Iterable[Template[Any]],
-        services: Iterable[ServiceName] = (),
+        services: Mapping[ServiceName, Mapping[Fault, float]] = _NO_SERVICES,
         *,
         seed: int = 1,
-        faults: dict[Fault, float] | None = None,
+        run: str = "simulation",
+        world: Mapping[str, Any] | None = None,
     ) -> None:
-        """`faults` says how likely each one is for one call to a service."""
+        """Create the exchange, still without agents.
+
+        Args:
+            database: An empty one.
+            templates: The kinds of deal it offers.
+            services: The outside services. For each, how likely each fault is
+                for one call.
+            seed: The same seed and agents always give the same log.
+            run: The name of this run in traces.
+            world: Anything that every agent can see.
+        """
+        self.run_name = run
+        self.world = {**(world or {}), "seed": seed}
         self._seed = seed
         self._events: list[_Event] = []
         self._numbers = count()
@@ -198,14 +253,14 @@ class Simulation:
         self.faults: Counter[Fault] = Counter()
         self.settled = 0
         self.services = {
-            name: FakeService(name, chance=self._chance(name, faults or {}))
-            for name in services
+            name: FakeService(name, chance=self._chance(name, faults), why=None)
+            for name, faults in services.items()
         }
         secrets = self.random("exchange")
         self.exchange = Exchange(
             id=EXCHANGE,
             operator=OPERATOR,
-            key=local_agent.key_from(secrets.randbytes(32)),
+            key=in_process.key_from(secrets.randbytes(32)),
             database=database,
             library=Library(
                 templates,
@@ -217,9 +272,10 @@ class Simulation:
         )
         catalog.publish(self.exchange)
         people.add_principal(self.exchange, "operator", operator=True)
-        self._http = local_agent.serve(self.exchange)
+        self._http = in_process.serve(self.exchange)
         self._worker = Worker(self.exchange, self.services, threads=1)
         self._owners = self.random("owners")
+        self._seen_by_owner: set[Digest] = set()
         self.every(_LOOK_FOR_EXPIRED, self._expire)
         self.every(_OPERATOR_COMES_BY, self._settle_stuck)
 
@@ -243,14 +299,23 @@ class Simulation:
         self,
         name: str,
         policy: Policy,
-        mandate: dict[str, JsonValue],
+        mandate: dict[str, JsonValue] | None = None,
         *,
         listed: bool = True,
+        approves: float = 1.0,
     ) -> Participant:
-        """An owner and its agent join, as they would at a real exchange."""
+        """An owner and its agent join, as they would at a real exchange.
+
+        Args:
+            name: Others see it, if the agent is listed.
+            policy: Decides what the agent does.
+            mandate: What it may agree to. `allow` can give it later.
+            listed: Whether others can find it.
+            approves: How likely the owner approves a deal when asked.
+        """
         exchange, random = self.exchange, self.random(f"agent/{name}")
         principal = people.add_principal(exchange, f"{name}-owner")
-        key = local_agent.key_from(random.randbytes(32))
+        key = in_process.key_from(random.randbytes(32))
         proof = key_claims.claim_key(key, EXCHANGE, name, key.public)
         join = people.request_join(
             exchange, name, RequestJoin(key=key.public, proof=proof)
@@ -260,7 +325,8 @@ class Simulation:
             principal,
             AddAgent(code=join.code, name=Label(name), listed=listed),
         )
-        people.give_mandate(exchange, me.id, mandate)
+        if mandate is not None:
+            people.give_mandate(exchange, me.id, mandate)
         records = MemoryRecords(key.public.id)
         agent = Agent(
             Client(self._http, NOWHERE, Named(name)),
@@ -270,14 +336,30 @@ class Simulation:
             me,
             new_salt=lambda: Salt(random.randbytes(32).hex()),
             clock=self.clock,
+            can_wait=False,
         )
         participant = Participant(
-            agent, records, policy, random, self.clock, self.refusals, exchange
+            name,
+            agent,
+            records,
+            policy,
+            random,
+            self.clock,
+            self.refusals,
+            exchange,
+            approves,
+            self.world,
         )
         self.participants.append(participant)
         first = timedelta(seconds=random.uniform(0, 86_400))
-        self._add(self.clock.now + first, lambda: _act(participant))
+        self._add(self.clock.now + first, lambda: self._act(participant))
         return participant
+
+    def allow(
+        self, participant: Participant, mandate: dict[str, JsonValue]
+    ) -> None:
+        """Its owner says what the agent may agree to."""
+        people.give_mandate(self.exchange, participant.id, mandate)
 
     def give(
         self, owner: PrincipalId, asset: AssetName, quantity: Amount
@@ -303,6 +385,19 @@ class Simulation:
                     self._add(self.clock.now + max(again, _TICK), event.act)
             self._work_until(end)
 
+    def _act(self, participant: Participant) -> timedelta:
+        with _tracer.start_as_current_span(
+            f"turn {participant.name}",
+            attributes={
+                "simulation.run": self.run_name,
+                "simulation.agent": participant.name,
+                "simulation.time": self.clock.now.isoformat(),
+            },
+        ):
+            # A real connector does this in the background.
+            participant.agent.collect_receipts()
+            return participant.policy.act(participant)
+
     def _add(self, at: datetime, act: Callable[[], timedelta | None]) -> None:
         heapq.heappush(self._events, _Event(at, next(self._numbers), act))
 
@@ -320,7 +415,7 @@ class Simulation:
         self.clock.move_to(time)
 
     def _chance(
-        self, name: str, faults: dict[Fault, float]
+        self, name: str, faults: Mapping[Fault, float]
     ) -> Callable[[], Fault | None]:
         random = self.random(f"faults/{name}")
 
@@ -337,18 +432,20 @@ class Simulation:
 
     def _expire(self) -> None:
         agreements.expire_due(self.exchange)
+        asking = self.exchange.database.run(identity.agents_waiting)
         for participant in self.participants:
-            if participant.asked_owner:
-                participant.asked_owner = False
-                self._approve(participant.principal)
+            if participant.id in asking:
+                self._approve(participant)
 
-    def _approve(self, principal: PrincipalId) -> None:
-        """The owner looks at what its agent may not sign alone.
-
-        Most of it is approved.
-        """
+    def _approve(self, participant: Participant) -> None:
+        """The owner looks once at each deal its agent may not sign alone."""
+        principal = participant.principal
         for waiting in people.waiting_deals(self.exchange, principal):
-            if self._owners.random() < 0.8:  # noqa: PLR2004
+            envelope = waiting.deal.envelope.hash()
+            if envelope in self._seen_by_owner:
+                continue
+            self._seen_by_owner.add(envelope)
+            if self._owners.random() < participant.approves:
                 people.approve(
                     self.exchange, principal, people.approval_of(waiting)
                 )
@@ -386,12 +483,6 @@ class Simulation:
         """Of deals that ended since their parties last looked."""
         for participant in self.participants:
             participant.agent.collect_receipts()
-
-
-def _act(participant: Participant) -> timedelta:
-    # A real connector does this in the background.
-    participant.agent.collect_receipts()
-    return participant.policy.act(participant)
 
 
 def issue(

@@ -1,6 +1,5 @@
 """The MCP tools for deals."""
 
-from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
 from mcp.server.mcpserver import MCPServer
@@ -269,7 +268,7 @@ def add_deal_tools(server: MCPServer, agent: Agent) -> None:
                 if which == "mine"
                 else 'Offers made to you are not here, but in "mine".'
             )
-            now = base.write_time(datetime.now(UTC).replace(microsecond=0))
+            now = base.write_time(agent.now().replace(microsecond=0))
             return Deals(deals=deals, next=following, time_now=now, hint=hint)
 
     @server.tool(annotations=DRAFTS)

@@ -1,6 +1,5 @@
 """The MCP tools for news and messages."""
 
-from datetime import UTC, datetime
 from functools import partial
 from typing import Annotated
 
@@ -99,7 +98,7 @@ def add_message_tools(server: MCPServer, agent: Agent) -> None:
             # If the client stops waiting, nobody has read what is found later.
             # Then the call must not reach `has_read`.
             news = await to_thread.run_sync(
-                partial(agent.mailbox.news, wait_seconds),
+                partial(agent.news, wait_seconds),
                 abandon_on_cancel=True,
             )
             view = NewsView(
@@ -109,9 +108,7 @@ def add_message_tools(server: MCPServer, agent: Agent) -> None:
                     for info in news.messages
                 ],
                 more=news.more,
-                time_now=base.write_time(
-                    datetime.now(UTC).replace(microsecond=0)
-                ),
+                time_now=base.write_time(agent.now().replace(microsecond=0)),
             )
             agent.mailbox.has_read(news)
             return view

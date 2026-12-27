@@ -19,13 +19,12 @@ from transactor.protocol.amounts import Amount
 from transactor.protocol.envelope import Link, LinkKind
 from transactor.protocol.ids import (
     AgentId,
-    AssetId,
     AssetName,
     RoleName,
     TransactionId,
 )
-from transactor.simulation.fake_services import Fault
-from transactor.simulation.runner import START, Participant, Simulation
+from transactor.simulation.agents.trader import Trader
+from transactor.simulation.engine import START, Participant
 from transactor.templates.listing import CloseListing, Listing
 from transactor.templates.paid_work import (
     PaidWork,
@@ -33,171 +32,18 @@ from transactor.templates.paid_work import (
     ReleasePayment,
 )
 from transactor.templates.purchase_order import (
-    FULFILMENT,
-    PAYMENTS,
     PurchaseOrder,
     Refund,
 )
 
-TEMPLATES = (
-    PurchaseOrder(),
-    Refund(),
-    PaidWork(),
-    ReleasePayment(),
-    ReclaimPayment(),
-    Listing(),
-    CloseListing(),
-)
-SERVICES = (PAYMENTS, FULFILMENT)
-FAULTS = {
-    Fault.FAIL: 0.03,
-    Fault.LOSE_CALL: 0.03,
-    Fault.LOSE_ANSWER: 0.03,
-    Fault.TAKE_TIME: 0.05,
-}
-"""Far more trouble than a real service gives.
-
-A short run then meets all of it.
-"""
-
 _BUYER, _SELLER = RoleName("buyer"), RoleName("seller")
-_BUDGET, _CREDITS = AssetName("budget-eur"), AssetName("credits")
+_BUDGET = AssetName("budget-eur")
 _ITEMS = ("sensor", "motor", "cable", "screen", "battery", "camera")
 _MONTH, _WEEK, _DAY = timedelta(days=30), timedelta(days=7), timedelta(days=1)
 
 
-def open_market(simulation: Simulation, agents: int) -> None:
-    """Half of them sell, half of them buy."""
-    for number in range(agents):
-        if number % 2 == 0:
-            simulation.add(
-                f"shop-{number // 2 + 1}", Shop(), _mandate(simulation, "50000")
-            )
-        else:
-            name = f"buyer-{number // 2 + 1}"
-            mandate = _mandate(
-                simulation, "1500", month="6000", ask_above="1000"
-            )
-            buyer = simulation.add(name, Buyer(), mandate, listed=False)
-            simulation.give(buyer.principal, _CREDITS, Amount(1000))
-
-
-def _mandate(
-    simulation: Simulation,
-    deal: str,
-    *,
-    month: str = "500000",
-    ask_above: str | None = None,
-) -> dict[str, JsonValue]:
-    limit: dict[str, JsonValue] = {
-        "asset": "EUR",
-        "per_deal": deal,
-        "per_period": month,
-    }
-    if ask_above is not None:
-        limit["approval_above"] = ask_above
-    credits_limit: dict[str, JsonValue] = {
-        "asset": AssetId.of(simulation.exchange.operator, _CREDITS),
-        "per_deal": deal,
-        "per_period": month,
-    }
-    return {
-        "templates": [template.name for template in TEMPLATES],
-        "limits": [limit, credits_limit],
-        "period": "month",
-        "expires_at": base.write_time(
-            simulation.clock.now + timedelta(days=3650)
-        ),
-    }
-
-
 @dataclass
-class _Trader:
-    """What shops and buyers both do.
-
-    They finish the deals they started, and answer the ones they were offered.
-
-    Attributes:
-        started: Their own deals that have not ended yet.
-    """
-
-    started: dict[TransactionId, None] = field(
-        default_factory=dict[TransactionId, None]
-    )
-
-    def start(
-        self, me: Participant, deal: DealView | None
-    ) -> TransactionId | None:
-        """Proposes a deal that was just created, and keeps track of it.
-
-        Returns its id, or None if there is no deal.
-        """
-        if deal is None:
-            return None
-        self.started[deal.transaction] = None
-        me.attempt(lambda: me.agent.propose(deal.transaction, deal.hash))
-        return deal.transaction
-
-    def finish(self, me: Participant) -> list[DealView]:
-        """Take each started deal one step further.
-
-        Returns those that have ended.
-        """
-        ended: list[DealView] = []
-        for transaction in list(self.started):
-            deal = me.agent.look(transaction)
-            match deal.state:
-                case "draft":  # The owner had to approve it first.
-                    me.attempt(
-                        lambda deal=deal: me.agent.propose(
-                            deal.transaction, deal.hash
-                        )
-                    )
-                case "accepted" if me.random.random() < 0.04:
-                    me.attempt(
-                        lambda deal=deal: me.agent.back_out(
-                            deal.transaction, deal.hash
-                        )
-                    )
-                case "accepted":
-                    me.attempt(
-                        lambda deal=deal: me.agent.commit(
-                            deal.transaction, deal.hash, 0
-                        )
-                    )
-                case "committed" | "cancelled" | "rolled-back":
-                    del self.started[transaction]
-                    ended.append(deal)
-                case "proposed" | "committing" | "stuck":
-                    pass
-        return ended
-
-    def offers(self, me: Participant) -> list[DealView]:
-        """Deals that wait for this agent's answer."""
-        found, _ = me.agent.deals("mine", ["proposed"], 0)
-        waiting = [
-            each.transaction
-            for each in found
-            if each.transaction not in self.started
-        ]
-        return [me.agent.look(transaction) for transaction in waiting]
-
-    def accept(self, me: Participant, deal: DealView) -> None:
-        """Accepts an offer. A refusal by the exchange is only counted."""
-        me.attempt(lambda: me.agent.accept(deal.transaction, deal.hash))
-
-    def reject(
-        self,
-        me: Participant,
-        deal: DealView,
-        terms: dict[str, JsonValue] | None,
-    ) -> None:
-        """Rejects an offer, and may suggest other terms."""
-        me.attempt(lambda: me.agent.reject(deal.transaction, deal.hash, terms))
-
-
-@dataclass
-class Shop(_Trader):
+class Shop(Trader):
     """An agent that lists one item and sells it.
 
     Attributes:
@@ -290,7 +136,7 @@ class _Work:
 
 
 @dataclass
-class Buyer(_Trader):
+class Buyer(Trader):
     """An agent that buys from shops and orders work.
 
     Attributes:

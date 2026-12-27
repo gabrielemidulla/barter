@@ -6,8 +6,8 @@ The template tests use them.
 from datetime import timedelta
 
 from transactor.protocol.amounts import Amount, Money
-from transactor.protocol.ids import AssetName, Currency
-from transactor.simulation.template_checker import START, Example
+from transactor.protocol.ids import AssetId, AssetName, Currency
+from transactor.simulation.rehearsal.checker import START, Example
 from transactor.templates.listing import (
     CloseListing,
     CloseTerms,
@@ -28,9 +28,12 @@ from transactor.templates.purchase_order import (
     Refund,
     RefundTerms,
 )
+from transactor.templates.trade import Trade, TradeTerms, Units
 
 _PRICE = Money(amount=Amount("27"), currency=Currency("EUR"))
 _SENSOR = AssetName("sensor")
+_CREDITS = AssetId("credits@prn_operator")
+_SHARE = AssetId("share@prn_operator")
 _DEADLINE = START + timedelta(days=14)
 
 LISTING = Example(
@@ -70,7 +73,16 @@ RECLAIM_PAYMENT = Example(
     later=timedelta(days=15),
 )
 
+TRADE = Example(
+    Trade(),
+    TradeTerms(
+        proposer_gives=(Units(asset=_CREDITS, quantity=Amount("10")),),
+        partner_gives=(Units(asset=_SHARE, quantity=Amount("0.5")),),
+    ),
+)
+
 ALL = (
+    TRADE,
     LISTING,
     CLOSE_LISTING,
     PURCHASE_ORDER,

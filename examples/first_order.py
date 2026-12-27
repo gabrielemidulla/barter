@@ -25,9 +25,14 @@ from transactor.protocol.ids import (
     TransactionId,
 )
 from transactor.protocol.keys import PrivateKey
-from transactor.simulation import memory_exchange
 from transactor.simulation.fake_services import FakeService, Fault
-from transactor.simulation.memory_exchange import NOW, SALT, Agent, Exchange
+from transactor.simulation.rehearsal import memory_exchange
+from transactor.simulation.rehearsal.memory_exchange import (
+    NOW,
+    SALT,
+    Agent,
+    Exchange,
+)
 from transactor.templates.purchase_order import OrderTerms, PurchaseOrder
 
 EUR, SENSOR, BUDGET = (

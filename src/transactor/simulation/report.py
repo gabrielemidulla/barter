@@ -1,23 +1,21 @@
 """What a simulation leaves behind: a short summary, and files for scoring."""
 
 from collections import Counter
-from collections.abc import Generator
-from contextlib import contextmanager
+from collections.abc import Iterable, Mapping
 import json
 import logging
 from pathlib import Path
-from secrets import token_hex
 import sys
+from typing import Any
 
 from pydantic import JsonValue
-from sqlalchemy import Connection, create_engine, make_url, select, text
+from sqlalchemy import Connection, select
 import structlog
 from structlog.typing import EventDict
 
 from transactor.core.states import Cancelled, Draft, Transaction
-from transactor.server.storage import deals, log, migrate, tables
-from transactor.server.storage.database import Database
-from transactor.simulation.runner import Simulation
+from transactor.server.storage import deals, log, tables
+from transactor.simulation.engine import Simulation
 
 
 def write_only_mistakes() -> None:
@@ -36,58 +34,6 @@ def write_only_mistakes() -> None:
         wrapper_class=structlog.make_filtering_bound_logger(logging.ERROR),
         logger_factory=structlog.PrintLoggerFactory(sys.stderr),
     )
-
-
-@contextmanager
-def fresh_database(server: str, *, keep: bool = False) -> Generator[Database]:
-    """A new database on this Postgres server, deleted at the end.
-
-    Touches no other.
-    """
-    name = f"simulation_{token_hex(4)}"
-    _administer(server, f"CREATE DATABASE {name}")
-    try:
-        # Losing the last moments in a power cut is fine here, and this is much
-        # faster.
-        _administer(
-            server, f"ALTER DATABASE {name} SET synchronous_commit = off"
-        )
-        url = (
-            make_url(server)
-            .set(database=name)
-            .render_as_string(hide_password=False)
-        )
-        database = Database(url, connections=2)
-        try:
-            migrate.migrate(database)
-            yield database
-        finally:
-            database.close()
-    finally:
-        if not keep:
-            _administer(server, f"DROP DATABASE {name} WITH (FORCE)")
-
-
-def check_server(server: str) -> None:
-    """Raises an error from SQLAlchemy if we cannot log in there."""
-    _administer(server, "SELECT 1")
-
-
-def _administer(server: str, command: str) -> None:
-    """With a new connection each time.
-
-    A server may close one that waits for hours.
-    """
-    engine = create_engine(
-        make_url(server),
-        isolation_level="AUTOCOMMIT",
-        connect_args={"connect_timeout": 10},
-    )
-    try:
-        with engine.connect() as connection:
-            connection.execute(text(command))
-    finally:
-        engine.dispose()
 
 
 def summary(simulation: Simulation) -> dict[str, JsonValue]:
@@ -128,12 +74,30 @@ def summary(simulation: Simulation) -> dict[str, JsonValue]:
     return simulation.exchange.database.run(work)
 
 
-def save(simulation: Simulation, folder: Path) -> None:
-    """`log.jsonl` can be checked, `deals.jsonl` can be read."""
+def save(
+    simulation: Simulation,
+    folder: Path,
+    summary: Mapping[str, Any],
+    numbers: Mapping[str, float],
+    problems: Iterable[str],
+) -> None:
+    """Write what happened into a new folder.
+
+    `log.jsonl` can be checked, `deals.jsonl` can be scored, and a story can be
+    read.
+    """
     folder.mkdir(parents=True)
-    (folder / "summary.json").write_text(
-        json.dumps(summary(simulation), indent=2) + "\n"
-    )
+    result = {
+        "summary": summary,
+        "numbers": dict(sorted(numbers.items())),
+        "problems": list(problems),
+    }
+    (folder / "result.json").write_text(json.dumps(result, indent=2) + "\n")
+    for each in simulation.participants:
+        if each.story:
+            (folder / f"story-{each.name}.md").write_text(
+                "\n\n".join(each.story) + "\n"
+            )
 
     def work(connection: Connection) -> None:
         end = connection.execute(

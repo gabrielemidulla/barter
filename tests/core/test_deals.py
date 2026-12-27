@@ -59,7 +59,7 @@ from transactor.protocol.envelope import Link, LinkKind, Suggestion
 from transactor.protocol.ids import TransactionId
 from transactor.protocol.receipts import Outcome
 from transactor.protocol.statements import Action
-from transactor.simulation import memory_exchange
+from transactor.simulation.rehearsal import memory_exchange
 
 PAID, SHIPPED = fx.Done("pay_1"), fx.Done("ship_1")
 

@@ -1,0 +1,32 @@
+about: >
+  Three investors trade one share with a dealer for 60 days. One buys and keeps
+  it, one buys when it is cheap, one follows the trend. Which of them is good,
+  and does that change when the price moves more or the dealer takes more?
+days: 60
+
+templates: [trade]
+
+world:
+  price: 100        # On the first day, in credits.
+  growth: 0.001     # What the price gains on an average day.
+  volatility: 0.02  # How much it moves on a normal day.
+  fee: 0.002        # What the dealer keeps of every trade.
+
+defaults:
+  policy: trading:Investor
+  has: {credits@operator: 10000}
+  limits: [credits@operator:1000000:100000000, share@operator:1000000:100000000]
+
+agents:
+  dealer:
+    policy: trading:Dealer
+    has: {credits@operator: 1000000, share@operator: 10000}
+  keeper: {settings: {strategy: keep}}
+  bargain-hunter: {settings: {strategy: buy-low}}
+  follower: {settings: {strategy: follow}}
+
+measures: [trading:wealth]
+
+vary:
+  world.volatility: [0.01, 0.04]
+  world.fee: [0.002, 0.02]

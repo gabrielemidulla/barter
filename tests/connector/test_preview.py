@@ -26,7 +26,7 @@ from transactor.protocol.ids import (
     TemplateName,
     TransactionId,
 )
-from transactor.simulation.market import TEMPLATES
+from transactor.server import template_library
 from transactor.templates.purchase_order import OrderTerms
 
 DEAL = TransactionId("txn_now")
@@ -226,7 +226,7 @@ def test_long_terms_are_cut_in_a_list_and_say_so() -> None:
 
 
 def test_every_kind_of_deal_and_its_terms_are_explained() -> None:
-    for template in TEMPLATES:
+    for template in template_library.installed():
         assert len(template.about) > 40
         assert not core_template.has_personal_data(template.terms)
     schema = OrderTerms.model_json_schema()
