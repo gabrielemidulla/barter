@@ -31,7 +31,7 @@ Copy it, and name the version you want in `pyproject.toml`:
 
 ```toml
 [tool.uv.sources]
-barter = { git = "https://github.com/gabrielemidulla/transactor", tag = "v0.1.0" }
+barter = { git = "https://github.com/gabrielemidulla/barter", tag = "v0.1.0" }
 ```
 
 ## 2. Write your deal
