@@ -17,10 +17,10 @@ from sqlalchemy.exc import OperationalError
 
 from tests.server import helpers
 from tests.server.helpers import ADDRESSES, FULFILMENT, PAYMENTS, Trader, World
-from transactor.core.effects import Answer, Service
+from transactor.core.calls import Answer, Service
 from transactor.protocol.ids import TransactionId
 from transactor.server.errors import ProblemError
-from transactor.server.operations import agreements, effects
+from transactor.server.operations import agreements, committing
 from transactor.server.storage import jobs
 from transactor.server.storage.database import Database
 from transactor.server.template_library import Library
@@ -95,7 +95,7 @@ def _waiting_jobs(connection: Connection) -> int:
 
 
 def _keys(deal: Any) -> set[str]:
-    from transactor.core import effects as fx  # noqa: PLC0415
+    from transactor.core import calls as fx  # noqa: PLC0415
     from transactor.protocol import canonical  # noqa: PLC0415
     from transactor.protocol.envelope import Envelope  # noqa: PLC0415
 
@@ -495,7 +495,7 @@ def test_an_operator_settles_a_step(shop: Shop) -> None:
     deal, exchange = _stuck(shop), shop.world.exchange
 
     def settle(step: str = "1", *, done: bool = True) -> None:
-        effects.settle(
+        committing.settle(
             exchange, deal, step, done=done, reference="pay_7" if done else None
         )
 
@@ -504,7 +504,7 @@ def test_an_operator_settles_a_step(shop: Shop) -> None:
     assert _refusal(lambda: settle("2")) == "wrong-state"
 
     def nonsense() -> None:
-        effects.settle(exchange, deal, "1", done=True, reference="")
+        committing.settle(exchange, deal, "1", done=True, reference="")
 
     assert _refusal(nonsense) == "invalid"
     settle()
@@ -517,7 +517,9 @@ def test_an_operator_settles_a_step(shop: Shop) -> None:
 def test_an_operator_records_a_failure(shop: Shop) -> None:
     deal = _stuck(shop)
     shop.world.clock.advance(timedelta(seconds=5))
-    effects.settle(shop.world.exchange, deal, "1", done=False, reference=None)
+    committing.settle(
+        shop.world.exchange, deal, "1", done=False, reference=None
+    )
     assert shop.atlas.state({"id": deal}) == "rolled-back"
     assert shop.atlas.balance("budget-eur") == ("5000", "0")
 
@@ -529,7 +531,7 @@ def test_two_operators_settle_one_step_once(shop: Shop) -> None:
 
     def settle(done: bool) -> Any:
         try:
-            effects.settle(
+            committing.settle(
                 shop.world.exchange, deal, "1", done=done, reference=None
             )
             found.append("settled")
@@ -544,9 +546,9 @@ def test_two_operators_settle_one_step_once(shop: Shop) -> None:
 def test_the_worker_asks_again_after_an_outage(shop: Shop) -> None:
     deal = _stuck(shop)
     shop.payments.abilities = replace(shop.payments.abilities, can_look_up=True)
-    effects.ask_again(shop.world.exchange, deal)
+    committing.ask_again(shop.world.exchange, deal)
     assert (
-        _refusal(lambda: effects.ask_again(shop.world.exchange, deal))
+        _refusal(lambda: committing.ask_again(shop.world.exchange, deal))
         == "wrong-state"
     )
     shop.finish()
@@ -608,7 +610,7 @@ def test_an_answer_survives_a_short_database_problem(
 ) -> None:
     shop.payments.abilities = replace(NO_REPEATS, can_look_up=False)
     deal = shop.commit()
-    real, failures = effects.record, [1, 2]
+    real, failures = committing.record, [1, 2]
 
     def record(*arguments: Any) -> bool:
         if failures:
@@ -616,7 +618,7 @@ def test_an_answer_survives_a_short_database_problem(
             raise OperationalError("", {}, Exception("the database is away"))
         return real(*arguments)
 
-    monkeypatch.setattr(effects, "record", record)
+    monkeypatch.setattr(committing, "record", record)
     shop.finish()
     assert shop.atlas.state(deal) == "committed"
 

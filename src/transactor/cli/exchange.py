@@ -173,7 +173,7 @@ def settle(
 ) -> None:
     """Record what became of a step the exchange could not find out itself."""
     from transactor.protocol.ids import TransactionId
-    from transactor.server.operations import effects
+    from transactor.server.operations import committing
     from transactor.server.settings import Settings
 
     if (
@@ -188,7 +188,7 @@ def settle(
         raise typer.BadParameter("Only a step that failed has a reason.")
     with explain_problems():
         exchange = Settings.load().exchange()
-        effects.settle(
+        committing.settle(
             exchange,
             TransactionId(transaction),
             step,
@@ -203,11 +203,11 @@ def settle(
 def ask_again(transaction: str) -> None:
     """Let the worker ask a service once more about the step that is stuck."""
     from transactor.protocol.ids import TransactionId
-    from transactor.server.operations import effects
+    from transactor.server.operations import committing
     from transactor.server.settings import Settings
 
     with explain_problems():
-        effects.ask_again(
+        committing.ask_again(
             Settings.load().exchange(), TransactionId(transaction)
         )
     typer.echo("The worker will ask again.")

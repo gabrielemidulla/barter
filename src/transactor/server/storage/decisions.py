@@ -11,7 +11,7 @@ from datetime import datetime
 from pydantic import JsonValue
 from sqlalchemy import Connection, insert
 
-from transactor.core import effects, receipts
+from transactor.core import calls, receipts
 from transactor.core.decisions import Decision
 from transactor.core.ledger import Change, Ledger
 from transactor.core.states import (
@@ -83,7 +83,7 @@ class Recorder:
             jobs.add(
                 connection,
                 transaction,
-                effects.planned_call(decision.state).service,
+                calls.planned_call(decision.state).service,
                 now,
             )
         elif isinstance(decision.state, Stuck):

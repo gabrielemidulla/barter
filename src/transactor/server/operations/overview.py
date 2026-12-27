@@ -4,7 +4,7 @@ import json
 
 from sqlalchemy import Connection
 
-from transactor.core import effects as fx
+from transactor.core import calls as fx
 from transactor.core.states import (
     Cancelled,
     Committed,
@@ -40,7 +40,7 @@ def summary(exchange: Exchange) -> str:
 def details(exchange: Exchange, transaction: TransactionId) -> str:
     """Describe one deal in text.
 
-    The deal, what became of each of its effects, and what an operator can do.
+    The deal, what became of each of its actions, and what an operator can do.
     """
 
     def work(connection: Connection) -> tuple[Transaction | None, bool]:

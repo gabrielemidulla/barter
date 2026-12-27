@@ -212,7 +212,7 @@ def test_a_preview_that_we_cannot_read_is_refused(
 
 
 def test_the_model_sees_the_whole_terms(world: World, tmp_path: Path) -> None:
-    """It also hears about every effect.
+    """It also hears about every action.
 
     tests/connector/test_preview.py checks that.
     """
@@ -246,7 +246,7 @@ def test_only_a_deal_that_was_shown_is_signed(
 def forge(signature: RecordedSignature, thief: PrivateKey) -> RecordedSignature:
     said = statements.check(signature.token, signature.key).statement
     signed = statements.sign(
-        thief, said.envelope, said.action, mandate=said.mandate
+        thief, said.envelope, said.kind, mandate=said.mandate
     )
     return changed(signature, key=thief.public, token=signed.token)
 

@@ -203,9 +203,9 @@ class Refund(Template[RefundTerms]):
         money = Money(amount=terms.amount, currency=order.unit_price.currency)
         stock = Asset(SELLER, order.item)
 
-        effects: list[Action] = []
+        actions: list[Action] = []
         if terms.quantity:
-            effects.append(
+            actions.append(
                 Move(
                     stock,
                     terms.quantity,
@@ -220,7 +220,7 @@ class Refund(Template[RefundTerms]):
                     "the payment has no reference, so it must be refunded by"
                     " hand"
                 )
-            effects.insert(
+            actions.insert(
                 0,
                 Move(
                     budget(money.currency),
@@ -229,7 +229,7 @@ class Refund(Template[RefundTerms]):
                     Account(BUYER),
                 ),
             )
-            effects.append(
+            actions.append(
                 Call(
                     service=PAYMENTS,
                     operation=REFUND,
@@ -243,6 +243,6 @@ class Refund(Template[RefundTerms]):
                     final=True,
                 )
             )
-        if not effects:
+        if not actions:
             raise TemplateError("a refund must give something back")
-        return effects
+        return actions

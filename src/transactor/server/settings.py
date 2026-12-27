@@ -18,7 +18,7 @@ from pydantic_settings import (
     YamlConfigSettingsSource,
 )
 
-from transactor.core.effects import Service
+from transactor.core.calls import Service
 from transactor.protocol.ids import ExchangeId, PrincipalId, ServiceName
 from transactor.protocol.keys import PrivateKey
 from transactor.server.exchange import Exchange
@@ -106,7 +106,7 @@ class MigrationSettings(DatabaseSettings):
 
 
 class ServiceSettings(BaseModel):
-    """An outside service that effects may call. Nothing else can be reached."""
+    """An outside service that a deal may call. Nothing else can be reached."""
 
     model_config = ConfigDict(
         extra="forbid", frozen=True, hide_input_in_errors=True

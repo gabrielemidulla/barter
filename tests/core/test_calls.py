@@ -13,7 +13,7 @@ from tests.helpers import (
     Exchange,
     PurchaseOrder,
 )
-from transactor.core import effects as fx
+from transactor.core import calls as fx
 from transactor.core import receipts
 from transactor.core.decisions import Decision, Problem, Refused
 from transactor.core.states import (
@@ -140,7 +140,7 @@ def test_an_operator_settles_the_effect_and_the_worker_continues(
     receipt = receipts.receipt_for(
         done, previous_entry=Digest("0" * 64), results_salt=SALT
     )
-    assert [(r.effect, r.done) for r in receipt.operator_results] == [(0, True)]
+    assert [(r.call, r.done) for r in receipt.operator_results] == [(0, True)]
 
 
 def test_the_repeat_key_does_not_depend_on_when_the_step_was_sent(

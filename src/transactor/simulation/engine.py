@@ -25,7 +25,7 @@ from transactor.connector.client import Client
 from transactor.connector.errors import ExchangeError
 from transactor.connector.toolbox import Toolbox
 from transactor.connector.views.deals import DealView
-from transactor.core import effects as fx
+from transactor.core import calls as fx
 from transactor.core.ledger import MAIN
 from transactor.core.states import Stuck
 from transactor.core.template import Template
@@ -55,7 +55,7 @@ from transactor.server.operations import (
     agreements,
     assets,
     catalog,
-    effects,
+    committing,
     people,
 )
 from transactor.server.storage import deals, identity, jobs
@@ -474,7 +474,7 @@ class Simulation:
             done = isinstance(truth, fx.Done)
             reference = truth.reference if isinstance(truth, fx.Done) else None
             step = str(fx.current_step(state))
-            effects.settle(
+            committing.settle(
                 exchange, transaction, step, done=done, reference=reference
             )
             self.settled += 1

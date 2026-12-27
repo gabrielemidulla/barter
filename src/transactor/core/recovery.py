@@ -43,7 +43,7 @@ def ended_as(
         case Outcome.ROLLED_BACK:
             return RolledBack(deal, receipt.signatures, (), receipt.ended_at)
         case Outcome.COMMITTED:
-            by_operator = {result.effect for result in receipt.operator_results}
+            by_operator = {result.call for result in receipt.operator_results}
             results = tuple(
                 StepResult(
                     call=call,

@@ -30,7 +30,7 @@ from tests.helpers import (
     UnlockWork,
     WorkTerms,
 )
-from transactor.core import effects as fx
+from transactor.core import calls as fx
 from transactor.core import transitions
 from transactor.core.decisions import Problem, Refused, WaitsForApproval
 from transactor.core.ledger import AccountId, AssetId
@@ -58,7 +58,7 @@ from transactor.protocol.canonical import Digest
 from transactor.protocol.envelope import Link, LinkKind, Suggestion
 from transactor.protocol.ids import TransactionId
 from transactor.protocol.receipts import Outcome
-from transactor.protocol.statements import Action
+from transactor.protocol.statements import StatementKind
 from transactor.simulation.template_check import memory_exchange
 
 PAID, SHIPPED = fx.Done("pay_1"), fx.Done("ship_1")
@@ -224,7 +224,7 @@ def test_suggested_terms_must_match_what_was_signed(
     other = Suggestion(terms={"price": "3"}, salt=SALT)
     envelope = state.deal.envelope.hash()
     signed = statements.sign(
-        nova.key, envelope, Action.REJECT, suggestion=mine.hash()
+        nova.key, envelope, StatementKind.REJECT, suggestion=mine.hash()
     )
     facts = exchange.facts(state.deal)
     for wrong in (None, other):
@@ -288,7 +288,10 @@ def test_a_signature_for_another_deal_is_refused(
     assert isinstance(state, Proposed)
     assert nova.mandate is not None
     signed = statements.sign(
-        nova.key, Digest("0" * 64), Action.ACCEPT, mandate=nova.mandate.hash()
+        nova.key,
+        Digest("0" * 64),
+        StatementKind.ACCEPT,
+        mandate=nova.mandate.hash(),
     )
     result = transitions.accept(
         state, nova.id, signed, exchange.facts(state.deal)
@@ -795,7 +798,7 @@ def test_a_deal_with_changed_facts_is_not_linked_to_the_wrong_original(
     state = exchange.deals[refund]
     facts = replace(exchange.facts(state.deal), linked=None)
     assert not isinstance(state, Committed)
-    signed = exchange.signed(state.deal, nova, Action.PROPOSE)
+    signed = exchange.signed(state.deal, nova, StatementKind.PROPOSE)
     result = transitions.propose(state, nova.id, signed, facts)  # pyright: ignore[reportArgumentType]
     assert result == Refused(Problem.LINK)
 

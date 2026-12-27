@@ -12,7 +12,7 @@ from tests.server.helpers import Trader, World
 from transactor.protocol import messages
 from transactor.protocol.ids import AgentId, ExchangeId, TransactionId
 from transactor.protocol.keys import PrivateKey, Token
-from transactor.protocol.statements import Action
+from transactor.protocol.statements import StatementKind
 from transactor.server.operations import agreements, erasure
 
 
@@ -323,7 +323,7 @@ def test_nothing_is_missed_while_many_write_at_once(
 
     def work(who: Trader, number: int, deal: Any) -> Any:
         helpers.ok(who.write(nova, f"{who.id} {number}"))
-        return helpers.ok(who.sign(deal, Action.PROPOSE))
+        return helpers.ok(who.sign(deal, StatementKind.PROPOSE))
 
     actions = [
         lambda w=w, n=n, d=d: work(w, n, d) for n, (w, d) in enumerate(drafts)

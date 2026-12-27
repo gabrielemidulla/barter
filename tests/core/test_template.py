@@ -54,7 +54,7 @@ def call(*, final: bool) -> Call:
 
 
 @pytest.mark.parametrize(
-    ("effects", "message"),
+    ("actions", "message"),
     [
         ([call(final=False), GOOD], "before every call"),
         ([call(final=True), call(final=False)], "only the last"),
@@ -110,13 +110,13 @@ def test_mistakes_in_effects(
     exchange: Exchange,
     atlas: Agent,
     nova: Agent,
-    effects: list[Action],
+    actions: list[Action],
     message: str,
 ) -> None:
     class Wrong(PurchaseOrder):
         def actions(self, request: Request[OrderTerms]) -> Sequence[Action]:
             del request
-            return effects
+            return actions
 
     with pytest.raises(TemplateError, match=message):
         exchange.draft(Wrong(), helpers.order(), atlas, nova)

@@ -20,8 +20,8 @@ from tests.server import helpers
 from tests.server.helpers import FULFILMENT, PAYMENTS, Trader, World
 from tests.server.restore import Backup
 from tests.server.test_worker import NO_REPEATS, Shop
+from transactor.core.calls import Answer, Service
 from transactor.core.deal import MOST_CALLS
-from transactor.core.effects import Answer, Service
 from transactor.protocol import canonical, handovers
 from transactor.protocol.api import TransactionInfo
 from transactor.protocol.ids import TemplateName, TransactionId

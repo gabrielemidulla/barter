@@ -43,9 +43,7 @@ def receipt_for(
             results_salt,
         ),
         operator_results=tuple(
-            OperatorResult(
-                effect=result.call, undo=result.undo, done=result.done
-            )
+            OperatorResult(call=result.call, undo=result.undo, done=result.done)
             for result in results
             if result.by_operator
         ),

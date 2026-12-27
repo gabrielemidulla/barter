@@ -7,7 +7,7 @@ decision.
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 
-from transactor.core import effects as fx
+from transactor.core import calls as fx
 from transactor.core import receipts as core_receipts
 from transactor.core import template as core_template
 from transactor.core import transitions
@@ -43,7 +43,7 @@ from transactor.protocol.ids import (
 )
 from transactor.protocol.keys import PrivateKey
 from transactor.protocol.receipts import SignedReceipt
-from transactor.protocol.statements import Action, SignedStatement
+from transactor.protocol.statements import SignedStatement, StatementKind
 from transactor.server.worker.adapters import Adapter, OutsideCall
 
 NOW = datetime(2026, 12, 26, 9, 0, tzinfo=UTC)
@@ -169,7 +169,7 @@ class Exchange:
         """The agent signs a draft and offers it to the others."""
         state = self.deals[transaction]
         assert isinstance(state, Draft)
-        signed = self.signed(state.deal, agent, Action.PROPOSE)
+        signed = self.signed(state.deal, agent, StatementKind.PROPOSE)
         return self.save(
             transitions.propose(state, agent.id, signed, self.facts(state.deal))
         )
@@ -178,7 +178,7 @@ class Exchange:
         """The agent signs a deal that was offered to it."""
         state = self.deals[transaction]
         assert isinstance(state, Proposed)
-        signed = self.signed(state.deal, agent, Action.ACCEPT)
+        signed = self.signed(state.deal, agent, StatementKind.ACCEPT)
         return self.save(
             transitions.accept(state, agent.id, signed, self.facts(state.deal))
         )
@@ -195,7 +195,7 @@ class Exchange:
         envelope = state.deal.envelope.hash()
         hashed = suggestion.hash() if suggestion else None
         signed = statements.sign(
-            agent.key, envelope, Action.REJECT, suggestion=hashed
+            agent.key, envelope, StatementKind.REJECT, suggestion=hashed
         )
         facts = self.facts(state.deal)
         return self.save(
@@ -206,7 +206,7 @@ class Exchange:
         """The agent takes back a deal before it is committed."""
         state = self.deals[transaction]
         assert isinstance(state, Proposed | Accepted)
-        signed = self.signed(state.deal, agent, Action.WITHDRAW)
+        signed = self.signed(state.deal, agent, StatementKind.WITHDRAW)
         return self.save(
             transitions.withdraw(
                 state, agent.id, signed, self.facts(state.deal)
@@ -217,7 +217,7 @@ class Exchange:
         """The agent signs the commit of an accepted deal."""
         state = self.deals[transaction]
         assert isinstance(state, Accepted)
-        signed = self.signed(state.deal, agent, Action.COMMIT)
+        signed = self.signed(state.deal, agent, StatementKind.COMMIT)
         return self.save(
             transitions.commit(state, agent.id, signed, self.facts(state.deal))
         )
@@ -231,17 +231,21 @@ class Exchange:
     # What the server does
 
     def signed(
-        self, deal: Deal, agent: Agent, action: Action
+        self, deal: Deal, agent: Agent, kind: StatementKind
     ) -> SignedStatement:
-        """Signs one action on the deal with the key of the agent."""
-        needs_mandate = action in {Action.PROPOSE, Action.ACCEPT, Action.COMMIT}
+        """Signs a statement on the deal with the key of the agent."""
+        needs_mandate = kind in {
+            StatementKind.PROPOSE,
+            StatementKind.ACCEPT,
+            StatementKind.COMMIT,
+        }
         mandate = (
             agent.mandate.hash() if agent.mandate and needs_mandate else None
         )
         if needs_mandate and mandate is None:
             mandate = canonical.digest("none", None)
         return statements.sign(
-            agent.key, deal.envelope.hash(), action, mandate=mandate
+            agent.key, deal.envelope.hash(), kind, mandate=mandate
         )
 
     def facts(self, deal: Deal) -> Facts:

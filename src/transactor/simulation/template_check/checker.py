@@ -17,7 +17,7 @@ from typing import Any
 
 from pydantic import JsonValue
 
-from transactor.core import effects as fx
+from transactor.core import calls as fx
 from transactor.core.deal import Deal
 from transactor.core.decisions import Decision, Problem, Refused
 from transactor.core.ledger import AccountId, AssetId, Balance, Hold, Issue

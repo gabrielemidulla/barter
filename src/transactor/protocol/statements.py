@@ -13,8 +13,8 @@ from transactor.protocol.keys import InvalidSignatureError, PublicKey, Token
 _PURPOSE = "transactor-statement+jws"
 
 
-class Action(StrEnum):
-    """The step of a deal that a statement signs."""
+class StatementKind(StrEnum):
+    """What an agent does with a deal by signing."""
 
     PROPOSE = "propose"
     ACCEPT = "accept"
@@ -23,15 +23,17 @@ class Action(StrEnum):
     COMMIT = "commit"
 
 
-# Actions that agree to something, and so need a mandate.
-COMMITTING_ACTIONS = frozenset({Action.PROPOSE, Action.ACCEPT, Action.COMMIT})
+# What agrees to a deal, and so needs a mandate.
+AGREEING = frozenset(
+    {StatementKind.PROPOSE, StatementKind.ACCEPT, StatementKind.COMMIT}
+)
 
 
 class Statement(Struct):
     """One party's signed step on one envelope.
 
-    A committing action must name a mandate. Only a rejection can carry a
-    suggestion.
+    It must name a mandate if it agrees to the deal. Only a rejection can carry
+    a suggestion.
 
     Attributes:
         envelope: The hash of the envelope.
@@ -43,18 +45,19 @@ class Statement(Struct):
 
     format: Literal["transactor.statement.v1"] = "transactor.statement.v1"
     envelope: Digest
-    action: Action
+    kind: StatementKind
     key: KeyId
     mandate: Digest | None = None
     suggestion: Digest | None = None
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        if self.action in COMMITTING_ACTIONS and self.mandate is None:
-            raise ValueError(
-                f"to {self.action}, a statement must name a mandate"
-            )
-        if self.action is not Action.REJECT and self.suggestion is not None:
+        if self.kind in AGREEING and self.mandate is None:
+            raise ValueError(f"to {self.kind}, a statement must name a mandate")
+        if (
+            self.kind is not StatementKind.REJECT
+            and self.suggestion is not None
+        ):
             raise ValueError("only a rejection can suggest other terms")
         return self
 
@@ -85,7 +88,7 @@ class Signer(Protocol):
 def sign(
     signer: Signer,
     envelope: Digest,
-    action: Action,
+    kind: StatementKind,
     *,
     mandate: Digest | None = None,
     suggestion: Digest | None = None,
@@ -95,7 +98,7 @@ def sign(
     Args:
         signer: Holds the agent's key.
         envelope: The hash of the envelope.
-        action: The step that is signed.
+        kind: What the agent does with the deal.
         mandate: The hash of the signer's mandate. Needed to propose, accept or
             commit.
         suggestion: The hash of suggested terms. Only for a rejection.
@@ -104,11 +107,11 @@ def sign(
         The statement with its token.
 
     Raises:
-        ValueError: The mandate or suggestion does not fit the action.
+        ValueError: The mandate or suggestion does not fit the kind.
     """
     statement = Statement(
         envelope=envelope,
-        action=action,
+        kind=kind,
         key=signer.public.id,
         mandate=mandate,
         suggestion=suggestion,

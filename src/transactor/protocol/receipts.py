@@ -16,7 +16,7 @@ from transactor.protocol.keys import (
     PublicKey,
     Token,
 )
-from transactor.protocol.statements import COMMITTING_ACTIONS, Action
+from transactor.protocol.statements import AGREEING, StatementKind
 
 _PURPOSE = "transactor-receipt+jws"
 
@@ -53,12 +53,12 @@ class OperatorResult(Struct):
     The exchange could not learn it itself.
 
     Attributes:
-        effect: The position of the call in the plan.
+        call: The position of the call in the plan.
         undo: Whether it is about undoing the call.
         done: Whether it happened.
     """
 
-    effect: int = Field(ge=0)
+    call: int = Field(ge=0)
     undo: bool
     done: bool
 
@@ -125,7 +125,9 @@ def verify(
     if content is not None and content.hash() != envelope.content:
         raise InvalidSignatureError("the content is not what was signed")
 
-    signed: dict[Action, list[AgentId]] = {action: [] for action in Action}
+    signed: dict[StatementKind, list[AgentId]] = {
+        kind: [] for kind in StatementKind
+    }
     keys: dict[KeyId, AgentId] = {}
     for signature in receipt.signatures:
         statement = statements.check(signature.token, signature.key).statement
@@ -138,15 +140,15 @@ def verify(
             != signature.agent
         ):
             raise InvalidSignatureError("two agents share one key")
-        signed[statement.action].append(signature.agent)
+        signed[statement.kind].append(signature.agent)
         # A commit that came too late is kept on the receipt of the cancelled
         # deal.
         late_allowed = (
-            statement.action is Action.COMMIT
+            statement.kind is StatementKind.COMMIT
             and receipt.outcome is Outcome.CANCELLED
         )
         if (
-            statement.action in COMMITTING_ACTIONS
+            statement.kind in AGREEING
             and signature.recorded_at >= envelope.expires_at
             and not late_allowed
         ):
@@ -154,14 +156,14 @@ def verify(
                 "a signature was recorded after the deadline"
             )
 
-    if signed[Action.PROPOSE] != [envelope.initiator]:
+    if signed[StatementKind.PROPOSE] != [envelope.initiator]:
         raise InvalidSignatureError("the initiator did not propose this deal")
     if receipt.outcome is not Outcome.CANCELLED:
         others = envelope.agents - {envelope.initiator}
-        if sorted(signed[Action.ACCEPT]) != sorted(others):
+        if sorted(signed[StatementKind.ACCEPT]) != sorted(others):
             raise InvalidSignatureError("not every party accepted")
-        if signed[Action.COMMIT] != [envelope.initiator]:
+        if signed[StatementKind.COMMIT] != [envelope.initiator]:
             raise InvalidSignatureError("the initiator did not commit")
-        if signed[Action.REJECT] or signed[Action.WITHDRAW]:
+        if signed[StatementKind.REJECT] or signed[StatementKind.WITHDRAW]:
             raise InvalidSignatureError("a party had backed out")
     return receipt

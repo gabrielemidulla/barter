@@ -14,7 +14,7 @@ from typing import Annotated, override
 from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, JsonValue
 
-from transactor.core.effects import (
+from transactor.core.calls import (
     Answer,
     Done,
     Failed,

@@ -3,9 +3,9 @@
 from collections.abc import Container, Mapping
 from dataclasses import dataclass
 
-from transactor.core import effects
+from transactor.core import calls
+from transactor.core.calls import Done, Failed, NotFound, Unknown
 from transactor.core.deal import Deal
-from transactor.core.effects import Done, Failed, NotFound, Unknown
 from transactor.core.states import (
     Accepted,
     Committing,
@@ -19,8 +19,7 @@ from transactor.protocol.canonical import Digest
 from transactor.protocol.ids import ServiceName, TransactionId
 from transactor.protocol.receipts import Outcome
 from transactor.server.exchange import Exchange
-from transactor.server.operations import effects as operations_effects
-from transactor.server.operations import recovery
+from transactor.server.operations import committing, recovery
 from transactor.server.operations.recovery import Entered, Proof, Sent
 from transactor.server.storage import deals
 from transactor.server.worker.adapters import Adapter, OutsideCall
@@ -76,7 +75,7 @@ def _references(proof: Proof, adapters: Adapters) -> list[str | None]:
         return []
     found: list[str | None] = []
     for state in _every_step(proof.deal):
-        adapter = adapters.get(effects.planned_call(state).service)
+        adapter = adapters.get(calls.planned_call(state).service)
         answer = (
             None
             if adapter is None
@@ -179,7 +178,7 @@ def _catch_up(
     The worker does the rest later.
     """
     while isinstance(state := _load(exchange, transaction), Committing):
-        service = effects.planned_call(state).service
+        service = calls.planned_call(state).service
         adapter = adapters.get(service)
         if adapter is None:
             return [
@@ -190,10 +189,10 @@ def _catch_up(
         if not adapter.service.can_look_up:
             # It may have been sent. Nobody but a person can tell, so the deal
             # becomes stuck.
-            operations_effects.record_found(
+            committing.record_found(
                 exchange,
                 transaction,
-                effects.current_step(state),
+                calls.current_step(state),
                 Unknown(),
                 adapter.service,
             )
@@ -207,8 +206,8 @@ def _catch_up(
                 )
                 return [Finding(transaction, text)]
             break
-        step = effects.current_step(state)
-        if not operations_effects.record_found(
+        step = calls.current_step(state)
+        if not committing.record_found(
             exchange, transaction, step, answer, adapter.service
         ):
             break
@@ -222,7 +221,10 @@ def _look_for_calls(
     transaction = deal.envelope.transaction
     findings: list[Finding] = []
     for state in _every_step(deal):
-        planned, call = effects.planned_call(state), OutsideCall.for_step(state)
+        planned, call = (
+            calls.planned_call(state),
+            OutsideCall.for_step(state),
+        )
         where = f"{planned.service} {planned.operation}, repeat key {call.key}"
         adapter = adapters.get(planned.service)
         if adapter is None or not adapter.service.can_look_up:

@@ -19,7 +19,7 @@ from tests.server import helpers
 from tests.server.helpers import ORDER, Answer, Trader, World
 from transactor.protocol import base
 from transactor.protocol.ids import TemplateName
-from transactor.protocol.statements import Action
+from transactor.protocol.statements import StatementKind
 from transactor.server.operations import catalog
 from transactor.server.storage import log
 
@@ -262,7 +262,7 @@ def test_the_same_request_many_times(
         assert len({helpers.ok(draft).json()["id"] for draft in drafts}) == 1
         deal = drafts[0].json()
         path = f"/transactions/{deal['id']}/statements"
-        body = atlas.statement(deal, Action.PROPOSE)
+        body = atlas.statement(deal, StatementKind.PROPOSE)
         before = world.exchange.database.run(log.verify).position
         assert outcomes(
             helpers.together(*(lambda: atlas.post(path, body),) * 4)

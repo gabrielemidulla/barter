@@ -11,10 +11,15 @@ from opentelemetry import metrics, trace
 from sqlalchemy.exc import SQLAlchemyError
 import structlog
 
-from transactor.core.effects import Answer, Unknown
+from transactor.core.calls import Answer, Unknown
 from transactor.protocol.ids import ServiceName
 from transactor.server.exchange import Exchange
-from transactor.server.operations import agreements, effects, erasure, recovery
+from transactor.server.operations import (
+    agreements,
+    committing,
+    erasure,
+    recovery,
+)
 from transactor.server.storage import jobs, recovery_mode
 from transactor.server.storage.jobs import Job
 from transactor.server.storage.recovery_list import RecoveryList
@@ -77,7 +82,7 @@ class Worker:
                     },
                 ),
             ):
-                if effects.can_do(self._exchange, job, self._adapters):
+                if committing.can_do(self._exchange, job, self._adapters):
                     self._work_on(job, self._adapters[job.service])
         finally:
             with self._choosing:
@@ -107,7 +112,7 @@ class Worker:
         # If the second copy is away, stop here, while the step still counts as
         # never sent.
         self._exchange.database.wait_for_copy()
-        found = effects.start(self._exchange, job)
+        found = committing.start(self._exchange, job)
         if found is None:
             return
         state, sent_before = found
@@ -148,13 +153,13 @@ class Worker:
         """
         for pause in _TRY_SAVING_AGAIN:
             try:
-                return effects.record(
+                return committing.record(
                     self._exchange, job, answer, adapter.service
                 )
             except SQLAlchemyError:
                 _log.exception("could not save an answer yet")
                 time.sleep(pause)
-        return effects.record(self._exchange, job, answer, adapter.service)
+        return committing.record(self._exchange, job, answer, adapter.service)
 
     def run(self, stop: threading.Event) -> None:
         """Work until told to stop, then finish the current steps."""

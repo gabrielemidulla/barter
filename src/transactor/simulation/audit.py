@@ -9,8 +9,8 @@ from datetime import timedelta
 
 from sqlalchemy import Connection, select
 
-from transactor.core import effects
-from transactor.core.effects import Step
+from transactor.core import calls
+from transactor.core.calls import Step
 from transactor.core.ledger import (
     AssetId,
     Balance,
@@ -226,25 +226,28 @@ def _check_services(
         yield "an outside service did the same thing twice"
     unexplained = set(happened)
     for transaction, state in found.items():
-        envelope, calls = state.deal.envelope, range(len(state.deal.plan.calls))
+        envelope, planned = (
+            state.deal.envelope,
+            range(len(state.deal.plan.calls)),
+        )
         done = {
             n
-            for n in calls
-            if effects.repeat_key(envelope, Step(n, undo=False)) in happened
+            for n in planned
+            if calls.repeat_key(envelope, Step(n, undo=False)) in happened
         }
         undone = {
             n
-            for n in calls
-            if effects.repeat_key(envelope, Step(n, undo=True)) in happened
+            for n in planned
+            if calls.repeat_key(envelope, Step(n, undo=True)) in happened
         }
         unexplained -= {
-            effects.repeat_key(envelope, Step(n, undo=undo))
-            for n in calls
+            calls.repeat_key(envelope, Step(n, undo=undo))
+            for n in planned
             for undo in (False, True)
         }
         match state:
             case Committed():
-                right = done == set(calls) and not undone
+                right = done == set(planned) and not undone
             case RolledBack():
                 right = done == undone
             case Committing() | Stuck():

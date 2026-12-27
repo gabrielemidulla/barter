@@ -52,7 +52,7 @@ from transactor.protocol.ids import (
 )
 from transactor.protocol.keys import InvalidSignatureError, PublicKey
 from transactor.protocol.receipts import Receipt
-from transactor.protocol.statements import COMMITTING_ACTIONS, Action, Signer
+from transactor.protocol.statements import AGREEING, Signer, StatementKind
 
 _LONGEST_PAUSE = 1.0
 _TRY_LATER = frozenset(
@@ -196,11 +196,11 @@ class Agent:
 
         `seen` is the hash of the deal as it was shown.
         """
-        return self._view(self._sign(transaction, seen, Action.PROPOSE))
+        return self._view(self._sign(transaction, seen, StatementKind.PROPOSE))
 
     def accept(self, transaction: TransactionId, seen: Digest) -> DealView:
         """Signs an offer. `seen` is the hash of the deal as it was shown."""
-        return self._view(self._sign(transaction, seen, Action.ACCEPT))
+        return self._view(self._sign(transaction, seen, StatementKind.ACCEPT))
 
     def reject(
         self,
@@ -217,14 +217,14 @@ class Agent:
             else Suggestion(terms=terms, salt=self._new_salt())
         )
         return self._view(
-            self._sign(transaction, seen, Action.REJECT, suggestion)
+            self._sign(transaction, seen, StatementKind.REJECT, suggestion)
         )
 
     def commit(
         self, transaction: TransactionId, seen: Digest, wait_seconds: float
     ) -> DealView:
         """Starts the commit, and waits a little for its end."""
-        info = self._sign(transaction, seen, Action.COMMIT)
+        info = self._sign(transaction, seen, StatementKind.COMMIT)
         wait = wait_seconds if self._can_wait else 0
         deadline, pause = time.monotonic() + wait, 0.1
         while info.state == "committing" and time.monotonic() < deadline:
@@ -250,7 +250,7 @@ class Agent:
                     answer, transaction, self._known.exchange, self.me
                 )
             case "proposed" | "accepted":
-                info = self._sign(transaction, seen, Action.WITHDRAW)
+                info = self._sign(transaction, seen, StatementKind.WITHDRAW)
             case "cancelled" | "rolled-back":
                 pass
             case "committed":
@@ -417,17 +417,17 @@ class Agent:
         self,
         transaction: TransactionId,
         seen: Digest,
-        action: Action,
+        kind: StatementKind,
         suggestion: Suggestion | None = None,
     ) -> TransactionInfo:
         info = self._read(transaction)
         checks.party_to_sign(info, seen, self.me)
         signed_before = self._who_signed(info)
-        if action in signed_before.get(self.me.id, []):
+        if kind in signed_before.get(self.me.id, []):
             # Done before. Repeating a call returns the existing result.
             return info
         if (
-            action is Action.COMMIT
+            kind is StatementKind.COMMIT
             and not signed_before.keys() >= info.envelope.agents
         ):
             # The exchange would refuse, but it could keep our signature and use
@@ -443,13 +443,13 @@ class Agent:
         signed = statements.sign(
             self._signer,
             seen,
-            action,
-            mandate=self._mandate() if action in COMMITTING_ACTIONS else None,
+            kind,
+            mandate=self._mandate() if kind in AGREEING else None,
             suggestion=None if suggestion is None else suggestion.hash(),
         )
         # Saved first, so that its receipt is fetched even if we stop right
         # after sending.
-        if action in COMMITTING_ACTIONS:
+        if kind in AGREEING:
             self._home.keep_deal(info)
         answer = self._client.sign(
             transaction,
@@ -487,7 +487,9 @@ class Agent:
         self._shown.add(view.hash)
         return view
 
-    def _who_signed(self, info: TransactionInfo) -> dict[AgentId, list[Action]]:
+    def _who_signed(
+        self, info: TransactionInfo
+    ) -> dict[AgentId, list[StatementKind]]:
         return checks.who_signed(info, self.me.id, self._home.my_keys())
 
     def _how_to_refund(self, info: TransactionInfo) -> str:

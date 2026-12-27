@@ -14,7 +14,7 @@ import pytest
 from starlette.responses import RedirectResponse, Response, StreamingResponse
 
 from tests.server.helpers import PAYMENTS, Running
-from transactor.core.effects import (
+from transactor.core.calls import (
     Answer,
     Done,
     Failed,

@@ -66,7 +66,7 @@ from transactor.protocol.messages import (
     Message,
     MessageText,
 )
-from transactor.protocol.statements import COMMITTING_ACTIONS, Action
+from transactor.protocol.statements import AGREEING, StatementKind
 from transactor.server.api import app
 from transactor.server.api.dependencies import Services
 from transactor.server.api.rate_limit import RateLimit
@@ -230,35 +230,41 @@ class Trader(Person):
         ).hash()
 
     def statement(
-        self, deal: Any, action: Action, suggestion: Suggestion | None = None
+        self,
+        deal: Any,
+        kind: StatementKind,
+        suggestion: Suggestion | None = None,
     ) -> Any:
         signed = statements.sign(
             self.key,
             self.hash(deal),
-            action,
-            mandate=self.mandate if action in COMMITTING_ACTIONS else None,
+            kind,
+            mandate=self.mandate if kind in AGREEING else None,
             suggestion=suggestion.hash() if suggestion else None,
         )
         shown = suggestion.model_dump(mode="json") if suggestion else None
         return {"token": signed.token, "suggestion": shown}
 
     def sign(
-        self, deal: Any, action: Action, suggestion: Suggestion | None = None
+        self,
+        deal: Any,
+        kind: StatementKind,
+        suggestion: Suggestion | None = None,
     ) -> Answer:
         path = f"/transactions/{deal['id']}/statements"
-        return self.post(path, self.statement(deal, action, suggestion))
+        return self.post(path, self.statement(deal, kind, suggestion))
 
     def propose(self, deal: Any) -> Answer:
-        return self.sign(deal, Action.PROPOSE)
+        return self.sign(deal, StatementKind.PROPOSE)
 
     def accept(self, deal: Any) -> Answer:
-        return self.sign(deal, Action.ACCEPT)
+        return self.sign(deal, StatementKind.ACCEPT)
 
     def withdraw(self, deal: Any) -> Answer:
-        return self.sign(deal, Action.WITHDRAW)
+        return self.sign(deal, StatementKind.WITHDRAW)
 
     def commit(self, deal: Any) -> Answer:
-        return self.sign(deal, Action.COMMIT)
+        return self.sign(deal, StatementKind.COMMIT)
 
     def message(
         self, to: "Trader | AgentId", text: str = "Hello", **more: Any
@@ -443,9 +449,9 @@ def together(*actions: Callable[[], Answer]) -> list[Answer]:
     """Send every request at the same moment."""
     gate = threading.Barrier(len(actions))
 
-    def run(action: Callable[[], Answer]) -> Answer:
+    def run(kind: Callable[[], Answer]) -> Answer:
         gate.wait()
-        return action()
+        return kind()
 
     with ThreadPoolExecutor(len(actions)) as pool:
         return list(pool.map(run, actions))

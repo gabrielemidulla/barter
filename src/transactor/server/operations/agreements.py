@@ -52,7 +52,7 @@ from transactor.protocol.ids import (
     TransactionId,
 )
 from transactor.protocol.keys import InvalidSignatureError
-from transactor.protocol.statements import Action, SignedStatement
+from transactor.protocol.statements import SignedStatement, StatementKind
 from transactor.server import errors
 from transactor.server.errors import ProblemError
 from transactor.server.exchange import Exchange
@@ -293,19 +293,19 @@ def _decide(
     known: Facts,
     suggestion: Suggestion | None,
 ) -> Decision[Transaction] | Refused | WaitsForApproval:
-    action = signed.statement.action
-    if suggestion is not None and action is not Action.REJECT:
+    kind = signed.statement.kind
+    if suggestion is not None and kind is not StatementKind.REJECT:
         return Refused(Problem.NOT_ALLOWED)
-    match action, state:
-        case Action.PROPOSE, Draft():
+    match kind, state:
+        case StatementKind.PROPOSE, Draft():
             return transitions.propose(state, agent, signed, known)
-        case Action.ACCEPT, Proposed():
+        case StatementKind.ACCEPT, Proposed():
             return transitions.accept(state, agent, signed, known)
-        case Action.REJECT, Proposed():
+        case StatementKind.REJECT, Proposed():
             return transitions.reject(state, agent, signed, known, suggestion)
-        case Action.WITHDRAW, Proposed() | Accepted():
+        case StatementKind.WITHDRAW, Proposed() | Accepted():
             return transitions.withdraw(state, agent, signed, known)
-        case Action.COMMIT, Accepted():
+        case StatementKind.COMMIT, Accepted():
             return transitions.commit(state, agent, signed, known)
         case _:
             return Refused(Problem.WRONG_STATE)

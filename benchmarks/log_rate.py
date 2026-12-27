@@ -25,7 +25,7 @@ from transactor.protocol.api import (
 from transactor.protocol.changes import AddAgent
 from transactor.protocol.ids import TemplateName
 from transactor.protocol.keys import PrivateKey
-from transactor.protocol.statements import Action
+from transactor.protocol.statements import StatementKind
 from transactor.server import exchange as server_exchange
 from transactor.server.exchange import Exchange
 from transactor.server.operations import agreements, catalog, people
@@ -88,9 +88,9 @@ def trade(exchange: Exchange, name: str, until: float) -> list[float]:
                 others={},
             ),
         )
-        for action in (Action.PROPOSE, Action.COMMIT):
+        for kind in (StatementKind.PROPOSE, StatementKind.COMMIT):
             token = statements.sign(
-                key, deal.envelope.hash(), action, mandate=mandate
+                key, deal.envelope.hash(), kind, mandate=mandate
             ).token
             started = time.perf_counter()
             agreements.sign(

@@ -30,9 +30,9 @@ from transactor.protocol.envelope import LinkKind, Suggestion
 from transactor.protocol.ids import AgentId, PrincipalId
 from transactor.protocol.receipts import RecordedSignature
 from transactor.protocol.statements import (
-    COMMITTING_ACTIONS,
-    Action,
+    AGREEING,
     SignedStatement,
+    StatementKind,
 )
 
 # What proposing or accepting can lead to.
@@ -57,7 +57,7 @@ def propose(
     if not _reaches_all(deal, facts):
         return Refused(Problem.NOT_REACHABLE)
     decision = _agree(
-        deal, (), agent, signed, action=Action.PROPOSE, facts=facts
+        deal, (), agent, signed, kind=StatementKind.PROPOSE, facts=facts
     )
     link = deal.envelope.link
     if (
@@ -108,7 +108,7 @@ def accept(
         offer.signatures,
         agent,
         signed,
-        action=Action.ACCEPT,
+        kind=StatementKind.ACCEPT,
         facts=facts,
     )
 
@@ -137,7 +137,7 @@ def reject(
         offer,
         agent,
         signed,
-        action=Action.REJECT,
+        kind=StatementKind.REJECT,
         reason="rejected",
         facts=facts,
     )
@@ -154,7 +154,7 @@ def withdraw(
         state,
         agent,
         signed,
-        action=Action.WITHDRAW,
+        kind=StatementKind.WITHDRAW,
         reason="withdrawn",
         facts=facts,
     )
@@ -173,7 +173,7 @@ def commit(
     deal = offer.deal
     if agent != deal.envelope.initiator:
         return Refused(Problem.NOT_YOUR_TURN)
-    signature = _record(deal, agent, signed, Action.COMMIT, facts)
+    signature = _record(deal, agent, signed, StatementKind.COMMIT, facts)
     if isinstance(signature, Refused):
         return signature
     signatures = (*offer.signatures, signature)
@@ -198,7 +198,7 @@ def commit(
         return Decision(
             Committing(deal, signatures), ledger=holds, start_worker=True
         )
-    # Only ledger effects: finished in one step.
+    # Only moves: finished in one step.
     return Decision(
         Committed(deal, signatures, results=(), ended_at=facts.now),
         ledger=(*holds, *transfers(deal)),
@@ -235,10 +235,10 @@ def _agree(
     agent: AgentId,
     signed: SignedStatement,
     *,
-    action: Action,
+    kind: StatementKind,
     facts: Facts,
 ) -> Agreement:
-    signature = _record(deal, agent, signed, action, facts)
+    signature = _record(deal, agent, signed, kind, facts)
     if isinstance(signature, Refused):
         return signature
     if deal.expired(facts.now):
@@ -269,11 +269,11 @@ def _back_out(
     agent: AgentId,
     signed: SignedStatement,
     *,
-    action: Action,
+    kind: StatementKind,
     reason: str,
     facts: Facts,
 ) -> Decision[Cancelled] | Refused:
-    signature = _record(state.deal, agent, signed, action, facts)
+    signature = _record(state.deal, agent, signed, kind, facts)
     if isinstance(signature, Refused):
         return signature
     signatures = (*state.signatures, signature)
@@ -284,7 +284,7 @@ def _record(
     deal: Deal,
     agent: AgentId,
     signed: SignedStatement,
-    action: Action,
+    kind: StatementKind,
     facts: Facts,
 ) -> RecordedSignature | Refused:
     """Check who signed this step of this deal.
@@ -299,10 +299,10 @@ def _record(
         party.key is None
         or statement.key != party.key.id
         or statement.envelope != deal.envelope.hash()
-        or statement.action is not action
+        or statement.kind is not kind
     ):
         return Refused(Problem.WRONG_SIGNATURE)
-    if action in COMMITTING_ACTIONS and (
+    if kind in AGREEING and (
         party.mandate is None or statement.mandate != party.mandate.hash()
     ):
         return Refused(Problem.MANDATE)
@@ -311,13 +311,13 @@ def _record(
         key=party.key,
         token=signed.token,
         recorded_at=facts.now,
-        approved_by_principal=_approved(deal, party, action),
+        approved_by_principal=_approved(deal, party, kind),
     )
 
 
-def _approved(deal: Deal, party: PartyFacts, action: Action) -> bool:
+def _approved(deal: Deal, party: PartyFacts, kind: StatementKind) -> bool:
     return (
-        action in {Action.PROPOSE, Action.ACCEPT}
+        kind in {StatementKind.PROPOSE, StatementKind.ACCEPT}
         and party.approved
         and party.mandate is not None
         and mandates.needs_approval(party.mandate, deal)

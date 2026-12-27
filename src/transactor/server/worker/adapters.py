@@ -13,8 +13,8 @@ import httpx2
 from pydantic import BaseModel, JsonValue, ValidationError, field_validator
 import structlog
 
-from transactor.core import effects
-from transactor.core.effects import (
+from transactor.core import calls
+from transactor.core.calls import (
     Answer,
     Done,
     Failed,
@@ -59,18 +59,18 @@ class OutsideCall:
         """The call for the deal's current step, or its undo."""
         envelope, step, planned = (
             state.deal.envelope,
-            effects.current_step(state),
-            effects.planned_call(state),
+            calls.current_step(state),
+            calls.planned_call(state),
         )
         undo = None
         if step.undo:
             first = next(
                 r for r in state.results if r.call == step.call and not r.undo
             )
-            key = effects.repeat_key(envelope, Step(step.call, undo=False))
+            key = calls.repeat_key(envelope, Step(step.call, undo=False))
             undo = Undo(key=key, reference=first.reference)
         return cls(
-            key=effects.repeat_key(envelope, step),
+            key=calls.repeat_key(envelope, step),
             operation=planned.operation,
             request=planned.request,
             undo=undo,
@@ -109,7 +109,7 @@ class Reply(BaseModel):
     @field_validator("reference")
     @classmethod
     def _plain(cls, value: str | None) -> str | None:
-        if value is not None and not effects.is_reference(value):
+        if value is not None and not calls.is_reference(value):
             raise ValueError("not a usable reference")
         return value
 
@@ -190,7 +190,7 @@ class HttpAdapter:
                 return Failed(
                     None
                     if reply.reason is None
-                    else effects.as_reason(reply.reason)
+                    else calls.as_reason(reply.reason)
                 )
             case "pending":
                 return Pending()

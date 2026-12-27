@@ -1,7 +1,7 @@
 """What must be true before the agent's key signs anything.
 
 The model names the hash of the deal it has seen. We work that hash out again
-from the terms and effects themselves. `Agent` also remembers which hashes it
+from the terms and actions themselves. `Agent` also remembers which hashes it
 has shown.
 """
 
@@ -14,7 +14,7 @@ from transactor.protocol.canonical import Digest
 from transactor.protocol.envelope import Party
 from transactor.protocol.ids import AgentId, ExchangeId, KeyId, TransactionId
 from transactor.protocol.keys import InvalidSignatureError
-from transactor.protocol.statements import Action
+from transactor.protocol.statements import StatementKind
 
 
 def check_deal(
@@ -55,13 +55,13 @@ def _fits(info: TransactionInfo) -> bool:
 
 def who_signed(
     info: TransactionInfo, me: AgentId, my_keys: Collection[KeyId]
-) -> dict[AgentId, list[Action]]:
+) -> dict[AgentId, list[StatementKind]]:
     """What each party has signed, as far as we can tell.
 
     We know our own keys. Which key belongs to another party, only the exchange
     can say.
     """
-    signed: dict[AgentId, list[Action]] = {}
+    signed: dict[AgentId, list[StatementKind]] = {}
     suggested = None if info.suggestion is None else info.suggestion.hash()
     for signature in info.signatures:
         try:
@@ -81,15 +81,15 @@ def who_signed(
                 "The exchange showed a signature of yours that is not yours."
             )
         if (
-            statement.action is Action.REJECT
+            statement.kind is StatementKind.REJECT
             and statement.suggestion != suggested
         ):
             raise DishonestError(
                 "The suggested terms are not the ones that were signed."
             )
-        signed.setdefault(signature.agent, []).append(statement.action)
+        signed.setdefault(signature.agent, []).append(statement.kind)
     if suggested is not None and not any(
-        Action.REJECT in actions for actions in signed.values()
+        StatementKind.REJECT in actions for actions in signed.values()
     ):
         raise DishonestError(
             "The exchange showed suggested terms that nobody signed."

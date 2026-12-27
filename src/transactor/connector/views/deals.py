@@ -26,7 +26,7 @@ from transactor.protocol.ids import (
     RoleName,
     TransactionId,
 )
-from transactor.protocol.statements import Action
+from transactor.protocol.statements import StatementKind
 
 ENDED: frozenset[StateName] = frozenset(
     {"committed", "cancelled", "rolled-back"}
@@ -94,7 +94,7 @@ class DealView(DealStatus):
     you_are: RoleName | None
     parties: list[PartyView]
     written_by_parties: Written
-    effects: list[str] = Field(
+    actions: list[str] = Field(
         description=(
             "Everything that a commit does, in this order. The exchange worked"
             " it out from the terms. If one part fails, the parts before it are"
@@ -110,7 +110,7 @@ class DealView(DealStatus):
     counts_against_limits: dict[RoleName, list[str]] = Field(
         description=(
             "What each party uses up of the limits that its owner has set. This"
-            " is not a payment: a seller has limits too. The effects say who"
+            " is not a payment: a seller has limits too. The actions say who"
             " pays."
         )
     )
@@ -168,7 +168,7 @@ def summarise(info: TransactionInfo, me: AgentId, url: str) -> DealSummary:
 def show(
     info: TransactionInfo,
     me: AgentId,
-    signed: dict[AgentId, list[Action]],
+    signed: dict[AgentId, list[StatementKind]],
     url: str,
 ) -> DealView:
     """Everything about a deal, for the agent `me`.
@@ -194,7 +194,7 @@ def show(
                 agent=each.agent,
                 owner=each.principal,
                 is_you=each.agent == me,
-                signed=[str(action) for action in signed.get(each.agent, [])],
+                signed=[str(kind) for kind in signed.get(each.agent, [])],
             )
             for each in envelope.parties
         ],
@@ -204,7 +204,7 @@ def show(
                 None if info.suggestion is None else info.suggestion.terms
             ),
         ),
-        effects=words.effects(),
+        actions=words.actions(),
         cannot_be_undone=words.final_steps(),
         conditions=words.conditions(),
         counts_against_limits={

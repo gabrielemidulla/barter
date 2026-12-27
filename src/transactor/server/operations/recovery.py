@@ -460,7 +460,7 @@ def read_deal(exchange: Exchange, envelope: Envelope, content: Content) -> Deal:
 
     Raises:
         NotInstalledError: That template is not installed as it was then.
-        ValueError: The effects in the content cannot be read.
+        ValueError: The actions in the content cannot be read.
     """
     signed = envelope.template
     installed = exchange.library.get(signed.name, signed.version)
@@ -475,7 +475,7 @@ def read_deal(exchange: Exchange, envelope: Envelope, content: Content) -> Deal:
     try:
         return rules.deal(envelope, content, public=template.public)
     except ValidationError as error:
-        raise ValueError("the effects of this deal cannot be read") from error
+        raise ValueError("the actions of this deal cannot be read") from error
 
 
 def enter(

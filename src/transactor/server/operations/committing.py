@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import Connection
 import structlog
 
-from transactor.core import effects as fx
+from transactor.core import calls as fx
 from transactor.core.decisions import Decision, Problem, Refused
 from transactor.core.ledger import Ledger
 from transactor.core.states import Committing, Stuck

@@ -78,14 +78,14 @@ def test_a_template_that_forgets_a_commitment() -> None:
 def test_a_template_that_never_waits() -> None:
     class Hasty(PurchaseOrder):
         def actions(self, request: Request[OrderTerms]) -> Sequence[Action]:
-            effects = super().actions(request)
+            actions = super().actions(request)
             return [
                 (
                     replace(e, wait_at_most=timedelta(0))
                     if isinstance(e, Call)
                     else e
                 )
-                for e in effects
+                for e in actions
             ]
 
     assert "The example can be drafted: TemplateError" in found(Hasty())

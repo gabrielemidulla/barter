@@ -91,7 +91,7 @@ class Words:
         self._transaction = transaction
         self._parties = parties
 
-    def effects(self) -> list[str]:
+    def actions(self) -> list[str]:
         """What a commit does, in order."""
         return [
             *(self._move(move) for move in self._preview.moves),

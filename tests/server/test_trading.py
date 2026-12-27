@@ -12,7 +12,7 @@ from transactor.protocol.api import ReceiptInfo
 from transactor.protocol.canonical import Salt
 from transactor.protocol.envelope import Suggestion
 from transactor.protocol.receipts import Outcome
-from transactor.protocol.statements import Action
+from transactor.protocol.statements import StatementKind
 from transactor.server.operations import agreements
 from transactor.server.storage import deals, log, tables
 
@@ -161,7 +161,7 @@ def test_a_rejection_can_suggest_terms_and_a_revised_offer_replaces_the_old_one(
     first = atlas.order(nova, unit_price={"amount": "25", "currency": "EUR"})
     helpers.ok(atlas.propose(first))
     suggestion = Suggestion(terms=ORDER, salt=Salt("7b" * 32))
-    helpers.ok(nova.sign(first, Action.REJECT, suggestion))
+    helpers.ok(nova.sign(first, StatementKind.REJECT, suggestion))
     seen = atlas.get(f"/transactions/{first['id']}")
     assert (seen["state"], seen["reason"]) == ("cancelled", "rejected")
     assert seen["suggestion"]["terms"] == ORDER
@@ -184,7 +184,7 @@ def test_a_changed_suggestion_is_refused(atlas: Trader, nova: Trader) -> None:
     deal = atlas.order(nova)
     helpers.ok(atlas.propose(deal))
     signed = Suggestion(terms=ORDER, salt=Salt("7b" * 32))
-    body = nova.statement(deal, Action.REJECT, signed)
+    body = nova.statement(deal, StatementKind.REJECT, signed)
     body["suggestion"]["terms"] = ORDER | {"quantity": "1"}
     assert (
         helpers.problem(
@@ -247,7 +247,7 @@ def test_repeating_a_request_changes_nothing(
 
     path, body = (
         f"/transactions/{first['id']}/statements",
-        atlas.statement(first, Action.PROPOSE),
+        atlas.statement(first, StatementKind.PROPOSE),
     )
     helpers.ok(atlas.post(path, body))
     entries = world.exchange.database.run(log.verify).position

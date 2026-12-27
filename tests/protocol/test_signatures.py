@@ -24,7 +24,7 @@ from transactor.protocol.keys import (
     PublicKey,
     Token,
 )
-from transactor.protocol.statements import Action, Statement
+from transactor.protocol.statements import Statement, StatementKind
 
 ENVELOPE = Digest("ab" * 32)
 MANDATE = Digest("cd" * 32)
@@ -32,7 +32,9 @@ MANDATE = Digest("cd" * 32)
 
 def test_a_signature_can_be_checked() -> None:
     key = PrivateKey.generate()
-    signed = statements.sign(key, ENVELOPE, Action.ACCEPT, mandate=MANDATE)
+    signed = statements.sign(
+        key, ENVELOPE, StatementKind.ACCEPT, mandate=MANDATE
+    )
     assert (
         statements.check(signed.token, key.public).statement == signed.statement
     )
@@ -40,7 +42,7 @@ def test_a_signature_can_be_checked() -> None:
 
 def test_another_key_is_refused() -> None:
     signed = statements.sign(
-        PrivateKey.generate(), ENVELOPE, Action.ACCEPT, mandate=MANDATE
+        PrivateKey.generate(), ENVELOPE, StatementKind.ACCEPT, mandate=MANDATE
     )
     with pytest.raises(InvalidSignatureError):
         statements.check(signed.token, PrivateKey.generate().public)
@@ -48,9 +50,11 @@ def test_another_key_is_refused() -> None:
 
 def test_an_acceptance_cannot_become_a_commit() -> None:
     key = PrivateKey.generate()
-    signed = statements.sign(key, ENVELOPE, Action.ACCEPT, mandate=MANDATE)
+    signed = statements.sign(
+        key, ENVELOPE, StatementKind.ACCEPT, mandate=MANDATE
+    )
     header, _, signature = signed.token.split(".")
-    changed = signed.statement.model_copy(update={"action": Action.COMMIT})
+    changed = signed.statement.model_copy(update={"kind": StatementKind.COMMIT})
     payload = (
         base64.urlsafe_b64encode(canonical.canonical_json(changed))
         .rstrip(b"=")
@@ -64,7 +68,7 @@ def test_a_message_signed_for_another_purpose_is_refused() -> None:
     key = PrivateKey.generate()
     statement = Statement(
         envelope=ENVELOPE,
-        action=Action.ACCEPT,
+        kind=StatementKind.ACCEPT,
         key=key.public.id,
         mandate=MANDATE,
     )
@@ -76,7 +80,7 @@ def test_a_statement_naming_another_key_is_refused() -> None:
     key, other = PrivateKey.generate(), PrivateKey.generate()
     statement = Statement(
         envelope=ENVELOPE,
-        action=Action.ACCEPT,
+        kind=StatementKind.ACCEPT,
         key=other.public.id,
         mandate=MANDATE,
     )
@@ -88,17 +92,21 @@ def test_a_statement_naming_another_key_is_refused() -> None:
 
 def test_agreeing_needs_a_mandate_and_backing_out_does_not() -> None:
     key = PrivateKey.generate()
-    statements.sign(key, ENVELOPE, Action.WITHDRAW)
+    statements.sign(key, ENVELOPE, StatementKind.WITHDRAW)
     with pytest.raises(ValidationError, match="mandate"):
-        statements.sign(key, ENVELOPE, Action.COMMIT)
+        statements.sign(key, ENVELOPE, StatementKind.COMMIT)
 
 
 def test_only_a_rejection_can_suggest_terms() -> None:
     key = PrivateKey.generate()
-    statements.sign(key, ENVELOPE, Action.REJECT, suggestion=MANDATE)
+    statements.sign(key, ENVELOPE, StatementKind.REJECT, suggestion=MANDATE)
     with pytest.raises(ValidationError, match="suggest"):
         statements.sign(
-            key, ENVELOPE, Action.ACCEPT, mandate=MANDATE, suggestion=MANDATE
+            key,
+            ENVELOPE,
+            StatementKind.ACCEPT,
+            mandate=MANDATE,
+            suggestion=MANDATE,
         )
 
 
@@ -185,7 +193,7 @@ def test_times_have_one_form() -> None:
 def test_strange_headers_are_refused_cleanly(header: bytes) -> None:
     key = PrivateKey.generate()
     _, payload, signature = statements.sign(
-        key, ENVELOPE, Action.WITHDRAW
+        key, ENVELOPE, StatementKind.WITHDRAW
     ).token.split(".")
     encoded = base64.urlsafe_b64encode(header).rstrip(b"=").decode()
     with pytest.raises(InvalidSignatureError):

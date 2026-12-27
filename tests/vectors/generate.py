@@ -27,7 +27,7 @@ from transactor.protocol.ids import (
 )
 from transactor.protocol.keys import PrivateKey, Token
 from transactor.protocol.receipts import Outcome, Receipt, RecordedSignature
-from transactor.protocol.statements import Action, SignedStatement
+from transactor.protocol.statements import SignedStatement, StatementKind
 
 FOLDER = Path(__file__).parent
 
@@ -88,26 +88,26 @@ ENVELOPE = Envelope(
 
 
 def _signed(
-    key: PrivateKey, action: Action, suggestion: Digest | None = None
+    key: PrivateKey, kind: StatementKind, suggestion: Digest | None = None
 ) -> SignedStatement:
-    backing_out = action in {Action.REJECT, Action.WITHDRAW}
+    backing_out = kind in {StatementKind.REJECT, StatementKind.WITHDRAW}
     mandate = (
         None
         if backing_out
         else canonical.digest("example", f"mandate {key.public.id}")
     )
     return protocol_statements.sign(
-        key, ENVELOPE.hash(), action, mandate=mandate, suggestion=suggestion
+        key, ENVELOPE.hash(), kind, mandate=mandate, suggestion=suggestion
     )
 
 
 def _recorded(
-    agent: str, key: PrivateKey, action: Action, hour: int
+    agent: str, key: PrivateKey, kind: StatementKind, hour: int
 ) -> RecordedSignature:
     return RecordedSignature(
         agent=AgentId(agent),
         key=key.public,
-        token=_signed(key, action).token,
+        token=_signed(key, kind).token,
         recorded_at=datetime(2026, 12, 26, hour, 0, tzinfo=UTC),
     )
 
@@ -127,13 +127,13 @@ def _receipt(
     return protocol_receipts.issue(receipt, EXCHANGE).token
 
 
-def _with_action(token: Token, action: str) -> str:
+def _with_action(token: Token, kind: str) -> str:
     """Change what was signed but keep the signature."""
     header, payload, signature = token.split(".")
     data = json.loads(
         base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4))
     )
-    changed = canonical.canonical_json(data | {"action": action})
+    changed = canonical.canonical_json(data | {"kind": kind})
     return (
         f"{header}."
         f"{base64.urlsafe_b64encode(changed).rstrip(b'=').decode()}."
@@ -174,14 +174,14 @@ def hashes() -> JsonValue:
 
 
 def statements() -> JsonValue:
-    accepted = _signed(NOVA, Action.ACCEPT).token
+    accepted = _signed(NOVA, StatementKind.ACCEPT).token
     suggestion = canonical.digest("example", "suggested terms")
     valid = [
-        _signed(ATLAS, Action.PROPOSE),
-        _signed(NOVA, Action.ACCEPT),
-        _signed(NOVA, Action.REJECT, suggestion),
-        _signed(NOVA, Action.WITHDRAW),
-        _signed(ATLAS, Action.COMMIT),
+        _signed(ATLAS, StatementKind.PROPOSE),
+        _signed(NOVA, StatementKind.ACCEPT),
+        _signed(NOVA, StatementKind.REJECT, suggestion),
+        _signed(NOVA, StatementKind.WITHDRAW),
+        _signed(ATLAS, StatementKind.COMMIT),
     ]
     keys = {key.public.id: key.public.x for key in (ATLAS, NOVA)}
     return {
@@ -202,7 +202,7 @@ def statements() -> JsonValue:
                 "token": accepted,
             },
             {
-                "why": "the action was changed after signing",
+                "why": "the kind was changed after signing",
                 "public_key": NOVA.public.x,
                 "token": _with_action(accepted, "commit"),
             },
@@ -210,7 +210,8 @@ def statements() -> JsonValue:
                 "why": "signed for another purpose",
                 "public_key": NOVA.public.x,
                 "token": NOVA.sign(
-                    _signed(NOVA, Action.ACCEPT).statement, "another-purpose"
+                    _signed(NOVA, StatementKind.ACCEPT).statement,
+                    "another-purpose",
                 ),
             },
         ],
@@ -218,10 +219,10 @@ def statements() -> JsonValue:
 
 
 def receipts() -> JsonValue:
-    proposed = _recorded("agt_atlas", ATLAS, Action.PROPOSE, 9)
-    accepted = _recorded("agt_nova", NOVA, Action.ACCEPT, 10)
-    committed = _recorded("agt_atlas", ATLAS, Action.COMMIT, 11)
-    withdrawn = _recorded("agt_nova", NOVA, Action.WITHDRAW, 11)
+    proposed = _recorded("agt_atlas", ATLAS, StatementKind.PROPOSE, 9)
+    accepted = _recorded("agt_nova", NOVA, StatementKind.ACCEPT, 10)
+    committed = _recorded("agt_atlas", ATLAS, StatementKind.COMMIT, 11)
+    withdrawn = _recorded("agt_nova", NOVA, StatementKind.WITHDRAW, 11)
     return {
         "exchange_public_key": EXCHANGE.public.x,
         "content": CONTENT.model_dump(mode="json"),
@@ -263,7 +264,7 @@ def receipts() -> JsonValue:
                 "token": _receipt(
                     Outcome.COMMITTED,
                     proposed,
-                    _recorded("agt_nova", ATLAS, Action.ACCEPT, 10),
+                    _recorded("agt_nova", ATLAS, StatementKind.ACCEPT, 10),
                     committed,
                 ),
             },

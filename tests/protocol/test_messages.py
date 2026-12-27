@@ -15,7 +15,7 @@ from transactor.protocol.messages import (
     Message,
     MessageText,
 )
-from transactor.protocol.statements import Action
+from transactor.protocol.statements import StatementKind
 
 MANDATE = "0" * 64
 
@@ -52,7 +52,7 @@ def test_a_message_never_passes_as_a_statement_about_a_deal() -> None:
     statement = statements.sign(
         key,
         message_hash := FileInfo.of(FileName("a"), b"").hash,
-        Action.WITHDRAW,
+        StatementKind.WITHDRAW,
     )
     assert statement.statement.envelope == message_hash
     with pytest.raises(InvalidSignatureError):

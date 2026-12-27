@@ -344,9 +344,9 @@ def add_deal_tools(server: MCPServer, agent: Agent) -> None:
 
     @server.tool(annotations=READS)
     def preview_transaction(transaction: Deal) -> DealView:
-        """Show a deal's terms, its effects, its state and what comes next.
+        """Show a deal's terms, its actions, its state and what comes next.
 
-        The effects are in the order in which they happen.
+        The actions are in the order in which they happen.
         """
         with common.explained():
             return agent.look(transaction)

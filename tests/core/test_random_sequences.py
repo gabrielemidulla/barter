@@ -41,7 +41,7 @@ from tests.helpers import (
     UnlockWork,
     WorkTerms,
 )
-from transactor.core import effects as fx
+from transactor.core import calls as fx
 from transactor.core import transitions
 from transactor.core.decisions import Decision, Refused
 from transactor.core.ledger import AccountId, AssetId

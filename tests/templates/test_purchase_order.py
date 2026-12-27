@@ -2,7 +2,7 @@ import pytest
 
 from tests import helpers
 from tests.helpers import NOW, Agent, Exchange, PurchaseOrder, Refund
-from transactor.core import effects as fx
+from transactor.core import calls as fx
 from transactor.core.states import Committed
 from transactor.core.template import TemplateError
 from transactor.protocol.envelope import LinkKind
