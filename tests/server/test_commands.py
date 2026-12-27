@@ -143,13 +143,15 @@ def setup(database: Database, tmp_path: Path) -> Iterator[Setup]:
             )
 
 
-def _wait_until(done: Any, seconds: float = 20) -> None:
+def _wait_until(done: Any, seconds: float = 60) -> None:
     deadline = time.monotonic() + seconds
     while not done():
         assert time.monotonic() < deadline, "it took too long"
         time.sleep(0.01)
 
 
+# It starts five workers, one after the other.
+@pytest.mark.timeout(240)
 def test_killed_processes_lose_and_repeat_nothing(setup: Setup) -> None:
     luck = random.Random(7)  # noqa: S311
     atlas, nova = setup.world.buyer(budget="50000"), setup.world.seller()

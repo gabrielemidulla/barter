@@ -77,8 +77,8 @@ def simulate(
         sys.exit(143)
 
     signal(SIGTERM, stop)
-    # A scenario can name code that lies next to it.
-    sys.path[:0] = [str(file.resolve().parent), str(Path.cwd())]
+    # A scenario can also name code in the folder where the command runs.
+    sys.path.insert(0, str(Path.cwd()))
     try:
         values = {
             path: yaml.safe_load(value)

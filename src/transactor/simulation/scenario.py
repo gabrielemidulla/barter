@@ -11,6 +11,7 @@ from datetime import timedelta
 import importlib
 import itertools
 from pathlib import Path
+import sys
 from typing import Annotated, Any
 
 from pydantic import (
@@ -106,6 +107,9 @@ class Scenario(_Part):
 def read(file: Path) -> dict[str, Any]:
     """The content of the file, still without any check.
 
+    The file can name code that lies next to it. So from now on, Python also
+    looks for modules in its folder.
+
     Raises:
         ValueError: The file is not YAML with fields.
     """
@@ -115,6 +119,9 @@ def read(file: Path) -> dict[str, Any]:
         raise ValueError(f"{file} is not valid YAML: {error}") from error
     if not isinstance(content, dict):
         raise ValueError(f"{file} does not describe a simulation")
+    folder = str(file.resolve().parent)
+    if folder not in sys.path:
+        sys.path.insert(0, folder)
     return TypeAdapter(dict[str, Any]).validate_python(content)
 
 

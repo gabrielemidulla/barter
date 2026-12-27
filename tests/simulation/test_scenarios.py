@@ -31,7 +31,7 @@ pytestmark = pytest.mark.timeout(300)
 @pytest.fixture(autouse=True)
 def _own_code(monkeypatch: pytest.MonkeyPatch) -> None:  # pyright: ignore[reportUnusedFunction]
     """The scenarios find the code next to them."""
-    monkeypatch.setattr(sys, "path", [str(SIMULATIONS), *sys.path])
+    monkeypatch.setattr(sys, "path", [*sys.path])
 
 
 def run(server: str, content: dict[str, Any]) -> list[Result]:
