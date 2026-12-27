@@ -15,8 +15,8 @@ tests:
       - { series: transactor_recovery_list_age_seconds, values: "2x20" }
       - { series: transactor_archive_failing, values: "0x20" }
       - { series: transactor_backup_age_seconds, values: "80000x20" }
-      - { series: 'transactor_requests_seconds_count{status="200"}', values: "0+100x20" }
-      - { series: 'transactor_requests_seconds_count{status="503"}', values: "0+1x20" }
+      - { series: 'http_server_request_duration_seconds_count{http_response_status_code="200"}', values: "0+100x20" }
+      - { series: 'http_server_request_duration_seconds_count{http_response_status_code="503"}', values: "0+1x20" }
       - { series: 'transactor_answers_total{service="payments",answer="Unknown"}', values: "0x20" }
     alert_rule_test:
       - { eval_time: 15m, alertname: ExchangeClosed }
@@ -39,8 +39,8 @@ tests:
       - { series: transactor_recovery_list_age_seconds, values: "0+60x20" }
       - { series: transactor_archive_failing, values: "1x20" }
       - { series: transactor_backup_age_seconds, values: "100001x20" }
-      - { series: 'transactor_requests_seconds_count{status="200"}', values: "0+100x20" }
-      - { series: 'transactor_requests_seconds_count{status="500"}', values: "0+20x20" }
+      - { series: 'http_server_request_duration_seconds_count{http_response_status_code="200"}', values: "0+100x20" }
+      - { series: 'http_server_request_duration_seconds_count{http_response_status_code="500"}', values: "0+20x20" }
       - { series: 'transactor_answers_total{service="payments",answer="Unknown"}', values: "0+5x20" }
     promql_expr_test:
       - expr: count(ALERTS{alertstate="firing"})

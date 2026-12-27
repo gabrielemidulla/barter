@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from datetime import timedelta
 from typing import Any, Literal
 
-import httpx
+import httpx2
 import pytest
 
 from tests.server.kit import ORDER, Answer, Trader, World, ok, problem, together
@@ -158,7 +158,7 @@ def test_disabling_a_template_against_everything(world: World, nova: Trader) -> 
 
     def disable() -> Answer:
         catalog.disable(world.exchange, TemplateName("purchase-order"), 1)
-        return httpx.Response(200)
+        return httpx2.Response(200)
 
     together(
         disable,

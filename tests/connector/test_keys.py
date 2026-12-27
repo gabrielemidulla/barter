@@ -3,7 +3,7 @@
 import stat
 from pathlib import Path
 
-import httpx
+import httpx2
 import pytest
 
 from tests.connector.kit import ORDER, Machine, buyer_and_seller, change_in, give_mandate, join
@@ -132,13 +132,13 @@ def test_a_login_provider_that_says_no(world: World, tmp_path: Path) -> None:
         )
 
     machine.wire.change = lambda request, answer: (
-        httpx.Response(403) if request.url.path == "/login/clients" else answer
+        httpx2.Response(403) if request.url.path == "/login/clients" else answer
     )
     with pytest.raises(ConnectorError, match="--login-client"):
         attempt()
     described = {"issuer": "https://evil.example", "token_endpoint": "https://evil.example/t"}
     machine.wire.change = lambda request, answer: (
-        httpx.Response(200, json=described) if "well-known" in request.url.path else answer
+        httpx2.Response(200, json=described) if "well-known" in request.url.path else answer
     )
     with pytest.raises(ConnectorError, match="different one"):
         attempt()
@@ -295,10 +295,10 @@ def test_keys_and_logins_never_travel_without_encryption(
 ) -> None:
     machine = Machine(Home(tmp_path / "atlas"), world.principal("o"), "atlas")
 
-    def change(request: httpx.Request, answer: httpx.Response) -> httpx.Response:
+    def change(request: httpx2.Request, answer: httpx2.Response) -> httpx2.Response:
         if "well-known" not in request.url.path:
             return answer
-        return httpx.Response(200, json=answer.json() | {name: "http://login.example/x"})
+        return httpx2.Response(200, json=answer.json() | {name: "http://login.example/x"})
 
     machine.wire.change = change
     with pytest.raises(ConnectorError, match="must start with https"):
@@ -316,7 +316,7 @@ def test_the_exchange_cannot_add_another_key(world: World, tmp_path: Path) -> No
     machine = Machine(Home(tmp_path / "atlas"), world.principal("o"), "atlas")
     other = PrivateKey.generate().public.id
     machine.wire.change = lambda request, answer: (
-        httpx.Response(200, json=answer.json() | {"key": other})
+        httpx2.Response(200, json=answer.json() | {"key": other})
         if request.url.path == "/joins"
         else answer
     )

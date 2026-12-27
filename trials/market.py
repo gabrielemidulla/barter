@@ -9,7 +9,7 @@ from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
 from testcontainers.community.postgres import PostgresContainer
 
 from tests.connector.kit import Machine, join
@@ -98,7 +98,7 @@ def open_market(folder: Path) -> Generator[Market]:
         try:
             with (
                 RunningServer(exchange) as server,
-                httpx.Client(base_url=server.url, timeout=30) as http,
+                httpx2.Client(base_url=server.url, timeout=30) as http,
             ):
                 world = World(exchange, Clock(), http, server.provider, server.login_provider)
                 yield Market(world, services, folder)

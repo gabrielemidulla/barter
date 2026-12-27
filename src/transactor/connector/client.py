@@ -4,7 +4,7 @@ import time
 from collections.abc import Mapping, Sequence
 from typing import Any, Literal, Protocol
 
-import httpx
+import httpx2
 from pydantic import TypeAdapter, ValidationError
 
 from transactor.connector.problems import DishonestError, ExchangeError, UnreachableError
@@ -96,7 +96,7 @@ class Client:
     request ID, signatures and messages by their content.
     """
 
-    def __init__(self, http: httpx.Client, url: str, tokens: Tokens | None = None) -> None:
+    def __init__(self, http: httpx2.Client, url: str, tokens: Tokens | None = None) -> None:
         self._http = http
         self._url = url
         self._tokens = tokens
@@ -202,7 +202,7 @@ class Client:
 
     def _send(
         self, method: str, path: str, content: bytes | None, params: Mapping[str, Any] | None
-    ) -> httpx.Response:
+    ) -> httpx2.Response:
         refused: str | None = None
         for pause in (*_PAUSES, None):
             headers = {"Content-Type": "application/json"} if content is not None else {}
@@ -213,7 +213,7 @@ class Client:
                 answer = self._http.request(
                     method, self._url + path, content=content, params=params, headers=headers
                 )
-            except httpx.HTTPError as error:
+            except httpx2.HTTPError as error:
                 if pause is None:
                     title = "The exchange cannot be reached. It is safe to try again later."
                     raise UnreachableError(title) from error

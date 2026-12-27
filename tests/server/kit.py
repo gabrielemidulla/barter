@@ -12,7 +12,7 @@ from datetime import datetime, timedelta
 from typing import Any, Literal, Self
 from urllib.parse import parse_qs, urlsplit
 
-import httpx
+import httpx2
 import uvicorn
 from fastapi import FastAPI
 from joserfc import jwt
@@ -76,7 +76,7 @@ ORDER: dict[str, JsonValue] = {
     "unit_price": {"amount": "27", "currency": "EUR"},
 }
 
-type Answer = httpx.Response
+type Answer = httpx2.Response
 
 
 @dataclass
@@ -94,7 +94,7 @@ class Clock:
 class Person:
     """A client with one login."""
 
-    http: httpx.Client
+    http: httpx2.Client
     login: str
     token: Callable[[str], str]
 
@@ -253,7 +253,7 @@ class Trader(Person):
 class World:
     exchange: Exchange
     clock: Clock
-    http: httpx.Client
+    http: httpx2.Client
     provider: OKPKey
     login_provider: LoginProvider
 
@@ -311,7 +311,7 @@ def make_token(provider: OKPKey, login: str, **changes: Any) -> str:
     return jwt.encode(header, claims, provider, algorithms=["Ed25519"])
 
 
-def logged_in(started: httpx.Response, token: str) -> dict[str, str]:
+def logged_in(started: httpx2.Response, token: str) -> dict[str, str]:
     """What the login provider sends back after this person has logged in."""
     asked = parse_qs(urlsplit(started.headers["location"]).query)
     return {"state": asked["state"][0], "code": f"{token}~{asked['code_challenge'][0]}"}
@@ -326,7 +326,7 @@ def as_json(page: Answer) -> Answer:
     problem = re.search(r'id="problem">([^<]+)<', page.text)
     facts = re.findall(r"<dt><bdi>(.*?)</bdi></dt><dd><bdi>(.*?)</bdi></dd>", page.text)
     said: dict[str, str] = {"problem": problem[1]} if problem else dict(facts)
-    return httpx.Response(page.status_code, json=said, request=page.request)
+    return httpx2.Response(page.status_code, json=said, request=page.request)
 
 
 def ok(answer: Answer) -> Answer:

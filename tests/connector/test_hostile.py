@@ -4,7 +4,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 from tests.connector.kit import ORDER, Machine, buyer_and_seller, join
@@ -44,11 +44,11 @@ def changed[T: Struct](info: T, **changes: Any) -> T:
 def lie_about(machine: Machine, kind: type[Any], lie: Callable[[Any], Struct], end: str) -> None:
     """From now on, answers to requests whose path ends like this are changed."""
 
-    def change(request: httpx.Request, answer: httpx.Response) -> httpx.Response:
+    def change(request: httpx2.Request, answer: httpx2.Response) -> httpx2.Response:
         if not request.url.path.endswith(end) or not answer.is_success:
             return answer
         told = lie(kind.model_validate_json(answer.content))
-        return httpx.Response(200, content=told.model_dump_json())
+        return httpx2.Response(200, content=told.model_dump_json())
 
     machine.wire.change = change
 
@@ -262,7 +262,7 @@ def test_a_missing_receipt_does_not_hide_that_it_worked(world: World, tmp_path: 
     atlas.propose(deal.transaction, deal.hash)
     missing = {"problem": "not-found", "title": "Nothing here", "status": 404}
     buyer.wire.change = lambda request, answer: (
-        httpx.Response(404, json=missing) if request.url.path.endswith("/receipt") else answer
+        httpx2.Response(404, json=missing) if request.url.path.endswith("/receipt") else answer
     )
     assert atlas.back_out(deal.transaction, deal.hash).state == "cancelled"
     assert atlas.collect_receipts() == 0
@@ -279,7 +279,7 @@ def test_an_outsider_does_not_sign(world: World, tmp_path: Path) -> None:
     info = buyer_info(buyer, deal)
     outsider = other.open()
     other.wire.change = lambda request, answer: (
-        httpx.Response(200, content=info.model_dump_json())
+        httpx2.Response(200, content=info.model_dump_json())
         if request.url.path.endswith(info.id)
         else answer
     )
@@ -313,7 +313,7 @@ def withdrawn(buyer: Machine, seller: Machine, request: str = "r1") -> DealView:
     atlas.propose(deal.transaction, deal.hash)
     hold = buyer.wire.change
     buyer.wire.change = lambda request, answer: (
-        httpx.Response(503) if request.url.path.endswith("/receipt") else answer
+        httpx2.Response(503) if request.url.path.endswith("/receipt") else answer
     )
     assert atlas.back_out(deal.transaction, deal.hash).state == "cancelled"
     buyer.wire.change = hold
@@ -384,15 +384,15 @@ def test_lost_answers_change_nothing_twice(world: World, tmp_path: Path) -> None
         lost: set[tuple[str, str, bytes]] = set()
 
         def lose(
-            request: httpx.Request,
-            answer: httpx.Response,
+            request: httpx2.Request,
+            answer: httpx2.Response,
             lost: set[tuple[str, str, bytes]] = lost,
-        ) -> httpx.Response:
+        ) -> httpx2.Response:
             this = (request.method, request.url.path, request.content)
             if "/login" in request.url.path or this in lost:
                 return answer
             lost.add(this)
-            raise httpx.ReadError("the cable was pulled")
+            raise httpx2.ReadError("the cable was pulled")
 
         machine.wire.change = lose
     deal = draft(atlas, seller)
@@ -408,8 +408,8 @@ def test_without_a_network_the_model_hears_that_it_can_repeat(world: World, tmp_
     atlas = buyer.open()
     deal = draft(atlas, seller)
 
-    def cut(_: httpx.Request) -> None:
-        raise httpx.ConnectError("no route")
+    def cut(_: httpx2.Request) -> None:
+        raise httpx2.ConnectError("no route")
 
     buyer.wire.before = cut
     with pytest.raises(UnreachableError, match="safe to try again"):
@@ -424,11 +424,11 @@ def test_a_refused_token_is_renewed_once(world: World, tmp_path: Path) -> None:
     atlas.balances()
     given, refused = world.login_provider.tokens_given, 0
 
-    def refuse(request: httpx.Request, answer: httpx.Response) -> httpx.Response:
+    def refuse(request: httpx2.Request, answer: httpx2.Response) -> httpx2.Response:
         nonlocal refused
         if request.url.path == "/balances" and refused < 1:
             refused += 1
-            return httpx.Response(
+            return httpx2.Response(
                 401, json={"problem": "not-logged-in", "title": "x", "status": 401}
             )
         return answer

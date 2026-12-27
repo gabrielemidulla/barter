@@ -8,7 +8,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
 from mcp import Client as McpClient
 from mcp.types import TextContent
 
@@ -30,24 +30,24 @@ ORDER: dict[str, Any] = {
 }
 
 
-class Wire(httpx.BaseTransport):
+class Wire(httpx2.BaseTransport):
     """The network, with places to look at it and to break it."""
 
     def __init__(self) -> None:
-        self._real = httpx.HTTPTransport()
-        self.sent: list[httpx.Request] = []
+        self._real = httpx2.HTTPTransport()
+        self.sent: list[httpx2.Request] = []
         self.answered: list[bytes] = []
-        self.before: Callable[[httpx.Request], None] = lambda _: None
-        self.change: Callable[[httpx.Request, httpx.Response], httpx.Response] = lambda _, a: a
+        self.before: Callable[[httpx2.Request], None] = lambda _: None
+        self.change: Callable[[httpx2.Request, httpx2.Response], httpx2.Response] = lambda _, a: a
 
-    def handle_request(self, request: httpx.Request) -> httpx.Response:
+    def handle_request(self, request: httpx2.Request) -> httpx2.Response:
         self.before(request)
         self.sent.append(request)
         answer = self._real.handle_request(request)
         content = answer.read()
         answer.close()
         self.answered.append(content)
-        plain = httpx.Response(answer.status_code, headers=answer.headers, content=content)
+        plain = httpx2.Response(answer.status_code, headers=answer.headers, content=content)
         return self.change(request, plain)
 
     def signatures(self) -> int:
@@ -66,7 +66,7 @@ class Machine:
     clock: Callable[[], datetime] = lambda: NOW
 
     def __post_init__(self) -> None:
-        self.http = httpx.Client(transport=self.wire, timeout=10)
+        self.http = httpx2.Client(transport=self.wire, timeout=10)
 
     def open(self) -> Agent:
         return open_agent(self.home, self.http, clock=self.clock)

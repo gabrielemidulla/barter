@@ -13,7 +13,7 @@ from html import unescape
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
 
 from tests.server.kit import tickets
 from transactor.connector.agent import Agent
@@ -50,7 +50,7 @@ def wait_until(what: str, done: Callable[[], object], seconds: float = 120) -> N
             if done():
                 return
             problem = "not yet"
-        except (AssertionError, httpx.HTTPError, ValueError) as error:
+        except (AssertionError, httpx2.HTTPError, ValueError) as error:
             problem = str(error)
         assert time.monotonic() < deadline, f"{what}: {problem}"
         time.sleep(1)
@@ -102,12 +102,12 @@ class Machine:
         return ssl.create_default_context(cafile=file)
 
 
-class _Browser(httpx.HTTPTransport):
+class _Browser(httpx2.HTTPTransport):
     """Like a browser, it sends secure cookies to `localhost` without HTTPS too."""
 
-    def handle_request(self, request: httpx.Request) -> httpx.Response:
+    def handle_request(self, request: httpx2.Request) -> httpx2.Response:
         answer = super().handle_request(request)
-        answer.headers = httpx.Headers(
+        answer.headers = httpx2.Headers(
             [
                 (name, re.sub("(?i); *secure", "", value) if name == "set-cookie" else value)
                 for name, value in answer.headers.multi_items()
@@ -123,7 +123,7 @@ class Owner:
 
     def confirm(self, link: str) -> None:
         """Opens a link, logs in at the provider, and presses the button."""
-        with httpx.Client(transport=_Browser(verify=self.trust), timeout=60) as browser:
+        with httpx2.Client(transport=_Browser(verify=self.trust), timeout=60) as browser:
             page = browser.get(link, follow_redirects=True)
             [form] = re.findall(r'<form[^>]*action="([^"]+)"', page.text)
             login = {"username": self.name, "password": "dev"}
@@ -142,12 +142,12 @@ class Owner:
             [link] = _LINK.findall(text)
             self.confirm(link)
 
-        with httpx.Client(verify=self.trust, timeout=60) as http:
+        with httpx2.Client(verify=self.trust, timeout=60) as http:
             join(Home(folder), http, URL, Label(name), listed=True, say=say)
 
 
 def open_connector(folder: Path, trust: ssl.SSLContext) -> Agent:
-    return open_agent(Home(folder), httpx.Client(verify=trust, timeout=60))
+    return open_agent(Home(folder), httpx2.Client(verify=trust, timeout=60))
 
 
 def make_machines(folder: Path) -> tuple[Machine, Machine]:

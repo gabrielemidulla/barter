@@ -7,7 +7,7 @@ from contextlib import suppress
 from datetime import datetime, timedelta
 from typing import Literal
 
-import httpx
+import httpx2
 from pydantic import JsonValue
 
 from transactor.connector.checks import check_deal, check_mandate, party_to_sign, who_signed
@@ -373,7 +373,7 @@ class Agent:
 
 
 def open_agent(
-    home: Home, http: httpx.Client, *, clock: Callable[[], datetime] = real_time
+    home: Home, http: httpx2.Client, *, clock: Callable[[], datetime] = real_time
 ) -> Agent:
     known = home.known()
     if known is None:

@@ -12,7 +12,7 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
-import httpx
+import httpx2
 import pytest
 from pydantic import JsonValue
 
@@ -119,7 +119,7 @@ class Market:
 def _calls() -> int:
     """How often the pretend services did something."""
     addresses = [f"http://localhost:18001/{name}/happened" for name in ("payments", "fulfilment")]
-    return sum(httpx.get(address).json() for address in addresses)
+    return sum(httpx2.get(address).json() for address in addresses)
 
 
 def _start(one: Machine, two: Machine) -> None:

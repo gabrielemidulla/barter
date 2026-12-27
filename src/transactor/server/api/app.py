@@ -1,27 +1,26 @@
 """Puts the API together."""
 
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, MutableMapping
+from typing import Any
 
 import structlog
 from fastapi import FastAPI, Request
-from opentelemetry import metrics, trace
+from opentelemetry import trace
 from sqlalchemy import text
 from starlette.responses import Response
 
 from transactor.server.api import assets, catalog, confirm, messages, people, transactions
 from transactor.server.api.callers import Services
-from transactor.server.api.limits import SizeLimit
 from transactor.server.api.replies import add_replies
 from transactor.server.operations.catalog import check_installed
 
 _log = structlog.stdlib.get_logger()
-
-
 _tracer = trace.get_tracer("transactor")
-_durations = metrics.get_meter("transactor").create_histogram(
-    "transactor.requests", unit="s", description="How long requests take"
-)
+
+
+def _is_health(scope: MutableMapping[str, Any]) -> bool:
+    return scope["path"] == "/health"
 
 
 def _write_request(request: Request, response: Response, seconds: float) -> None:
@@ -38,7 +37,14 @@ def _write_request(request: Request, response: Response, seconds: float) -> None
 def create_app(services: Services, *, largest_request: int = 1_000_000) -> FastAPI:
     """Fails if a published template's code has changed."""
     check_installed(services.exchange)
-    app = FastAPI(title="Transactor", description="Signed, all-or-nothing deals between agents")
+    app = FastAPI(
+        title="Transactor",
+        description="Signed, all-or-nothing deals between agents",
+        max_body_size=largest_request,
+        # FastAPI measures every request. Its traces would contain whole addresses, and the one
+        # that an owner's browser comes back to has a login code in it.
+        telemetry={"tracing": False, "exclude": _is_health},
+    )
     app.state.services = services
     add_replies(app)
     for part in (transactions, messages, catalog, people, assets, confirm):
@@ -53,7 +59,7 @@ def create_app(services: Services, *, largest_request: int = 1_000_000) -> FastA
     async def write_log(  # pyright: ignore[reportUnusedFunction]
         request: Request, proceed: Callable[[Request], Awaitable[Response]]
     ) -> Response:
-        if request.url.path == "/health":
+        if _is_health(request.scope):
             return await proceed(request)
         started = time.perf_counter()
         with _tracer.start_as_current_span("request") as span:
@@ -61,12 +67,9 @@ def create_app(services: Services, *, largest_request: int = 1_000_000) -> FastA
             # The pattern and not the address, which would be different for every deal.
             route = getattr(request.scope.get("route"), "path", "unknown")
             seconds = time.perf_counter() - started
-            facts = {"method": request.method, "route": route, "status": response.status_code}
             span.update_name(f"{request.method} {route}")
-            span.set_attributes(facts)
-            _durations.record(seconds, facts)
+            span.set_attribute("status", response.status_code)
             _write_request(request, response, seconds)
         return response
 
-    app.add_middleware(SizeLimit, largest=largest_request)
     return app

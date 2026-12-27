@@ -6,7 +6,7 @@ import threading
 from collections.abc import Sequence
 from pathlib import Path
 
-import httpx
+import httpx2
 
 from transactor.connector import watch as watching
 from transactor.connector.agent import Agent, open_agent
@@ -16,11 +16,11 @@ from transactor.connector.tools import build_server
 
 _log = logging.getLogger(__name__)
 _COLLECT_EVERY = 30.0
-_LIMITS = httpx.Timeout(30, connect=10)
+_LIMITS = httpx2.Timeout(30, connect=10)
 
 
-def http_client() -> httpx.Client:
-    return httpx.Client(timeout=_LIMITS, headers={"User-Agent": "transactor-connector"})
+def http_client() -> httpx2.Client:
+    return httpx2.Client(timeout=_LIMITS, headers={"User-Agent": "transactor-connector"})
 
 
 def connect(folder: Path) -> None:

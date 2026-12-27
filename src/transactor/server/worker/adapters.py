@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from http import HTTPStatus
 from typing import Literal, Protocol
 
-import httpx
+import httpx2
 import structlog
 from pydantic import BaseModel, JsonValue, ValidationError, field_validator
 
@@ -130,7 +130,7 @@ class HttpAdapter:
     def _ask(self, method: str, path: str, headers: dict[str, str], body: JsonValue) -> Answer:
         try:
             status, content = asyncio.run(self._request(method, path, headers, body))
-        except (httpx.HTTPError, httpx.InvalidURL, TimeoutError, ValueError) as error:
+        except (httpx2.HTTPError, httpx2.InvalidURL, TimeoutError, ValueError) as error:
             _log.warning("no answer from a service", problem=type(error).__name__)
             return Unknown()
         try:
@@ -157,7 +157,7 @@ class HttpAdapter:
         """Async only because that can limit the whole call, however slowly it trickles in."""
         async with (
             asyncio.timeout(self.service.longest_call.total_seconds()),
-            httpx.AsyncClient(timeout=None, headers=self._headers) as client,  # noqa: S113
+            httpx2.AsyncClient(timeout=None, headers=self._headers) as client,
             client.stream(method, self._address + path, headers=headers, json=body) as response,
         ):
             content = b""

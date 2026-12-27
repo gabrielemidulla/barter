@@ -3,7 +3,7 @@
 import time
 from collections.abc import Callable
 
-import httpx
+import httpx2
 
 from transactor.connector.client import Client
 from transactor.connector.home import Home, Known
@@ -20,7 +20,7 @@ _ASK_EVERY = 2.0
 
 def join(
     home: Home,
-    http: httpx.Client,
+    http: httpx2.Client,
     exchange_url: str,
     name: Label,
     *,
@@ -56,7 +56,7 @@ def join(
 
 def _meet(
     home: Home,
-    http: httpx.Client,
+    http: httpx2.Client,
     exchange_url: str,
     *,
     name: Label,
@@ -104,7 +104,7 @@ def _wait_for_owner(client: Client, seconds: float) -> AgentInfo:
     raise ConnectorError("Nobody added this agent in time. Run the same command for a new code.")
 
 
-def replace_key(home: Home, http: httpx.Client) -> KeyId:
+def replace_key(home: Home, http: httpx2.Client) -> KeyId:
     """A routine change. If it was interrupted, running it again finishes it."""
     known, _, login = _joined(home, http)
     old, new, subject = home.signing_key(), home.next_signing_key(), login.subject()
@@ -120,7 +120,11 @@ def replace_key(home: Home, http: httpx.Client) -> KeyId:
 
 
 def replace_lost_key(
-    home: Home, http: httpx.Client, *, say: Callable[[str], None], wait_seconds: float = _CODE_LASTS
+    home: Home,
+    http: httpx2.Client,
+    *,
+    say: Callable[[str], None],
+    wait_seconds: float = _CODE_LASTS,
 ) -> KeyId:
     """The owner confirms the new key, because the old one is gone or in the wrong hands."""
     known, me, login = _joined(home, http)
@@ -151,7 +155,7 @@ def replace_lost_key(
     raise ConnectorError("Nobody confirmed the new key in time. Run the same command again.")
 
 
-def _joined(home: Home, http: httpx.Client) -> tuple[Known, AgentInfo, Login]:
+def _joined(home: Home, http: httpx2.Client) -> tuple[Known, AgentInfo, Login]:
     known = home.known()
     if known is None or known.agent is None:
         raise ConnectorError("This agent has not joined an exchange yet. Run: transactor join")

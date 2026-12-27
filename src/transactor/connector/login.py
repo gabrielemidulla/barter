@@ -10,7 +10,7 @@ from threading import Lock
 from typing import Any
 from urllib.parse import urlsplit
 
-import httpx
+import httpx2
 from joserfc import jwt
 from joserfc.jwk import ECKey
 from pydantic import BaseModel, ValidationError
@@ -70,7 +70,7 @@ def _is_here(host: str) -> bool:
 class Login:
     """Keeps an access token in memory and renews it in time. Safe to share between threads."""
 
-    def __init__(self, http: httpx.Client, issuer: str, client: str, key: ECKey) -> None:
+    def __init__(self, http: httpx2.Client, issuer: str, client: str, key: ECKey) -> None:
         self._http = http
         self._issuer = issuer
         self._client = client
@@ -134,7 +134,7 @@ def public_login_key(key: ECKey) -> dict[str, Any]:
 
 
 def register(
-    http: httpx.Client, issuer: str, name: str, key: ECKey, permission: str | None = None
+    http: httpx2.Client, issuer: str, name: str, key: ECKey, permission: str | None = None
 ) -> str:
     """Tell the login provider about this agent (RFC 7591), and return the ID it gives out."""
     endpoint = _find_provider(http, issuer).registration_endpoint
@@ -161,7 +161,7 @@ def register(
     return _read(answer, _Registered).client_id
 
 
-def _find_provider(http: httpx.Client, issuer: str) -> _Provider:
+def _find_provider(http: httpx2.Client, issuer: str) -> _Provider:
     check_address(issuer)
     url = f"{issuer.rstrip('/')}/.well-known/openid-configuration"
     found = _read(_send(http, "GET", url), _Provider)
@@ -171,15 +171,15 @@ def _find_provider(http: httpx.Client, issuer: str) -> _Provider:
     return found
 
 
-def _send(http: httpx.Client, method: str, url: str, **more: Any) -> httpx.Response:
+def _send(http: httpx2.Client, method: str, url: str, **more: Any) -> httpx2.Response:
     try:
         return http.request(method, url, **more)
-    except httpx.HTTPError as error:
+    except httpx2.HTTPError as error:
         raise UnreachableError("The login provider cannot be reached. Try again later.") from error
 
 
-def _read[T: BaseModel](answer: httpx.Response, kind: type[T]) -> T:
+def _read[T: BaseModel](answer: httpx2.Response, kind: type[T]) -> T:
     try:
         return kind.model_validate_json(answer.raise_for_status().content)
-    except (httpx.HTTPStatusError, ValidationError) as error:
+    except (httpx2.HTTPStatusError, ValidationError) as error:
         raise UnreachableError("The login provider gave an unusable answer.") from error

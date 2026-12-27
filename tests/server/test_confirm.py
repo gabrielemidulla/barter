@@ -5,7 +5,7 @@ from datetime import timedelta
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
-import httpx
+import httpx2
 import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
@@ -68,7 +68,7 @@ def test_an_agent_cannot_finish_its_owners_login(world: World, atlas: Trader) ->
     """It opens a link itself, and gives its owner only the address of the login page."""
     started = world.http.get(confirm_link("", ReviewDeals()))
     login = logged_in(started, world.token(atlas.owner.login))
-    with httpx.Client(base_url=world.http.base_url) as owners_browser:
+    with httpx2.Client(base_url=world.http.base_url) as owners_browser:
         page = owners_browser.get("/confirm/login", params=login)
         assert problem(as_json(page)) == "expired"
         assert "tell nobody this address" in page.text

@@ -1,7 +1,7 @@
 from collections.abc import Iterator
 from itertools import count
 
-import httpx
+import httpx2
 import pytest
 import structlog
 from sqlalchemy import create_engine, make_url, text
@@ -67,7 +67,7 @@ def world(database: Database) -> Iterator[World]:
     with (
         RunningServer(exchange) as server,
         # After a crash the server closes its connection, so never use one twice.
-        httpx.Client(base_url=server.url, timeout=30, headers={"Connection": "close"}) as http,
+        httpx2.Client(base_url=server.url, timeout=30, headers={"Connection": "close"}) as http,
     ):
         yield World(exchange, clock, http, server.provider, server.login_provider)
         database.run(log.verify)

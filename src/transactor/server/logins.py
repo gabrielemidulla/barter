@@ -13,7 +13,7 @@ from threading import Lock
 from typing import Any
 from urllib.parse import urlencode
 
-import httpx
+import httpx2
 from joserfc import jwt
 from joserfc.errors import JoseError
 from joserfc.jwk import KeySet
@@ -99,7 +99,7 @@ class PublishedKeys:
             if self._found is found:
                 self._asked_at = time.monotonic()
                 self._found = self._ask()
-        except (httpx.HTTPError, JoseError, ValueError) as error:
+        except (httpx2.HTTPError, JoseError, ValueError) as error:
             if found is None:
                 raise ProviderError("the login provider does not answer") from error
         finally:
@@ -108,7 +108,7 @@ class PublishedKeys:
         return self._found
 
     def _ask(self) -> KeySet:
-        return KeySet.import_key_set(httpx.get(self._url, timeout=5).raise_for_status().json())
+        return KeySet.import_key_set(httpx2.get(self._url, timeout=5).raise_for_status().json())
 
 
 @dataclass(frozen=True, slots=True)
@@ -164,11 +164,11 @@ class LoginPage:
         if self.secret is not None:
             form["client_secret"] = self.secret
         try:
-            answer = httpx.post(self.token_url, data=form, timeout=5)
+            answer = httpx2.post(self.token_url, data=form, timeout=5)
             if answer.is_client_error:
                 raise LoginError("the login provider refused the code")
             token = answer.raise_for_status().json()["access_token"]
-        except (httpx.HTTPError, ValueError, KeyError, TypeError) as error:
+        except (httpx2.HTTPError, ValueError, KeyError, TypeError) as error:
             raise ProviderError("the login provider does not answer") from error
         if not isinstance(token, str):
             raise ProviderError("the login provider sent no token")
