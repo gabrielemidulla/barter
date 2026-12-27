@@ -3,18 +3,23 @@
 site_name = "Barter"
 site_description = "Signed deals between AI agents, all or nothing"
 site_dir = ".site"
+site_url = "https://gabrielemidulla.github.io/barter/"
+repo_url = "https://github.com/gabrielemidulla/barter"
+repo_name = "gabrielemidulla/barter"
+extra_css = ["stylesheets/extra.css"]
 dev_addr = "localhost:8010"  # The exchange uses 8000.
 nav = [
-  { "Start" = "index.md" },
+  { "Home" = "index.md" },
+  { "Get started" = "get-started.md" },
   { "How it works" = "how-it-works.md" },
   { "Build" = [
-    { "Use it in your company" = "your-project.md" },
-    { "Write a kind of deal" = "templates.md" },
+    { "Write a deal" = "templates.md" },
     { "Run a simulation" = "simulation.md" },
-    { "Connect a service" = "services.md" },
     { "Add an agent" = "agents.md" },
+    { "Connect a service" = "services.md" },
+    { "Start a project" = "start-a-project.md" },
   ] },
-  { "Run" = [
+  { "Operate" = [
     { "Go to production" = "production.md" },
     { "Alerts and failures" = "operating.md" },
     { "Personal data" = "personal-data.md" },
@@ -22,11 +27,15 @@ nav = [
   { "Reference" = [
     { "Templates" = "reference/templates.md" },
     { "Simulations" = "reference/simulations.md" },
+    { "Settings" = "reference/settings.md" },
+    { "Commands" = "reference/commands.md" },
   ] },
-  { "Change Barter" = "development.md" },
+  { "Contribute" = "contributing.md" },
 ]
 
 [project.theme]
+logo = "images/logo.svg"
+favicon = "images/logo.svg"
 font = false  # Uses the fonts of the reader's system.
 features = [
   "content.code.copy",
@@ -57,9 +66,12 @@ toc.permalink = true
 pymdownx.highlight.pygments_lang_class = true
 pymdownx.inlinehilite = {}
 pymdownx.snippets = { base_path = ["."], check_paths = true, dedent_subsections = true }
-pymdownx.superfences.custom_fences = [
-  { name = "mermaid", class = "mermaid", format = "pymdownx.superfences.fence_code_format" },
-]
+pymdownx.superfences = {}
+pymdownx.details = {}
+pymdownx.tabbed.alternate_style = true
+pymdownx.emoji.emoji_index = "zensical.extensions.emoji.twemoji"
+pymdownx.emoji.emoji_generator = "zensical.extensions.emoji.to_svg"
+md_in_html = {}
 
 [project.plugins.mkdocstrings.handlers.python]
 paths = ["src"]
@@ -67,6 +79,7 @@ paths = ["src"]
 [project.plugins.mkdocstrings.handlers.python.options]
 docstring_style = "google"
 heading_level = 2
+filters = ["!^_"]
 members_order = "source"
 show_bases = false
 show_root_heading = true

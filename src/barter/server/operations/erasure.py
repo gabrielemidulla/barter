@@ -80,7 +80,7 @@ def erase_due(exchange: Exchange) -> int:
             until = _needed_until(connection, state)
         except ProblemError:
             # Someone may still need it. Look again tomorrow.
-            until = exchange.clock() + timedelta(days=1)
+            until = before + timedelta(days=1)
         if until is None or until > before:
             erasures.put_off(connection, transaction, until)
             return False

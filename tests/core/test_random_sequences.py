@@ -25,7 +25,7 @@ import pytest
 
 from barter.core import calls as fx
 from barter.core import transitions
-from barter.core.decisions import Decision, Refused
+from barter.core.decisions import Decision, Problem, Refused
 from barter.core.ledger import AccountId, AssetId
 from barter.core.states import (
     Accepted,
@@ -317,10 +317,14 @@ class Deals(RuleBasedStateMachine):
     def time_passes(self, minutes: int) -> None:
         self.exchange.now += timedelta(minutes=minutes)
         for state in list(self.exchange.deals.values()):
-            if isinstance(state, Draft | Proposed | Accepted):
-                decision = transitions.expire(state, self.exchange.now)
-                if decision is not None:
-                    self.exchange.save(decision)
+            if isinstance(
+                state, Draft | Proposed | Accepted
+            ) and state.deal.expired(self.exchange.now):
+                self.exchange.save(
+                    transitions.cancel(
+                        state, Problem.EXPIRED, self.exchange.now
+                    )
+                )
 
     # The worker and the outside service
 

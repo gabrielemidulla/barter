@@ -7,6 +7,8 @@ from typing import Annotated
 
 import typer
 
+from barter.cli import errors
+
 app = typer.Typer()
 
 _PRETENDED = ("payments", "fulfilment")
@@ -18,8 +20,9 @@ def migrate() -> None:
     from barter.server.settings import MigrationSettings
     from barter.server.storage import migrate as storage_migrate
 
-    settings = MigrationSettings.load()
-    storage_migrate.migrate(settings.database(), settings.api_account)
+    with explain_problems():
+        settings = MigrationSettings.load()
+        storage_migrate.migrate(settings.database(), settings.api_account)
     typer.echo("The database is up to date.")
 
 
@@ -32,11 +35,8 @@ def publish() -> None:
     from barter.server.operations import catalog
     from barter.server.settings import Settings
 
-    try:
+    with explain_problems():
         new = catalog.publish(Settings.load().exchange())
-    except catalog.CatalogError as error:
-        typer.echo(f"Nothing was published: {error}", err=True)
-        raise typer.Exit(1) from error
     typer.echo(
         "\n".join(f"Published {name}." for name in new)
         or "Nothing new to publish."
@@ -44,19 +44,31 @@ def publish() -> None:
 
 
 @app.command(rich_help_panel="Exchange")
-def add_principal(login: str, *, operator: bool = False) -> None:
+def add_principal(
+    login: str,
+    *,
+    operator: bool = False,
+    restored: Annotated[
+        str | None,
+        typer.Option(help="The ID of one that a recovery brought back."),
+    ] = None,
+) -> None:
     """Add a person or company by the ID the login provider gives it.
 
     Safe to repeat.
     """
+    from barter.protocol.ids import PrincipalId
     from barter.server.operations import people
     from barter.server.settings import Settings
 
-    typer.echo(
-        people.add_principal(
-            Settings.load().exchange(), login, operator=operator
+    with explain_problems():
+        principal = people.add_principal(
+            Settings.load().exchange(),
+            login,
+            operator=operator,
+            restored=None if restored is None else PrincipalId(restored),
         )
-    )
+    typer.echo(principal)
 
 
 @app.command(rich_help_panel="Exchange")
@@ -64,9 +76,10 @@ def create_key(file: Path) -> None:
     """Create the key that signs receipts. Never overwrites a file."""
     from barter.protocol.keys import PrivateKey
 
-    key = PrivateKey.generate()
-    file.touch(mode=0o600, exist_ok=False)
-    file.write_text(key.to_json())
+    with errors.shown():
+        key = PrivateKey.generate()
+        file.touch(mode=0o600, exist_ok=False)
+        file.write_text(key.to_json())
     typer.echo(f"Created key {key.public.id}.")
 
 
@@ -99,8 +112,10 @@ def check_log() -> None:
     from barter.server.settings import DatabaseSettings
     from barter.server.storage import log
 
+    with explain_problems():
+        database = DatabaseSettings.load().database()
     try:
-        head = DatabaseSettings.load().database().run(log.verify)
+        head = database.run(log.verify)
     except ValueError as error:
         typer.echo(f"Problem: {error}", err=True)
         raise typer.Exit(1) from error
@@ -118,7 +133,8 @@ def serve(
     """Run the exchange's HTTP API."""
     from barter.server import main
 
-    main.serve(host, port)
+    with explain_problems():
+        main.serve(host, port)
 
 
 @app.command(rich_help_panel="Exchange")
@@ -129,7 +145,8 @@ def worker() -> None:
     """
     from barter.server import main
 
-    main.work()
+    with explain_problems():
+        main.work()
 
 
 @app.command(rich_help_panel="Exchange")

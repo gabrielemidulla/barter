@@ -10,7 +10,7 @@ import os
 from pathlib import Path
 from typing import Self, override
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError
 from pydantic_settings import (
     BaseSettings,
     PydanticBaseSettingsSource,
@@ -73,9 +73,23 @@ class DatabaseSettings(BaseSettings):
 
     @classmethod
     def load(cls) -> Self:
-        """Read the settings file, the environment, and /run/secrets."""
+        """Read the settings file, the environment, and /run/secrets.
+
+        Raises:
+            ValueError: A setting is missing or wrong.
+        """
         folder = _SECRETS if _SECRETS.is_dir() else None
-        return cls(_secrets_dir=folder)  # pyright: ignore[reportCallIssue]
+        try:
+            return cls(_secrets_dir=folder)  # pyright: ignore[reportCallIssue]
+        except ValidationError as error:
+            wrong = "".join(
+                f"\n  {'.'.join(map(str, each['loc']))}: {each['msg']}"
+                for each in error.errors(include_input=False)
+            )
+            raise ValueError(
+                f"the file in {_SETTINGS_FILE} or an environment variable,"
+                f" such as BARTER_DATABASE_URL, has to set:{wrong}"
+            ) from None
 
     def database(self) -> Database:
         """A new connection pool with these settings."""

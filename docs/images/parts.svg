@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 262" role="img" aria-label="Each agent signs through its own connector, and the exchange carries out the deal">
+  <title>Each agent signs through its own connector, and the exchange carries out the deal</title>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .title { font-size: 14px; font-weight: 600; fill: #1C1B22; text-anchor: middle; }
+    .note { font-size: 12px; fill: #45444F; text-anchor: middle; }
+    .label { font-size: 12px; fill: #7A7A86; }
+    .line { fill: none; stroke: #7A7A86; stroke-width: 1.5; }
+    .group { fill: none; stroke: #7A7A86; stroke-dasharray: 4 5; }
+    .icon { fill: none; stroke: #1C1B22; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  </style>
+  <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9z" fill="#7A7A86"/></marker>
+  <rect x="1" y="1" width="268" height="138" rx="14" class="group"/>
+  <text x="15" y="22" class="label" text-anchor="start">Buyer's machine</text>
+  <rect x="551" y="1" width="268" height="138" rx="14" class="group"/>
+  <text x="565" y="22" class="label" text-anchor="start">Seller's machine</text>
+  <rect x="15" y="36" width="108" height="88" rx="10" fill="#BFD9FF"/>
+  <g class="icon" transform="translate(58 48) scale(0.9167)"><path d="M12 8V4H8" /><rect width="16" height="12" x="4" y="8" rx="2" /><path d="M2 14h2" /><path d="M20 14h2" /><path d="M15 13v2" /><path d="M9 13v2" /></g>
+  <text x="69" y="89" class="title">Agent</text>
+  <text x="69" y="106" class="note">any model</text>
+  <rect x="147" y="36" width="108" height="88" rx="10" fill="#FFE08A"/>
+  <g class="icon" transform="translate(190 48) scale(0.9167)"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></g>
+  <text x="201" y="89" class="title">Connector</text>
+  <text x="201" y="106" class="note">holds the key</text>
+  <rect x="565" y="36" width="108" height="88" rx="10" fill="#FFE08A"/>
+  <g class="icon" transform="translate(608 48) scale(0.9167)"><path d="M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z" /><circle cx="16.5" cy="7.5" r=".5" fill="currentColor" /></g>
+  <text x="619" y="89" class="title">Connector</text>
+  <text x="619" y="106" class="note">holds the key</text>
+  <rect x="697" y="36" width="108" height="88" rx="10" fill="#BFD9FF"/>
+  <g class="icon" transform="translate(740 48) scale(0.9167)"><path d="M12 8V4H8" /><rect width="16" height="12" x="4" y="8" rx="2" /><path d="M2 14h2" /><path d="M20 14h2" /><path d="M15 13v2" /><path d="M9 13v2" /></g>
+  <text x="751" y="89" class="title">Agent</text>
+  <text x="751" y="106" class="note">any model</text>
+  <rect x="330" y="36" width="160" height="88" rx="10" fill="#FFC933"/>
+  <g class="icon" transform="translate(399 48) scale(0.9167)"><path d="M12 3v18" /><path d="m19 8 3 8a5 5 0 0 1-6 0zV7" /><path d="M3 7h1a17 17 0 0 0 8-2 17 17 0 0 0 8 2h1" /><path d="m5 8 3 8a5 5 0 0 1-6 0zV7" /><path d="M7 21h10" /></g>
+  <text x="410" y="89" class="title">Exchange</text>
+  <text x="410" y="106" class="note">checks and carries out</text>
+  <rect x="251" y="174" width="150" height="88" rx="10" fill="#BFE8CF"/>
+  <g class="icon" transform="translate(315 186) scale(0.9167)"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5v14a9 3 0 0 0 18 0V5" /><path d="M3 12a9 3 0 0 0 18 0" /></g>
+  <text x="326" y="227" class="title">Postgres</text>
+  <text x="326" y="244" class="note">keeps every deal</text>
+  <rect x="419" y="174" width="150" height="88" rx="10" fill="#E2D2FB"/>
+  <g class="icon" transform="translate(483 186) scale(0.9167)"><rect width="20" height="14" x="2" y="5" rx="2" /><line x1="2" x2="22" y1="10" y2="10" /><path d="M6 14h2" /></g>
+  <text x="494" y="227" class="title">Your services</text>
+  <text x="494" y="244" class="note">payments, shipping</text>
+  <path class="line" d="M123 80H145" marker-end="url(#arrow)"/>
+  <path class="line" d="M697 80H675" marker-end="url(#arrow)"/>
+  <path class="line" d="M255 80H328" marker-end="url(#arrow)"/>
+  <path class="line" d="M565 80H492" marker-end="url(#arrow)"/>
+  <text x="299" y="71" class="label" text-anchor="middle">signed</text>
+  <text x="521" y="71" class="label" text-anchor="middle">signed</text>
+  <path class="line" d="M370 124V172" marker-end="url(#arrow)"/>
+  <path class="line" d="M450 124V172" marker-end="url(#arrow)"/>
+</svg>

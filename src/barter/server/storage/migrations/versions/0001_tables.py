@@ -260,6 +260,9 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("agent", "envelope", name=op.f("pk_approvals")),
     )
+    op.create_index(
+        "approvals_by_deal", "approvals", ["transaction"], unique=False
+    )
     op.create_table(
         "commitments",
         sa.Column("transaction", sa.String(collation="C"), nullable=False),

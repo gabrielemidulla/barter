@@ -293,6 +293,7 @@ def databases(server: str) -> set[str]:
     return names
 
 
+@pytest.mark.timeout(120)
 @pytest.mark.parametrize("ending", [signal.SIGTERM, signal.SIGINT])
 def test_stopping_it_leaves_no_database(
     postgres: str, ending: signal.Signals

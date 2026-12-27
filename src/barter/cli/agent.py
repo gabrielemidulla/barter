@@ -150,8 +150,8 @@ def replace_key(
         if lost:
             typer.echo(
                 "If someone copied the folder, they can still log in and read"
-                " this agent's deals. Ask the login provider to remove its"
-                " login too, and join again."
+                " this agent's deals. Then ask the login provider to remove its"
+                " login too, and let a new agent join with another --home."
             )
 
 

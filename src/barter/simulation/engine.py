@@ -368,16 +368,27 @@ class Simulation:
         request = RequestId(f"op{next(self._numbers)}")
         issue(self.exchange, OPERATOR, request, asset, quantity, owner=owner)
 
-    def run(self, duration: timedelta) -> None:
+    def run(
+        self,
+        duration: timedelta,
+        *,
+        stopping: Callable[[], bool] = lambda: False,
+    ) -> None:
         """Can be called again to go on.
 
         Two short runs do the same as a long one.
+
+        Args:
+            duration: How much simulated time passes.
+            stopping: Asked before each step. If true, this returns early.
         """
         self._end += duration
         end = self._end
         # Keeps one event loop instead of a new one for every request.
         with self._http:
             while self._events and self._events[0].at <= end:
+                if stopping():
+                    return
                 event = heapq.heappop(self._events)
                 self._work_until(event.at)
                 again = event.act()

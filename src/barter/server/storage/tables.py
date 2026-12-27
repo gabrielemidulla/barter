@@ -150,6 +150,7 @@ approvals = Table(
     Column("asked_at", Moment, nullable=False),
     Column("approved_at", Moment),
 )
+Index("approvals_by_deal", approvals.c.transaction)
 
 # Deals
 

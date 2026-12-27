@@ -45,6 +45,8 @@ jobs:
         with: { python-version: "${{ matrix.python }}" }
       - run: uv sync --locked --all-extras
       - run: uv run pytest -n 4
+      - run: uv run pytest
+        working-directory: examples/ticket-shop
 
   production:
     runs-on: ubuntu-24.04
@@ -67,6 +69,14 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "1"
+      - name: Known vulnerabilities in our Postgres image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: barter-postgres:rehearsal
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          skip-files: usr/local/bin/gosu # Comes with Postgres, and never uses the network.
       - name: Rehearse every disaster
         run: |
           uv sync --locked --all-extras

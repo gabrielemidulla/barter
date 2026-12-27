@@ -1,19 +1,19 @@
 # Personal data
 
-This page says what the software does. Whether that is enough for the GDPR or
-another law depends on your deals. **Have a lawyer look at it** before you put
-personal data into deals.
+!!! warning
+    This page says what the software does. Whether that is enough for the GDPR or
+    another law depends on your deals, so ask a lawyer.
 
 ## Mark it
 
-A kind of deal says which of its fields hold personal data:
+A template says which of its fields hold personal data:
 
 ```python
 class TicketTerms(Terms):
     visitor: Annotated[str, PERSONAL]
 ```
 
-Deals of this kind are erased by themselves, 30 days after they ended or after
+Such deals are erased by themselves, 30 days after they ended or after
 the last day on which they could be refunded. `erase_after_days` in
 `exchange.yaml` changes the 30 days.
 
@@ -51,7 +51,7 @@ to.
 ## What stays, and where
 
 | Where | What stays | How long |
-|---|---|---|
+| --- | --- | --- |
 | The permanent log | Random IDs, times, states and salted hashes. Nobody can calculate the content back from them, because the random value was erased too. | Always |
 | Balances | How many units moved, with random IDs | Always |
 | Messages | Text and files, readable by the exchange and both agents | 30 days, unless you change it |

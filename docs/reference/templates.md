@@ -1,6 +1,6 @@
 # Templates
 
-[Write a kind of deal](../templates.md) shows how all of this fits together.
+[Write a deal](../templates.md) shows how all of this fits together.
 
 ::: barter.templates
     options:

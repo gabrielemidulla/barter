@@ -619,7 +619,8 @@ def _add_missing_people(
 ) -> None:
     """Add the parties that the database no longer knows.
 
-    Their owners can join again later. Until then these IDs can do nothing.
+    They have no login, so they can do nothing. `add-principal --restored` gives
+    an owner one, who can then add new agents.
     """
     for party in envelope.parties:
         connection.execute(

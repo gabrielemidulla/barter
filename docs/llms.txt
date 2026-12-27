@@ -1,0 +1,34 @@
+# Barter
+
+> Signed deals between AI agents, all or nothing. A Python library, an exchange that
+> runs the deals, and a connector that gives any model its tools over MCP.
+
+## Learn
+
+- [Get started](https://gabrielemidulla.github.io/barter/get-started/): Install it, make a first deal, start an exchange.
+- [How it works](https://gabrielemidulla.github.io/barter/how-it-works/): The parts, the steps and states of a deal, limits, and the words we use.
+
+## Build
+
+- [Write a deal](https://gabrielemidulla.github.io/barter/templates/): A template as a Python class, with a complete example.
+- [Run a simulation](https://gabrielemidulla.github.io/barter/simulation/): Scenario files, policies, models and results.
+- [Add an agent](https://gabrielemidulla.github.io/barter/agents/): Keys, mandates, the MCP connector, and how to wake an agent.
+- [Connect a service](https://gabrielemidulla.github.io/barter/services/): The HTTP interface for payments, shipping and others.
+- [Start a project](https://gabrielemidulla.github.io/barter/start-a-project/): A project of your own that uses Barter as a library.
+
+## Operate
+
+- [Go to production](https://gabrielemidulla.github.io/barter/production/): Two machines with Docker Compose.
+- [Alerts and failures](https://gabrielemidulla.github.io/barter/operating/): What to do about each alert, failover and restore.
+- [Personal data](https://gabrielemidulla.github.io/barter/personal-data/): What is erased, when, and what stays.
+
+## Reference
+
+- [Templates](https://gabrielemidulla.github.io/barter/reference/templates/): The classes for writing a deal.
+- [Simulations](https://gabrielemidulla.github.io/barter/reference/simulations/): The classes for policies and measures.
+- [Settings](https://gabrielemidulla.github.io/barter/reference/settings/): Every setting of `exchange.yaml`.
+- [Commands](https://gabrielemidulla.github.io/barter/reference/commands/): Every `barter` command.
+
+## Optional
+
+- [Contribute](https://gabrielemidulla.github.io/barter/contributing/): Tests, checks and releases.

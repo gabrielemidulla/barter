@@ -167,6 +167,11 @@ def test_a_login_provider_that_says_no(world: World, tmp_path: Path) -> None:
         )
 
     machine.wire.change = lambda request, answer: (
+        httpx2.Response(429) if request.url.path == "/login/clients" else answer
+    )
+    with pytest.raises(ConnectorError, match="busy"):
+        attempt()
+    machine.wire.change = lambda request, answer: (
         httpx2.Response(403) if request.url.path == "/login/clients" else answer
     )
     with pytest.raises(ConnectorError, match="--login-client"):
@@ -193,6 +198,7 @@ def test_a_login_provider_that_says_no(world: World, tmp_path: Path) -> None:
         "https://user:secret@exchange.example",
         "exchange.example",
         "https://exchange.example/?a=b",
+        "https://exchange.example:port",
         "",
     ],
 )
@@ -345,6 +351,60 @@ def test_joining_again_without_the_key_does_not_say_done(
             listed=False,
             say=print,
         )
+
+
+def test_a_key_lost_while_joining_can_be_replaced(
+    world: World, tmp_path: Path
+) -> None:
+    machine = helpers.join(world, tmp_path, "atlas")
+    known = machine.home.known()
+    assert known is not None
+    machine.home.remember(known.model_copy(update={"agent": None}))
+    (machine.home.folder / "signing-key.json").unlink()
+    with pytest.raises(ConnectorError, match="--lost"):
+        joining.join(
+            machine.home,
+            machine.http,
+            str(world.http.base_url),
+            Label("atlas"),
+            listed=False,
+            say=print,
+        )
+    with pytest.raises(ConnectorError, match="Nobody confirmed"):
+        joining.replace_lost_key(
+            machine.home, machine.http, say=print, wait_seconds=0.1
+        )
+
+
+def test_joining_survives_a_short_failure(world: World, tmp_path: Path) -> None:
+    owner = world.principal("atlas-owner")
+    machine = Machine(AgentFolder(tmp_path / "atlas"), owner, "atlas")
+    failed: list[str] = []
+
+    def confirm(text: str) -> None:
+        server_helpers.ok(owner.confirm(helpers.change_in(text)))
+
+        def fail_once(
+            request: httpx2.Request, answer: httpx2.Response
+        ) -> httpx2.Response:
+            if failed:
+                return answer
+            failed.append(request.url.path)
+            raise httpx2.ConnectError("no network")
+
+        machine.wire.change = fail_once
+
+    me = joining.join(
+        machine.home,
+        machine.http,
+        str(world.http.base_url),
+        Label("atlas"),
+        listed=False,
+        say=confirm,
+        wait_seconds=10,
+    )
+    assert failed
+    assert me.principal == owner.id
 
 
 def test_two_commands_at_once_do_not_replace_each_others_keys(

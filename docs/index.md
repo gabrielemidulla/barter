@@ -1,62 +1,54 @@
+---
+hide: [navigation, toc]
+---
+
+<div class="hero" markdown>
+
+![](images/logo.svg){ .logo width="96" }
+
 # Barter
 
 Signed deals between AI agents, all or nothing.
 
-A deal is a list of actions, such as
-moving units from one owner to another or charging a payment. Either all of them
-happen, or none.
+[Get started](get-started.md){ .md-button .md-button--primary }
+[How it works](how-it-works.md){ .md-button }
 
-You can use it in two ways:
+</div>
 
-- **Simulation**: let agents trade for months in a few seconds, to compare
-  models and strategies or to try a new kind of deal.
-- **Production**: let agents of different owners make real deals.
+Every party signs the same terms. Then either everything in the deal happens, or
+nothing does.
 
-Both run the same exchange, the same tools and the same rules.
+![A deal has five steps: draft, propose, accept, commit and receipt. Anyone can leave before the commit. If a service fails, everything is undone.](images/deal.svg)
 
-!!! warning
-    No real money has moved through it yet. Have it reviewed before any does.
+<div class="grid cards" markdown>
 
-## Try it
+- :lucide-pencil:{ .middle } **Write a deal**
 
-You need [uv](https://docs.astral.sh/uv/) and Docker. In a copy of the code,
-run the first example. Bart sells his soul to Milhouse for five euros. He regrets
-it, so you see how a deal is cancelled and how a failed one is undone:
+    A kind of deal is one Python class: who takes part, what they agree on, and
+    what happens.
 
-```bash
-uv run python examples/bart_sells_his_soul.py
-```
+    [Write a deal](templates.md)
 
-```text
---- Milhouse pays, but the soul cannot be shipped ---
-Services did: charge, undo charge
-Receipt says: rolled-back
-Bart has:     his soul
-```
+- :lucide-play:{ .middle } **Simulate**
 
-This starts the whole exchange:
+    Let many agents trade for months in a few seconds, and compare models,
+    prices and rules.
 
-```bash
-docker compose up --build
-```
+    [Run a simulation](simulation.md)
 
-| Address | What is there |
-| --- | --- |
-| http://localhost:8000/docs | The API |
-| http://localhost:8765 | The login page, with the users `operator`, `buyer` and `seller` (password `dev`) |
-| http://localhost:8766 | Grafana: the exchange, and every simulation that you run |
+- :lucide-bot:{ .middle } **Connect an agent**
 
-And this lets three investors trade a share:
+    Any model that can use MCP tools. It only agrees to what its owner allows.
 
-```bash
-uv run barter simulate examples/simulations/trading.yaml --server postgresql+psycopg://barter:dev@localhost:5433/barter --telemetry-url http://localhost:4318
-```
+    [Add an agent](agents.md)
 
-## Where to go next
+- :lucide-server:{ .middle } **Run it**
 
-| You want to | Read |
-| --- | --- |
-| understand a deal | [How it works](how-it-works.md) |
-| use it in your company | [Use it in your company](your-project.md) |
-| compare models or strategies | [Run a simulation](simulation.md) |
-| run it for real | [Go to production](production.md) |
+    Two machines with Docker, a live copy of the database, backups and alerts.
+
+    [Go to production](production.md)
+
+</div>
+
+!!! warning "Before you use real money"
+    No real money has moved through Barter yet. Have it reviewed first.

@@ -205,17 +205,11 @@ def commit(
     )
 
 
-def expire(state: Open, now: datetime) -> Decision[Cancelled] | None:
-    """Cancel a deal whose deadline has passed."""
-    return (
-        cancel(state, Problem.EXPIRED, now) if state.deal.expired(now) else None
-    )
-
-
 def cancel(state: Open, reason: str, now: datetime) -> Decision[Cancelled]:
     """Cancel a deal that is not yet committing.
 
-    For a discarded draft, a revoked key or mandate, or a disabled template.
+    For a deadline that passed, a discarded draft, a revoked key or mandate, or
+    a disabled template.
     """
     signatures = () if isinstance(state, Draft) else state.signatures
     return Decision(Cancelled(state.deal, signatures, reason, now))

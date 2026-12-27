@@ -70,6 +70,7 @@ def simulate(
         from sqlalchemy.exc import ArgumentError, OperationalError
         import yaml
 
+        from barter.connector.errors import ConnectorError
         from barter.simulation import runs, scenario
 
     def stop(*_: object) -> None:
@@ -85,10 +86,7 @@ def simulate(
             for path, _, value in (each.partition("=") for each in change)
         }
         content = scenario.change(scenario.read(file), values)
-        first, _, last = seeds.partition("-")
-        planned = runs.plan(
-            file.stem, content, range(int(first), int(last or first) + 1), case
-        )
+        planned = runs.plan(file.stem, content, _numbers(seeds), case)
         runs.administer(server, "SELECT 1")
         options = runs.Options(server, output, telemetry_url, keep)
         failed = 0
@@ -101,11 +99,22 @@ def simulate(
             f"Not possible: cannot use this Postgres server. {reason}", err=True
         )
         raise typer.Exit(1) from error
-    except ValueError as error:
+    except (ValueError, ConnectorError, yaml.YAMLError) as error:
         typer.echo(f"Not possible: {error}", err=True)
         raise typer.Exit(1) from error
     if failed:
         raise typer.Exit(1)
+
+
+def _numbers(seeds: str) -> range:
+    first, _, last = seeds.partition("-")
+    try:
+        found = range(int(first), int(last or first) + 1)
+    except ValueError:
+        found = range(0)
+    if not found:
+        raise ValueError(f"--seeds is a number or two, as 1-5, and not {seeds}")
+    return found
 
 
 def _show(result: "Result") -> None:
@@ -151,7 +160,7 @@ def try_template(
     sys.path.insert(0, str(Path.cwd()))
     try:
         examples = checker.find_examples(example)
-    except (ImportError, ValueError) as error:
+    except (ImportError, TypeError, ValueError) as error:
         typer.echo(f"Not possible: {error}", err=True)
         raise typer.Exit(1) from error
     failed = 0

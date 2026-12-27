@@ -5,6 +5,14 @@ receivers:
     protocols:
       http:
         endpoint: 0.0.0.0:4318
+  host_metrics:
+    collection_interval: 1m
+    scrapers:
+      filesystem:
+        include_virtual_filesystems: true # Without it, no mounted folder counts.
+        include_mount_points: { mount_points: [/database], match_type: strict }
+        metrics:
+          system.filesystem.utilization: { enabled: true }
 processors:
   memory_limiter:
     check_interval: 1s
@@ -19,7 +27,7 @@ exporters:
 service:
   pipelines:
     metrics:
-      receivers: [otlp]
+      receivers: [otlp, host_metrics]
       processors: [memory_limiter]
       exporters: [prometheus]
     traces:

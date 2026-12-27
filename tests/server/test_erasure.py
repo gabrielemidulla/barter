@@ -232,6 +232,25 @@ def test_personal_data_goes_by_itself(
     assert shop.atlas.state(ordinary) == "committed"
 
 
+def test_what_someone_still_needs_is_looked_at_every_day(
+    shop: Shop, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("barter.core.template.has_personal_data", bool)
+    cancelled = shop.world.accepted(shop.atlas, shop.nova)
+    helpers.ok(shop.atlas.withdraw(cancelled))
+    exchange, clock = shop.world.exchange, shop.world.clock
+
+    def needed(*_: object) -> None:
+        raise ProblemError(409, "still-needed", "Something is in its escrow.")
+
+    clock.advance(MONTH)
+    with monkeypatch.context() as patch:
+        patch.setattr(erasure, "_needed_until", needed)
+        assert erasure.erase_due(exchange) == 0
+    clock.advance(timedelta(days=1))
+    assert erasure.erase_due(exchange) == 1
+
+
 def test_an_owner_is_forgotten(shop: Shop) -> None:
     deal = _done(shop)
     exchange, owner = shop.world.exchange, shop.nova.owner

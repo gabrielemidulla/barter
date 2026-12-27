@@ -1,0 +1,61 @@
+/* The yellow of the logo marks where you are. Links keep the text's colour. */
+[data-md-color-scheme] {
+  --md-accent-fg-color: #b77f00;
+  --md-accent-fg-color--transparent: #ffc93333;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-accent-fg-color: #ffc933;
+}
+
+[data-md-color-scheme][data-md-color-primary] {
+  --md-typeset-a-color: var(--md-default-fg-color);
+}
+
+.md-typeset a:not(.md-button, .headerlink) {
+  text-decoration-color: #ffc933;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 3px;
+}
+
+.md-typeset .md-button--primary,
+.md-typeset .md-button--primary:is(:focus, :hover) {
+  color: #1c1b22;
+  background-color: #ffc933;
+}
+
+.md-typeset .hero {
+  margin: 2rem 0 2.5rem;
+  text-align: center;
+}
+
+.md-typeset .hero h1 {
+  margin: 0.5rem 0;
+  font-size: 2.6rem;
+  font-weight: 700;
+  color: inherit;
+}
+
+.md-typeset .hero p {
+  font-size: 1.05rem;
+}
+
+.md-typeset img[src*="images/"]:not(.logo) {
+  display: block;
+  width: 100%;
+  margin: 1.5rem auto;
+}
+
+.md-typeset .hero .headerlink {
+  display: none;
+}
+
+@media (min-width: 40em) {
+  .md-typeset .hero ~ .grid {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.md-typeset td:first-child code {
+  white-space: nowrap;
+}

@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 import logging
 from pathlib import Path
+import shutil
 import subprocess
 import threading
 
@@ -46,7 +47,12 @@ def watch(folder: Path, command: Sequence[str]) -> None:
     """Runs the command whenever there is news.
 
     If there is no command, only says so.
+
+    Raises:
+        ConnectorError: There is no such program.
     """
+    if command and shutil.which(command[0]) is None:
+        raise ConnectorError(f"There is no program called {command[0]}.")
 
     def wake(summary: str) -> bool:
         print(summary, flush=True)

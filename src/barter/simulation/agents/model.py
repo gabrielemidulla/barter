@@ -7,8 +7,8 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, override
 
-from pydantic_ai import Agent, Tool
-from pydantic_ai.exceptions import ToolFailed, UsageLimitExceeded
+from pydantic_ai import Agent, Tool, capture_run_messages
+from pydantic_ai.exceptions import ToolFailed, UsageLimitExceeded, UserError
 from pydantic_ai.messages import (
     ModelMessage,
     TextPart,
@@ -17,7 +17,7 @@ from pydantic_ai.messages import (
 )
 from pydantic_ai.models import Model
 from pydantic_ai.settings import ModelSettings
-from pydantic_ai.usage import UsageLimits
+from pydantic_ai.usage import RunUsage, UsageLimits
 
 from barter.connector.toolbox import Toolbox
 from barter.simulation.agents import tasks
@@ -67,25 +67,31 @@ class ModelAgent(TaskAgent):
             # The tools and the conversation so far are the same every time.
             model_settings=ModelSettings(cache=True),
         )
-        try:
-            result = agent.run_sync(
-                message,
-                message_history=self._history,
-                usage_limits=UsageLimits(request_limit=self.most_requests),
-            )
-        except UsageLimitExceeded as error:
-            me.numbers["stopped"] += 1
-            me.story.append(f"Stopped: {error}")
-            return
-        self._history = result.all_messages()
-        usage = result.usage
+        usage, stopped = RunUsage(), ""
+        with capture_run_messages() as messages:
+            try:
+                agent.run_sync(
+                    message,
+                    message_history=self._history,
+                    usage=usage,
+                    usage_limits=UsageLimits(request_limit=self.most_requests),
+                )
+            except UsageLimitExceeded as error:
+                stopped = f"Stopped: {error}"
+            except UserError as error:  # Such as a missing key.
+                raise ValueError(f"cannot use {self.model}: {error}") from error
+        new = messages[len(self._history) :]
+        self._history = list(messages)
         me.numbers["input-tokens"] += usage.input_tokens
         me.numbers["cached-tokens"] += usage.cache_read_tokens
         me.numbers["output-tokens"] += usage.output_tokens
         if usage.cost is not None:
             me.numbers["dollars"] += float(usage.cost)
-        for each in result.new_messages():
+        for each in new:
             _write_down(me, each)
+        if stopped:
+            me.numbers["stopped"] += 1
+            me.story.append(stopped)
 
 
 def _call(toolbox: Toolbox, name: str, **arguments: Any) -> str:

@@ -93,6 +93,26 @@ def test_cases_and_values_become_scenarios() -> None:
         ({"agents.idle.limits": ["x@nobody:1:1"]}, "nobody is called nobody"),
         ({"agents.idle.has": {"x@idle": 1}}, "can only start with"),
         ({"templates": ["unheard-of"]}, "not installed: unheard-of"),
+        ({"services": {"payments": {"fail": 50}}}, "less than or equal to 1"),
+        (
+            {"services": {"payments": {"fail": 0.6, "lose-call": 0.6}}},
+            "more than 1",
+        ),
+        (
+            {
+                "agents.idle.policy": f"{__name__}:Buyer",
+                "agents.idle.settings": {"model": "x", "modell": "y"},
+            },
+            "has no setting modell",
+        ),
+        ({"agents.idle.settings": {"x": 1}}, "cannot create the policy"),
+        (
+            {
+                "agents.idle.count": 2,
+                "agents.idle-1": {"policy": f"{__name__}:Idle"},
+            },
+            "two agents are called idle-1",
+        ),
     ],
 )
 def test_mistakes_in_a_file(
@@ -107,6 +127,11 @@ def test_what_was_expected(postgres: str) -> None:
     [result] = run(postgres, content)
     assert result.numbers["idle.sensor"] == 5
     assert result.problems == ("idle.sensor is 5 and not from 6 to 7",)
+
+
+def test_an_expectation_that_nothing_measures(postgres: str) -> None:
+    [result] = run(postgres, SMALL | {"expect": {"idel.sensor": 0}})
+    assert result.problems == ("nothing measures idel.sensor",)
 
 
 def test_the_trading_example(postgres: str) -> None:
@@ -171,6 +196,15 @@ def test_a_model_uses_the_tools(postgres: str) -> None:
     assert "What do we have?" in story
     assert "sensor" in story
     assert "We have five sensors." in story
+
+
+def test_a_model_that_never_stops_is_still_counted(postgres: str) -> None:
+    settings = {"model": "pretend", "tasks": {0: "Go on."}, "most_requests": 1}
+    result, simulation = one_agent(postgres, f"{__name__}:Buyer", settings)
+    assert result.numbers["buyer.stopped"] == 1
+    assert result.numbers["buyer.input-tokens"] > 0
+    assert result.numbers["buyer.calls"] == 1
+    assert "Stopped:" in simulation.participants[0].story[-1]
 
 
 PROGRAM = """

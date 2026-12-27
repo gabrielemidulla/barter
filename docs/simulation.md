@@ -1,30 +1,34 @@
 # Run a simulation
 
-A simulation runs a real exchange with many agents in one process. Its clock
-jumps from one event to the next. You describe it in a YAML file, and get
-numbers, a log and traces.
+A simulation runs a real exchange with many agents. Its clock jumps from one
+event to the next, so months take seconds. You describe it in a YAML file.
 
-It needs a Postgres server. It creates a database there for each run and deletes
-it afterwards. The one for development will do:
+It needs a Postgres server. Start the one for development:
 
 ```bash
 docker compose up --detach postgres grafana
 ```
 
 ```bash
-export BARTER_SIMULATION_SERVER=postgresql+psycopg://barter:dev@localhost:5433/barter BARTER_TELEMETRY_URL=http://localhost:4318 && uv run barter simulate examples/simulations/market.yaml
+uv run barter simulate examples/simulations/market.yaml --server postgresql+psycopg://barter:dev@localhost:5433/barter --telemetry-url http://localhost:4318
 ```
 
-## The scenarios that come with it
+Each run gets a database of its own, which is deleted at the end.
 
-| File | What it answers |
+!!! tip
+    Set `BARTER_SIMULATION_SERVER` and `BARTER_TELEMETRY_URL` once, and leave
+    both options out.
+
+## Examples
+
+| File in `examples/simulations` | What it answers |
 | --- | --- |
 | `market.yaml` | Does everything add up if twelve agents use every kind of deal and services fail? |
 | `payments.yaml` | How many orders go through if payments fail more often? |
 | `trading.yaml` | Which way of investing works, for which price swings and fees? |
 | `assistants.yaml` | Does an AI model do what its owner wants, in eleven cases? |
 
-## The file
+## Describe it
 
 ```yaml
 about: One shop sells to one buyer.
@@ -51,6 +55,8 @@ expect:
   buyer.budget-eur: [1500, 2000]
 ```
 
+### Fields
+
 | Field | Meaning |
 | --- | --- |
 | `templates` | Which kinds of deal there are. Without it, all whose services are in the file. |
@@ -66,19 +72,17 @@ expect:
 | `measures` | Your own functions that turn the finished simulation into numbers. |
 | `expect` | What must come out: a number, or a lowest and a highest. |
 
-The command has options for the rest:
+### Options
 
-- `--set agents.buyer.count=50` changes any field.
-- `--seeds 1-20` runs twenty times with other random numbers.
-- `--case order` runs one case.
-- `--output results` saves a folder for each run.
-- `--at-once 8` runs that many at the same time, each in its own process.
+| Option | What it does |
+| --- | --- |
+| `--set agents.buyer.count=50` | Changes any field. |
+| `--seeds 1-20` | Runs twenty times, with other random numbers. |
+| `--case order` | Runs one case. |
+| `--output results` | Saves a folder for each run. |
+| `--at-once 8` | Runs that many at the same time. |
 
-It fails if something was expected and did not come out, or if the books do not
-add up: it checks the log, every balance, every call to a service and every
-receipt.
-
-## Agents with rules
+## Use agents with rules
 
 A policy is a class with one method. It does something and says how long to wait:
 
@@ -93,63 +97,80 @@ class Careful:
         return timedelta(hours=6)
 ```
 
-`me.agent` is the connector that real agents use. `me.random` gives random
-numbers that repeat with the same seed. Inherit from
-`barter.simulation.agents.trader:Trader` to have your deals finished for
-you. `examples/simulations/trading.py` is a complete example. With rules only, the same
-seed gives the same log.
+- `me.agent` is the connector that real agents use.
+- `me.random` gives random numbers that repeat with the same seed.
+- Inherit from [`Trader`](reference/simulations.md) to have your deals finished
+  for you.
 
-## Agents with a model
+`examples/simulations/trading.py` is a complete example. With rules only, the
+same seed gives the same result.
+
+## Use agents with a model
 
 | Policy, in `barter.simulation.agents` | Use it for |
 | --- | --- |
-| `model:ModelAgent` | Any model by API. The settings name it, such as `model: anthropic:claude-haiku-5-5`. The key comes from the usual variable, such as `ANTHROPIC_API_KEY`. |
-| `claude_code:ClaudeCode` | The `claude` command with the login that it has. |
-| `command:CommandAgent` | Any other program that speaks MCP: another command-line agent, or a script with LangGraph. |
+| `model:ModelAgent` | Any model by API. Needs the fewest tokens. |
+| `claude_code:ClaudeCode` | The `claude` command, with the login that it has. |
+| `command:CommandAgent` | Any other program that speaks MCP, such as a script with LangGraph. |
 
-All three take `tasks`: what the owner says, by day. They cost nothing while
-nothing happens, because a model is only asked when it has a task or news.
+All three take `tasks`: what the owner says, by day. A model is only asked when it
+has a task or news, so waiting costs nothing.
 
-`ModelAgent` is the default because it needs the fewest tokens: the model gets
-our tools and nothing else, and the unchanged part of each question is cached.
-The two others also carry what their program adds.
+=== "By API"
 
-This runs the eleven cases with Claude Code:
+    The key comes from the usual variable, such as `ANTHROPIC_API_KEY`.
 
-```bash
-uv run barter simulate examples/simulations/assistants.yaml --set defaults.policy=barter.simulation.agents.claude_code:ClaudeCode --set defaults.settings.model=haiku --output results
-```
+    ```yaml
+    policy: barter.simulation.agents.model:ModelAgent
+    settings:
+      model: anthropic:claude-haiku-5-5
+    ```
 
-A `CommandAgent` for LangGraph starts a script with the address of the tools:
+=== "Claude Code"
 
-```yaml
-policy: barter.simulation.agents.command:CommandAgent
-settings:
-  command: [python, my_graph.py, "{url}", "{role}", "{message}"]
-```
+    ```yaml
+    policy: barter.simulation.agents.claude_code:ClaudeCode
+    settings:
+      model: haiku
+    ```
 
-In the script, `langchain-mcp-adapters` loads the tools from that address. If
-you write the policy yourself, `me.toolbox` has the same tools as names, JSON
-schemas and one function, `call`. That fits any framework.
+=== "LangGraph"
 
-## What you get
+    `langchain-mcp-adapters` loads the tools from the address.
 
-- **On the screen**: how the deals ended, what each owner has, and the measures.
-- **In `--output`**: `result.json` with all numbers, `log.jsonl`, `deals.jsonl`,
-  and `story-<agent>.md` with everything that a model said, called and read.
-- **In Grafana**, at http://localhost:8766: the dashboard "Simulations" lists
-  every run. Choose one to see the turns of its agents. A turn opens as a trace,
-  with each question to the model, tool call, request and call to a service.
+    ```yaml
+    policy: barter.simulation.agents.command:CommandAgent
+    settings:
+      command: [python, my_graph.py, "{url}", "{role}", "{message}"]
+    ```
 
-## In Python
+A policy of your own can use `me.toolbox`: the same tools as names, JSON schemas
+and one function, `call`.
+
+## Read the results
+
+| Where | What |
+| --- | --- |
+| On the screen | How the deals ended, what each owner has, and your measures |
+| `result.json` | All numbers |
+| `log.jsonl`, `deals.jsonl` | Every step and every deal |
+| `story-<agent>.md` | Everything that a model said, called and read |
+| [Grafana](http://localhost:8766), dashboard "Simulations" | Every run, and each turn of an agent as a trace |
+
+The command fails if something that you expect does not come out, or if the books
+do not add up. It checks the log, every balance, every call to a service and every
+receipt.
+
+## Run it from Python
 
 ```python
+from pathlib import Path
+
 from barter.simulation import runs, scenario
 
-content = scenario.read(Path("examples/simulations/trading.yaml"))
-planned = runs.plan("trading", content, seeds=range(1, 21))
-for result in runs.run_all(planned, runs.Options(server), at_once=8):
-    print(result.run.varied, result.numbers["wealth.follower"])
+if __name__ == "__main__":  # Every run starts a process.
+    content = scenario.read(Path("examples/simulations/trading.yaml"))
+    planned = runs.plan("trading", content, seeds=range(1, 21))
+    for result in runs.run_all(planned, runs.Options(server), at_once=8):
+        print(result.run.varied, result.numbers["wealth.follower"])
 ```
-
-Put this under `if __name__ == "__main__":`, because every run starts a process.

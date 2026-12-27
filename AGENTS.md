@@ -43,7 +43,7 @@ imported by name**. Pydantic, SQLAlchemy and FastAPI are used that way, and
 
 Plain English, short sentences, one word for one thing. Many readers are not
 native speakers. Every sentence tells the reader something to do or to know. If
-nothing is lost without it, delete it. No praise, no images, no slogans.
+nothing is lost without it, delete it. No praise, no metaphors, no slogans.
 
 | Word | Meaning |
 | --- | --- |
@@ -73,9 +73,15 @@ nothing is lost without it, delete it. No praise, no images, no slogans.
 In `server`, `api` and `worker` use `operations`, which use `storage`.
 import-linter checks all of this.
 
+To read the code, start with `core/states.py`, `core/transitions.py` and
+`templates/purchase_order.py`. Then follow one request:
+`server/operations/agreements.py`, `server/storage/decisions.py`,
+`server/worker/loop.py`.
+
 `tests` has the same folders. A scenario goes into `examples/simulations`,
-with its code in a file of the same name. What only a developer's machine needs goes into
-`infra/development`, what real machines need into `infra/production`. We use Docker Compose, and no Kubernetes.
+with its code in a file of the same name. What only a developer's machine needs
+goes into `infra/development`, what real machines need into `infra/production`. We
+use Docker Compose, and no Kubernetes.
 
 Settings go into YAML: `exchange.yaml` for the exchange, a scenario for a
 simulation. Only what differs between machines is an environment variable. A

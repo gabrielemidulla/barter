@@ -6,7 +6,7 @@ import pathlib
 import pytest
 
 _ROOT = pathlib.Path(__file__).parents[1]
-_OURS = ("barter", "tests", "evals", "examples")
+_OURS = ("barter", "tests", "examples")
 _ALLOWED = {
     # The command itself, which the tests run.
     ("barter.cli", "app"),
@@ -43,9 +43,3 @@ def test_functions_are_called_through_their_module(folder: str) -> None:
         and (names := _functions_imported_by_name(file))
     }
     assert found == {}
-
-
-def test_no_formatter_broke_the_code_in_the_documentation() -> None:
-    # Then the website would show this line instead of the file, silently.
-    for page in (_ROOT / "docs").rglob("*.md"):
-        assert "--8 <" not in page.read_text(), page

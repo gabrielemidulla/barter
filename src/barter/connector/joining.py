@@ -1,6 +1,7 @@
 """How an agent gets its keys, and later new ones."""
 
 from collections.abc import Callable
+from contextlib import suppress
 import time
 
 import httpx2
@@ -8,7 +9,11 @@ import httpx2
 from barter.connector import login
 from barter.connector.agent_folder import AgentFolder, Known
 from barter.connector.client import Client
-from barter.connector.errors import ConnectorError, ExchangeError
+from barter.connector.errors import (
+    ConnectorError,
+    ExchangeError,
+    UnreachableError,
+)
 from barter.connector.login import Login
 from barter.protocol import changes, key_claims
 from barter.protocol.api import AgentInfo, Label, ReplaceKey, RequestJoin
@@ -65,8 +70,8 @@ def join(
             f" {key.public.id}\n\nWaiting..."
         )
         me = _wait_for_owner(client, wait_seconds)
-    home.signing_key()  # Says what to do if it was lost.
     home.remember(known.model_copy(update={"agent": me}))
+    home.signing_key()  # Says what to do if it was lost.
     return me
 
 
@@ -116,9 +121,10 @@ def _wait_for_owner(client: Client, seconds: float) -> AgentInfo:
     deadline = time.monotonic() + seconds
     while time.monotonic() < deadline:
         time.sleep(min(_ASK_EVERY, seconds))
-        me = _me(client)
-        if me is not None:
-            return me
+        with suppress(UnreachableError):  # Maybe only for a moment.
+            me = _me(client)
+            if me is not None:
+                return me
     raise ConnectorError(
         "Nobody added this agent in time. Run the same command for a new code."
     )
@@ -187,6 +193,8 @@ def replace_lost_key(
         except ExchangeError as error:
             if error.problem != "wrong-signature":
                 raise
+        except UnreachableError:
+            pass  # Maybe only for a moment.
         else:
             home.use_next_signing_key()
             return new.public.id

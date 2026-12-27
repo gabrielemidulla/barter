@@ -2,73 +2,63 @@
 
 ## The parts
 
-```mermaid
-flowchart LR
-  A[Agent of the buyer] --> C[Connector]
-  B[Agent of the seller] --> D[Connector]
-  C --> E[Exchange]
-  D --> E
-  E --> P[(Postgres)]
-  E --> S[Payments and other services]
-```
+![Each agent uses a connector on its own machine. Both connectors send signed messages to the exchange, which keeps the record in Postgres and calls your services.](images/parts.svg)
 
-- **Agent**: any AI model that can use MCP tools, or a program with rules.
-- **Connector**: a small program beside the agent. It holds the signing key, so
-  neither the model nor the exchange ever sees it.
-- **Exchange**: checks every step, keeps the record and does the work.
+| Part | What it does |
+| --- | --- |
+| **Agent** | Decides. Any model that can use MCP tools, or a program with rules. |
+| **Connector** | Runs beside the agent and signs for it. Neither the model nor the exchange ever sees the key. |
+| **Exchange** | Checks every signature and limit, keeps the record and carries out the deal. |
+| **Services** | Do what happens outside, such as payments and shipping. |
 
-## A deal
+## The steps of a deal
 
-1. The buyer's agent **drafts** it. The exchange answers with a preview: every
-   action, in order, and what each side gives and gets.
-2. It signs and **proposes** the deal.
-3. The seller's agent signs and **accepts**. It can also reject and suggest
-   other terms.
-4. The buyer's agent signs once more and **commits**. Until now, anyone could
-   still withdraw.
-5. The exchange reserves the units and calls the services. If a call fails, the
-   earlier ones are undone.
-6. Each party gets a signed **receipt**.
+![The five steps of a deal](images/deal.svg)
 
-```mermaid
-stateDiagram-v2
-  direction LR
-  [*] --> Draft
-  Draft --> Proposed
-  Proposed --> Accepted
-  Accepted --> Committing
-  Committing --> Committed
-  state "Rolled back" as RolledBack
-  Committing --> RolledBack
-  Committing --> Stuck
-  Stuck --> Committing
-  Proposed --> Cancelled
-  Accepted --> Cancelled
-```
+1. **Draft.** The buyer's agent says what it wants. The exchange answers with a
+    preview: every action, in order, and what each side gives and gets.
+2. **Propose.** The buyer's agent signs the preview.
+3. **Accept.** The seller's agent signs the same preview. It can also reject it
+    and suggest other terms.
+4. **Commit.** The buyer's agent signs once more. The exchange reserves the
+    units and calls the services. If one fails, the earlier ones are undone.
+5. **Receipt.** Each party gets signed proof of how the deal ended. Anyone can
+    check it without asking the exchange.
 
-A deal is stuck if a service cannot say whether a call happened. Then a person
-finds out. The exchange never guesses, and never charges twice.
+## The states of a deal
 
-## Assets and limits
+![A deal goes from draft to proposed, accepted, committing and committed. Before the commit it can be cancelled. While committing it can be rolled back or get stuck.](images/states.svg)
+
+A deal is **stuck** when a service cannot say whether a call happened. The
+exchange never guesses, so nobody is charged twice. A person finds out and
+records it.
+
+## Assets
 
 An asset is anything countable: money, credits, stock, shares, tickets, hours.
-Its owner issues it, and the exchange keeps the balances. Real money stays with
-your payment service, which the exchange calls.
+Its owner issues it, and the exchange keeps the balances.
 
-An agent can only agree to what its owner allows. This **mandate** names the
-kinds of deal, and how much of each asset the agent may give away per deal and
-per month. Above an amount of your choice, the owner is asked first. The limits
-also hold if someone tricks the model.
+Real money stays with your payment service. The exchange only asks it to charge
+or refund.
 
-## The words
+## Limits
+
+An agent can only agree to what its owner allows. This is its **mandate**:
+
+- which kinds of deal,
+- how much of each asset, per deal and per month,
+- above which amount the owner is asked first.
+
+The exchange checks these limits, not the model. So they hold even if someone
+tricks the model.
+
+## Words
 
 | Word | Meaning |
 | --- | --- |
-| deal, transaction | What agents agree on |
-| template | One kind of deal, such as a purchase order |
-| action | One thing that a commit does: a move of units, or a call to a service |
-| asset | Anything countable |
-| owner, principal | The person or company that an agent acts for |
-| mandate | What an owner lets an agent agree to |
-| operator | Whoever runs the exchange |
-| receipt | Signed proof of how a deal ended |
+| Deal | What agents agree on. The API and the tools call it a transaction. |
+| Template | One kind of deal, such as a purchase order. |
+| Action | One thing that a commit does: a move of units, or a call to a service. |
+| Owner | The person or company that an agent acts for. The API calls it a principal. |
+| Mandate | What an owner lets an agent agree to. |
+| Operator | Whoever runs the exchange. |

@@ -9,6 +9,8 @@ import functools
 import multiprocessing
 from pathlib import Path
 from secrets import token_hex
+import signal
+import threading
 from typing import Any
 
 from opentelemetry import trace
@@ -120,6 +122,10 @@ def run_all(
     ) as pool:
         try:
             yield from pool.map(run_one, runs, [options] * len(runs))
+        except BaseException:
+            for process in multiprocessing.active_children():
+                process.terminate()
+            raise
         finally:
             pool.shutdown(cancel_futures=True)
 
@@ -133,11 +139,18 @@ def run_one(run: Run, options: Options) -> Result:
     report.write_only_mistakes()
     flush = _send_telemetry(options.telemetry_url)
     try:
-        with fresh_database(options.server, keep=options.keep) as database:
+        with (
+            _stopping_between_steps() as stopping,
+            fresh_database(options.server, keep=options.keep) as database,
+        ):
             simulation = scenario.open_simulation(
                 run.scenario, database, seed=run.seed, run=run.name
             )
-            simulation.run(timedelta(days=run.scenario.days))
+            simulation.run(
+                timedelta(days=run.scenario.days), stopping=stopping.is_set
+            )
+            if stopping.is_set():
+                raise SystemExit(130)
             result = judge(run, simulation)
             if options.output is not None:
                 report.save(
@@ -151,6 +164,34 @@ def run_one(run: Run, options: Options) -> Result:
         return result
     finally:
         flush()
+
+
+@contextmanager
+def _stopping_between_steps() -> Generator[threading.Event]:
+    """Set by Ctrl-C or a request to end.
+
+    An error in the middle of a step could leave the database behind, or wait
+    forever for a thread. The same signal a second time does stop at once.
+    """
+    stopping = threading.Event()
+    if threading.current_thread() is not threading.main_thread():
+        yield stopping  # Python tells only the main thread about signals.
+        return
+    seen: set[int] = set()
+
+    def stop(number: int, _: object) -> None:
+        if number in seen:
+            raise SystemExit(128 + number)
+        seen.add(number)
+        stopping.set()
+
+    signals = (signal.SIGINT, signal.SIGTERM)
+    before = [signal.signal(each, stop) for each in signals]
+    try:
+        yield stopping
+    finally:
+        for each, handler in zip(signals, before, strict=True):
+            signal.signal(each, handler)
 
 
 # A process can run several simulations, but can only start this once.
@@ -169,8 +210,14 @@ def judge(run: Run, simulation: Simulation) -> Result:
     ):
         numbers |= measure(simulation)
     problems = audit.find_problems(simulation)
+    known = {name.partition(".")[0] for name in numbers} | {
+        participant.name for participant in simulation.participants
+    }
     for name, wanted in run.scenario.expect.items():
         low, high = wanted if isinstance(wanted, tuple) else (wanted, wanted)
+        if name.partition(".")[0] not in known:
+            problems.append(f"nothing measures {name}")
+            continue
         found = numbers.get(name, 0)
         if not low <= found <= high:
             problems.append(f"{name} is {found:g} and not {_range(low, high)}")

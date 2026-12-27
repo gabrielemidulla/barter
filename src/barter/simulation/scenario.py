@@ -6,7 +6,7 @@ docs/simulation.md explains every field.
 
 from collections.abc import Iterator
 import copy
-from dataclasses import is_dataclass
+from dataclasses import fields, is_dataclass
 from datetime import timedelta
 import importlib
 import itertools
@@ -15,6 +15,7 @@ import sys
 from typing import Annotated, Any
 
 from pydantic import (
+    AfterValidator,
     BaseModel,
     BeforeValidator,
     ConfigDict,
@@ -39,6 +40,18 @@ from barter.simulation.fake_services import Fault
 
 _YEARS = 3650
 """How many days a mandate lasts, which is longer than any simulation."""
+
+
+def _at_most_one(faults: dict[Fault, float]) -> dict[Fault, float]:
+    if sum(faults.values()) > 1:
+        raise ValueError("the faults of a service add up to more than 1")
+    return faults
+
+
+type _Faults = Annotated[
+    dict[Fault, Annotated[float, Field(ge=0, le=1)]],
+    AfterValidator(_at_most_one),
+]
 
 
 class _Part(BaseModel):
@@ -94,7 +107,7 @@ class Scenario(_Part):
     days: float = Field(gt=0, le=_YEARS)
     agents: dict[str, AgentGroup]
     templates: tuple[str, ...] = ()
-    services: dict[ServiceName, dict[Fault, float]] = Field(
+    services: dict[ServiceName, _Faults] = Field(
         default_factory=dict[ServiceName, dict[Fault, float]]
     )
     world: dict[str, Any] = Field(default_factory=dict[str, Any])
@@ -143,7 +156,9 @@ def variants(
     """
     fixed = dict(content)
     any_fields = TypeAdapter(dict[str, dict[str, Any]])
-    defaults = fixed.pop("defaults", {})
+    defaults = TypeAdapter(dict[str, Any]).validate_python(
+        fixed.pop("defaults", {})
+    )
     cases = any_fields.validate_python(fixed.pop("cases", {"": {}}))
     vary = TypeAdapter(dict[str, list[Any]]).validate_python(
         fixed.pop("vary", {})
@@ -210,7 +225,7 @@ def open_simulation(
     )
     joined = [
         (_join(simulation, name, group), group)
-        for name, group in _agents(scenario)
+        for name, group in _agents(scenario).items()
     ]
     owners = {each.name: each.principal for each, _ in joined}
     owners["operator"] = OPERATOR
@@ -241,25 +256,44 @@ def open_simulation(
     return simulation
 
 
-def _agents(scenario: Scenario) -> Iterator[tuple[str, AgentGroup]]:
-    for name, group in scenario.agents.items():
-        if group.count == 1:
-            yield name, group
-        else:
-            for number in range(1, group.count + 1):
-                yield f"{name}-{number}", group
+def _agents(scenario: Scenario) -> dict[str, AgentGroup]:
+    found: dict[str, AgentGroup] = {}
+    for group_name, group in scenario.agents.items():
+        numbers = range(1, group.count + 1)
+        for name in (
+            [group_name]
+            if group.count == 1
+            else [f"{group_name}-{number}" for number in numbers]
+        ):
+            if name in found:
+                raise ValueError(f"two agents are called {name}")
+            found[name] = group
+    return found
 
 
 def _join(simulation: Simulation, name: str, group: AgentGroup) -> Participant:
-    kind: Any = load(group.policy)
-    policy: Policy = (
-        TypeAdapter[Any](kind).validate_python(group.settings)
-        if bool(is_dataclass(kind))
-        else kind(**group.settings)
-    )
+    policy = _policy(name, group)
     return simulation.add(
         name, policy, listed=group.listed, approves=group.approves
     )
+
+
+def _policy(name: str, group: AgentGroup) -> Policy:
+    kind: Any = load(group.policy)
+    try:
+        if not bool(is_dataclass(kind)):  # `bool`, so that the type stays Any.
+            return kind(**group.settings)
+        known = {each.name for each in fields(kind) if each.init}
+        # Pydantic would ignore these, and the agent would act differently.
+        if unknown := group.settings.keys() - known:
+            raise ValueError(
+                f"{group.policy} has no setting {', '.join(sorted(unknown))}"
+            )
+        return TypeAdapter[Any](kind).validate_python(group.settings)
+    except TypeError as error:
+        raise ValueError(
+            f"cannot create the policy of {name}: {error}"
+        ) from error
 
 
 def _full_limit(text: str, owners: dict[str, PrincipalId]) -> str:

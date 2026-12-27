@@ -3,7 +3,7 @@
 #   API       http://localhost:8000/docs
 #   Login     http://localhost:8765
 #   Grafana   http://localhost:8766
-name: barter
+name: barter-dev
 
 x-exchange: &exchange
   image: barter:dev
@@ -89,7 +89,7 @@ services:
       migrate: { condition: service_completed_successfully }
 
   auth:
-    image: quay.io/keycloak/keycloak:26.4
+    image: quay.io/keycloak/keycloak:26.8.4
     command: [start-dev, --import-realm]
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin

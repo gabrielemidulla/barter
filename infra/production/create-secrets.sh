@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 mkdir -p secrets/services
 
 for name in database_owner_password database_api_password database_copier_password grafana_password; do
-    [ -e "secrets/$name" ] || openssl rand -hex 32 >"secrets/$name"
+    [ -s "secrets/$name" ] || openssl rand -hex 32 >"secrets/$name"
 done
 if [ ! -e secrets/database_key ]; then
     openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 3650 \

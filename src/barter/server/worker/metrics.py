@@ -1,6 +1,6 @@
 """The numbers that alerts are made of.
 
-`deploy/monitoring/alerts.yaml` says when to wake someone.
+`infra/production/monitoring/alerts.yaml` says when to wake someone.
 """
 
 from datetime import timedelta

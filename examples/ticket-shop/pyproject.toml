@@ -12,9 +12,11 @@ event-ticket = "ticket_shop.event_ticket:EventTicket"
 dev = ["pytest", "barter[simulation]"]
 
 [tool.uv.sources]
-# In a project of your own, name a version instead of this folder:
-# barter = { git = "https://github.com/gabrielemidulla/barter", tag = "v0.1.0" }
+# Delete these two lines in a project of your own. Then it comes from PyPI.
 barter = { path = "../..", editable = true }
+
+[tool.pytest]
+testpaths = ["tests"]
 
 [build-system]
 requires = ["hatchling"]

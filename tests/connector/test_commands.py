@@ -114,12 +114,18 @@ def test_a_mandate_from_the_command_line_works(
         ["revoke", "nobody", "--key"],
         ["add-stock-system", "x"],
         ["approve", "--exchange", "http://exchange.example"],
+        ["join", "--name", "x", "--home", __file__],
+        ["watch", "--home", "unused", "--", "no-such-program"],
+        ["create-key", __file__],
     ],
 )
 def test_mistakes_are_explained_and_open_nothing(
     command: list[str], opened: list[str]
 ) -> None:
-    where = [] if "--exchange" in command else AT
+    owners = {"give-mandate", "issue", "revoke", "add-stock-system"}
+    where = AT if command[0] in owners else []
+    if command[0] == "join":
+        where = AT[-1:]
     result = CliRunner().invoke(app, [*command, *where])
     assert result.exit_code == 1
     assert result.output.startswith("Not possible:")

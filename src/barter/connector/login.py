@@ -56,7 +56,11 @@ def check_address(url: str) -> str:
 
     Otherwise anyone on the way could read along.
     """
-    parts = urlsplit(url)
+    try:
+        parts = urlsplit(url)
+        _ = parts.port  # Only checked once someone reads it.
+    except ValueError as error:
+        raise ConnectorError(f"This is not a usable address: {url}") from error
     if (
         parts.hostname is None
         or parts.username is not None
@@ -238,11 +242,14 @@ def _send(
     http: httpx2.Client, method: str, url: str, **more: Any
 ) -> httpx2.Response:
     try:
-        return http.request(method, url, **more)
+        answer = http.request(method, url, **more)
     except httpx2.HTTPError as error:
         raise UnreachableError(
             "The login provider cannot be reached. Try again later."
         ) from error
+    if answer.status_code in {408, 429}:
+        raise UnreachableError("The login provider is busy. Try again later.")
+    return answer
 
 
 def _read[T: BaseModel](answer: httpx2.Response, kind: type[T]) -> T:

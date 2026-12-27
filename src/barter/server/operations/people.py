@@ -24,7 +24,13 @@ from barter.protocol.api import (
     RequestJoin,
 )
 from barter.protocol.changes import AddAgent, ReplaceLostKey
-from barter.protocol.ids import AgentId, KeyId, MandateId, PrincipalId
+from barter.protocol.ids import (
+    AgentId,
+    KeyId,
+    MandateId,
+    PrincipalId,
+    TransactionId,
+)
 from barter.protocol.key_claims import KeyClaim
 from barter.protocol.keys import InvalidSignatureError, PublicKey, Token
 from barter.server import errors
@@ -363,18 +369,22 @@ def finish_revoking(exchange: Exchange, agent: AgentId) -> None:
     """
     if exchange.database.run(recovery_mode.mode) is not recovery_mode.Mode.OPEN:
         return
-    reason = exchange.database.run(
-        lambda connection: identity.revoking(connection, agent)
-    )
-    if reason is None:
-        return
-    signed = exchange.database.run(
-        lambda connection: deals.signed_and_open(connection, agent)
-    )
-    agreements.cancel_each(exchange, signed, reason)
-    exchange.database.run(
-        lambda connection: identity.stop_revoking(connection, agent)
-    )
+
+    def left(connection: Connection) -> tuple[str, list[TransactionId]] | None:
+        # Locked, so that this never ends a newer revocation too early.
+        identity.lock_agents(connection, [agent])
+        reason = identity.revoking(connection, agent)
+        if reason is None:
+            return None
+        signed = list(deals.signed_and_open(connection, agent))
+        if signed:
+            return reason, signed
+        identity.stop_revoking(connection, agent)
+        return None
+
+    while found := exchange.database.run(left):
+        reason, signed = found
+        agreements.cancel_each(exchange, signed, reason)
 
 
 def approve(
@@ -547,12 +557,22 @@ def remove_stock_system(
 
 
 def add_principal(
-    exchange: Exchange, login: str, *, operator: bool = False
+    exchange: Exchange,
+    login: str,
+    *,
+    operator: bool = False,
+    restored: PrincipalId | None = None,
 ) -> PrincipalId:
     """Only the operator can do this. `operator` adds the operator itself.
 
-    Adding the same login again returns the same principal.
+    Adding the same login again returns the same principal. `restored` is one
+    that a recovery brought back without its login.
+
+    Raises:
+        ProblemError: The restored principal is unknown or has a login.
     """
+    if restored is not None:
+        return _give_login(exchange, restored, login)
     principal = (
         exchange.operator if operator else exchange.new_id(PrincipalId, "prn")
     )
@@ -573,6 +593,45 @@ def add_principal(
             )
         )
         _write_log(connection, now, "principal-added", {"principal": principal})
+        return principal
+
+    return exchange.database.run(work)
+
+
+def _give_login(
+    exchange: Exchange, principal: PrincipalId, login: str
+) -> PrincipalId:
+    def work(connection: Connection) -> PrincipalId:
+        known = connection.execute(
+            select(tables.principals.c.id)
+            .where(tables.principals.c.id == principal)
+            .with_for_update()
+        ).one_or_none()
+        if known is None:
+            raise errors.not_found()
+        taken = connection.execute(
+            select(tables.logins.c.subject).where(
+                (tables.logins.c.subject == login)
+                | (
+                    (tables.logins.c.principal == principal)
+                    & (tables.logins.c.kind == "principal")
+                )
+            )
+        ).first()
+        if taken is not None:
+            title = "This principal has a login, or this login is in use."
+            raise ProblemError(409, "login-in-use", title)
+        connection.execute(
+            insert(tables.logins).values(
+                subject=login, kind="principal", principal=principal
+            )
+        )
+        _write_log(
+            connection,
+            exchange.clock(),
+            "principal-login-added",
+            {"principal": principal},
+        )
         return principal
 
     return exchange.database.run(work)
@@ -659,9 +718,15 @@ def _join_info(row: Row[Any]) -> JoinInfo:
 
 
 def _login_of(connection: Connection, agent: AgentId) -> str:
-    return connection.execute(
+    login = connection.execute(
         select(tables.logins.c.subject).where(tables.logins.c.agent == agent)
-    ).scalar_one()
+    ).scalar_one_or_none()
+    if login is None:
+        title = (
+            "A recovery restored this agent without its login. Add a new one."
+        )
+        raise ProblemError(409, "no-login", title)
+    return login
 
 
 def _key_in_use() -> ProblemError:

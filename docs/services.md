@@ -1,40 +1,61 @@
 # Connect a service
 
-Describe it under `services` in `exchange.yaml`: its address, whether it
-recognises a repeated call, whether it can look one up, the longest a call
-may take, and a file with its access token. If you say that it recognises
-repeats and it does not, someone can pay twice.
+A service does what happens outside the exchange, such as a payment. It is a
+small HTTP server with two addresses. You can write it in any language.
 
-If its address changes, give the template a new version. Keep the old version
-and its address in the settings of one worker until its open deals have ended.
-The worker expects two things there:
+## Carry out a call
 
-- `POST /calls` carries out a call. The body has `operation`, `request` and
-  `undo`. `undo` is empty, or holds the `key` and `reference` of the earlier
-  call to take back. The header `Idempotency-Key` is the same every time the
-  same call is sent, so never act on it twice.
-- `GET /calls/{key}` says what became of a call, without changing anything.
+`POST /calls` with the header `Idempotency-Key` and this body:
 
-Both answer with status 200 and JSON such as `{"status": "done", "reference":
-"pay_1"}`. The status is `done`, `failed`, `pending` or, only for the second
-one, `not-found`. Say `failed` only if the call did not happen and never will,
-for example because the exact amount cannot be charged. Then add a `reason` in
-plain words, such as `"no driver is free this week"`. All parties of the deal
-can read it, so leave out anything that only you should know. Up to 500
-characters are kept. The worker treats anything else as "we do not know" and
-asks again later.
+| Field | What it holds |
+| --- | --- |
+| `operation` | What to do, such as `charge` |
+| `request` | What the template wrote into the call |
+| `undo` | Empty. Or the `key` and `reference` of an earlier call to take back |
 
-## When a deal is stuck
+The same key means the same call. Never carry it out twice.
 
-If a service cannot say what became of a call, the deal waits for a person.
-These commands need the same settings as the server, so run them where the
-worker runs:
+## Look up a call
 
-```bash
-docker compose exec worker barter show
+`GET /calls/{key}` says what became of a call, and changes nothing.
+
+## Answer
+
+Both answer with status 200 and JSON:
+
+```json
+{"status": "done", "reference": "pay_1"}
 ```
 
-`barter show <transaction>` lists each step and what you can do. If the
-service works again, `barter ask-again <transaction>` lets the worker look
-the call up. Otherwise find out yourself what happened, and record it with
-`barter settle`.
+| Status | Say it when |
+| --- | --- |
+| `done` | It happened. |
+| `failed` | It did not happen and never will. Add a `reason`, such as `"no driver is free this week"`. All parties can read it. |
+| `pending` | It is not decided yet. |
+| `not-found` | Nobody sent this call. Only for a lookup. |
+
+Anything else means "we do not know". The worker asks again later.
+
+## Add it to the settings
+
+In `exchange.yaml`:
+
+```yaml
+services:
+  payments:
+    address: https://payments.example.com
+    token_file: /run/services/payments   # Sent as a bearer token.
+    longest_call_seconds: 30
+    can_look_up: true                    # It has GET /calls/{key}.
+    recognises_repeats: true             # It never acts twice on one key.
+```
+
+!!! danger "Only write `true` if you have tried it"
+    If a service does not recognise repeats although you say so, someone can pay
+    twice.
+
+If the address changes, give the template a new version. Keep the old version and
+its address in the settings of one worker until its open deals have ended.
+
+[Alerts and failures](operating.md#a-stuck-deal) says what to do when a service
+cannot say what became of a call.

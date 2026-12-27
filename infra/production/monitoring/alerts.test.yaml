@@ -15,6 +15,7 @@ tests:
       - { series: barter_recovery_list_age_seconds, values: "2x20" }
       - { series: barter_archive_failing, values: "0x20" }
       - { series: barter_backup_age_seconds, values: "80000x20" }
+      - { series: system_filesystem_utilization_ratio, values: "0.5x20" }
       - { series: 'http_server_request_duration_seconds_count{http_response_status_code="200"}', values: "0+100x20" }
       - { series: 'http_server_request_duration_seconds_count{http_response_status_code="503"}', values: "0+1x20" }
       - { series: 'barter_answers_total{service="payments",answer="Unknown"}', values: "0x20" }
@@ -28,6 +29,7 @@ tests:
       - { eval_time: 15m, alertname: RecoveryListBehind }
       - { eval_time: 15m, alertname: ArchivingFails }
       - { eval_time: 15m, alertname: BackupOld }
+      - { eval_time: 15m, alertname: DiskAlmostFull }
       - { eval_time: 15m, alertname: RequestsFail }
   - name: Everything is wrong
     interval: 1m
@@ -39,13 +41,14 @@ tests:
       - { series: barter_recovery_list_age_seconds, values: "0+60x20" }
       - { series: barter_archive_failing, values: "1x20" }
       - { series: barter_backup_age_seconds, values: "100001x20" }
+      - { series: system_filesystem_utilization_ratio, values: "0.9x20" }
       - { series: 'http_server_request_duration_seconds_count{http_response_status_code="200"}', values: "0+100x20" }
       - { series: 'http_server_request_duration_seconds_count{http_response_status_code="500"}', values: "0+20x20" }
       - { series: 'barter_answers_total{service="payments",answer="Unknown"}', values: "0+5x20" }
     promql_expr_test:
       - expr: count(ALERTS{alertstate="firing"})
         eval_time: 15m
-        exp_samples: [{ value: 10 }]
+        exp_samples: [{ value: 11 }]
   - name: No worker runs
     interval: 1m
     input_series: []

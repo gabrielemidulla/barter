@@ -1,42 +1,45 @@
 # Go to production
 
-You need two machines with Docker, a login provider, and storage for backups
-that belongs to neither machine. The files are in `infra/production/`.
-The same `compose.yaml` runs on both machines.
+You need:
 
-| Machine | What runs there |
-|---|---|
-| First | Caddy for HTTPS, two APIs, two workers, the main database, backups, alerts, Grafana |
-| Second | A live copy of the database, ready to take over |
+- Two machines with Docker: 16 GB of memory for the first, 8 GB for the second.
+- A login provider that speaks OpenID Connect.
+- Storage for backups that belongs to neither machine.
 
-**Why two machines?** Before the worker charges anyone, it waits until the
-decision is saved on both. If one machine is lost at the worst moment, the other
-still knows about the charge. So while the copy is missing, no service is
-called. Agents can still agree on deals, and those that were committed go on
-once the copy is back.
+![The first machine runs Caddy, two APIs, two workers and the main database. The second machine keeps a live copy. Backups go to other storage.](images/production.svg)
+
+!!! info "Why two machines?"
+    The worker only charges someone once the decision is saved on both. So if one
+    machine is lost, the other still knows about the charge. While the copy is
+    missing, no service is called, and deals wait.
 
 ## 1. Prepare the first machine
 
-Build both images on both machines, or pull them from a registry of your own:
-
-```bash
-docker build -t barter:0.1.0 .
-```
-
-```bash
-docker build -t barter-postgres infra/production/postgres
-```
-
-In `infra/production/`, copy these two and fill them in:
+Copy the folder `infra/production` of the version you want to run. In it, copy
+these two files and fill them in:
 
 - `exchange.example.yaml` to `exchange.yaml`: the settings of the exchange, the
   same on both machines.
-- `example.env` to `.env`: what is different between the machines.
+- `example.env` to `.env`: the images, and what differs between the machines.
 
-Neither holds a secret. Then create the secrets:
+Neither holds a secret. The settings are explained in
+[Settings](reference/settings.md).
+
+??? note "Build the images yourself"
+    From the folder of Barter, on both machines. Name them in `.env`:
+
+    ```bash
+    docker build -t barter:0.1.0 .
+    ```
+
+    ```bash
+    docker build -t barter-postgres:0.1.0 infra/production/postgres
+    ```
+
+Then create the secrets:
 
 ```bash
-BARTER_IMAGE=barter:0.1.0 infra/production/create-secrets.sh
+BARTER_IMAGE=ghcr.io/gabrielemidulla/barter:0.1.0 ./create-secrets.sh
 ```
 
 This never overwrites a secret that exists. Afterwards:
@@ -46,9 +49,9 @@ This never overwrites a secret that exists. Afterwards:
   in a password manager. Without the first, no backup can be read. Whoever has
   the second can write false receipts.
 - Say in `secrets/alertmanager` who gets alerts. Also name a service **outside**
-  both machines that expects the `Heartbeat` every minute. The alerts run on the
-  main machine, so if that dies, only the missing heartbeat tells you that you
-  have to fail over.
+  both machines that expects the `Heartbeat` every minute, and that opens
+  `https://<your domain>/health` every minute. The alerts run on the main machine,
+  so they cannot tell you that it is gone or that nobody can reach it.
 - Put the access token of each outside service into `secrets/services/<name>`,
   readable for all (`chmod 444`). The folder `secrets` itself is closed.
 
@@ -78,10 +81,11 @@ no names and no content.
 ## 2. Start the database and its copy
 
 Copy the folder `infra/production` to the second machine, with its
-secrets. There,
-change the last part of `.env`, as `example.env` shows. The machines reach each
-other over a private network. The connection is encrypted, but never open port
-5432 to the internet.
+secrets. There, change the last part of `.env`, as `example.env` shows.
+
+The machines reach each other over a private network. Never open port 5432 to the
+internet. If the network is a VPN, let Docker start after it, or Postgres has no
+address to listen on.
 
 On the first machine:
 
@@ -116,22 +120,25 @@ docker compose up --detach
 ```
 
 `publish` records the code of each kind of deal, so it can never change
-unnoticed. That covers the files that define it, its terms and what they inherit
-from. If it uses a file of your own besides these, raise the version when you
-change that file. From here on, every command of the operator starts with
-`docker compose run --rm operator`.
+unnoticed. That covers every file of your package that it imports. From here on,
+every command of the operator starts with `docker compose run --rm operator`.
 
 Before the first real deal:
 
-1. Look at `docker compose ps`. Everything should be healthy.
+1. Look at `docker compose ps`. Everything should be running.
 2. Look for a backup: `docker compose exec backup pgbackrest info`.
-3. **Practise a failover and a restore**, as in [Alerts and failures](operating.md). Our
-   own test does both: `uv run pytest -m end_to_end`.
+3. **Practise a failover and a restore**, as in [Alerts and
+    failures](operating.md).
 
-## Updating
+## Update
 
-Build or pull the new image and change `BARTER_IMAGE` in `.env` on both
-machines. Then, on the first one:
+Change the versions in `.env` on both machines. First the second machine:
+
+```bash
+docker compose up --detach --wait
+```
+
+Then the first one:
 
 ```bash
 docker compose run --rm migrate
@@ -145,18 +152,20 @@ docker compose run --rm operator publish
 docker compose up --detach
 ```
 
-This updates the tables, records new templates, and replaces the containers. The
-workers finish their current step first.
+The workers finish their current step first.
 
-Never change the code of a published template. Give it a new version, and keep
-the old one installed until its open deals have ended.
+- **After changing a file**, such as `exchange.yaml` or a secret, name the
+  services that use it: `docker compose up --detach --force-recreate api worker`.
+- **Never change the code of a published template.** Give it a new version, and
+  keep the old one installed until its open deals have ended.
+- **A new major version of Postgres**, such as 19, needs `pg_upgrade` or a new
+  copy. Changing the image is not enough.
 
 ## Without these files
 
-The exchange itself needs only Postgres 18 and the settings in
-`server/settings.py`. `BARTER_SETTINGS_FILE` names the YAML file, and an
-environment variable such as `BARTER_OPERATOR` wins over it. On another platform, or with a managed database, make sure
-of the following:
+The exchange itself needs only Postgres 18 and its
+[Settings](reference/settings.md). On another platform, or with a managed
+database, make sure of the following:
 
 - `BARTER_NEEDS_SECOND_COPY=true`, and Postgres waits for a copy that
   confirms each write (`synchronous_standby_names`). Set `synchronous_commit` to
@@ -177,13 +186,12 @@ of the following:
 
 - Containers cannot write to their own files, run as ordinary users and have no
   extra rights. Only Postgres starts as root, to hand its files over.
-- The API can reach the database, the login provider and nothing else that
-  matters: it has no tokens of outside services. Only the worker has these. Both
-  can reach the internet, so limit outgoing traffic at your firewall to the
-  login provider, your services and the backup storage.
-- Base images are fixed by their digest, so they get security fixes only when
-  you update the digest and build again. The workflow in `.github` looks for
-  known problems every week.
+- Only the worker has the tokens of outside services. The API does not.
+- The API and the worker can reach the internet and the monitoring. Limit
+  outgoing traffic at your firewall to the login provider, your services and the
+  backup storage.
+- Every image is fixed by its digest. It gets security fixes only when you
+  [update](#update).
 - Whoever controls the first machine controls the exchange. They cannot sign for
   an agent, though: every deal in the log carries the signatures of its parties,
   and receipts are out of reach.

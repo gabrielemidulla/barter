@@ -68,7 +68,10 @@ def _read_time(value: object) -> datetime:
     if isinstance(value, datetime):
         if value.tzinfo is None:
             raise ValueError("a time needs a time zone")
-        return value.astimezone(UTC)
+        try:
+            return value.astimezone(UTC)
+        except OverflowError as error:
+            raise ValueError("this time is too early or too late") from error
     if isinstance(value, str):
         try:
             time = datetime.strptime(value, "%Y-%m-%dT%H:%M:%S.%fZ").replace(

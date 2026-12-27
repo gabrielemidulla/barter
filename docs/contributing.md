@@ -1,12 +1,9 @@
-# Change Barter
+# Contribute
 
-`AGENTS.md` says how the code is written and where things go. You need
+[`AGENTS.md`](https://github.com/gabrielemidulla/barter/blob/main/AGENTS.md) says
+how the code is written and where things go. You need
 [uv](https://docs.astral.sh/uv/), and Docker for the tests that use a real
 Postgres.
-
-```bash
-uv sync --all-extras
-```
 
 ```bash
 uv run pytest -n 4
@@ -54,6 +51,9 @@ uv run --group docs zensical serve
 The pages are in `docs`. Code on them comes from files that the tests run: put
 `--8<-- [start:name]` and `--8<-- [end:name]` around the part to show.
 
+If you add a page, also add it to `docs/llms.txt`, which lists all of them for AI
+agents.
+
 ## If you change a dashboard
 
 Change it in Grafana, export it as JSON, and replace the file in
@@ -65,6 +65,16 @@ Give it a new name, as AGENTS.md says, and write the examples again:
 
 ```bash
 uv run python -m tests.vectors.generate
+```
+
+## Release a version
+
+Set the version in `pyproject.toml`, in `infra/production/example.env` and in the
+documentation, merge that, and push a tag. The rest happens on GitHub: the package
+goes to PyPI, and both images to GitHub's registry.
+
+```bash
+git tag v0.1.0 && git push origin v0.1.0
 ```
 
 ## How many deals it can take

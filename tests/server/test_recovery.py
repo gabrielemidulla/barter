@@ -23,7 +23,7 @@ from barter.protocol.api import TransactionInfo
 from barter.protocol.ids import TemplateName, TransactionId
 from barter.protocol.keys import PrivateKey, Token
 from barter.server.errors import ProblemError
-from barter.server.operations import catalog, erasure, recovery
+from barter.server.operations import catalog, erasure, people, recovery
 from barter.server.storage import log, recovery_list
 from barter.server.storage.recovery_list import RecoveryList
 from barter.server.worker import recovery as services
@@ -605,3 +605,23 @@ def test_the_list_survives_slow_storage(
     assert newest is not None
     assert checked is not None
     assert checked.hash == newest.hash()
+
+
+def test_a_restored_owner_gets_a_login(shop: Disaster) -> None:
+    backup = shop.back_up()
+    late = shop.world.trader("late")
+    deal = shop.world.accepted(late, shop.nova, quantity="1")
+    helpers.ok(late.commit(deal))
+    shop.finish()
+    receipt = {"receipt": late.get(f"/transactions/{deal['id']}/receipt")}
+    backup.restore()
+    shop.start()
+    helpers.ok(shop.nova.post("/transactions/handed-in", receipt))
+    shop.open_again()
+
+    exchange, owner = shop.world.exchange, late.owner.id
+    assert people.who_is(exchange, "late-owner-again") is None
+    people.add_principal(exchange, "late-owner-again", restored=owner)
+    assert people.who_is(exchange, "late-owner-again") == owner
+    with pytest.raises(ProblemError, match="has a login"):
+        people.add_principal(exchange, "another", restored=owner)

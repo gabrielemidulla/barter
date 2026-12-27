@@ -1,0 +1,55 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 398" role="img" aria-label="The exchange runs on one machine, and a second one keeps a live copy of the database">
+  <title>The exchange runs on one machine, and a second one keeps a live copy of the database</title>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .title { font-size: 14px; font-weight: 600; fill: #1C1B22; text-anchor: middle; }
+    .note { font-size: 12px; fill: #45444F; text-anchor: middle; }
+    .label { font-size: 12px; fill: #7A7A86; }
+    .line { fill: none; stroke: #7A7A86; stroke-width: 1.5; }
+    .group { fill: none; stroke: #7A7A86; stroke-dasharray: 4 5; }
+    .icon { fill: none; stroke: #1C1B22; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  </style>
+  <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9z" fill="#7A7A86"/></marker>
+  <rect x="1" y="92" width="566" height="305" rx="14" class="group"/>
+  <text x="326" y="113" class="label" text-anchor="end">First machine</text>
+  <rect x="631" y="236" width="188" height="161" rx="14" class="group"/>
+  <text x="645" y="257" class="label" text-anchor="start">Second machine</text>
+  <rect x="24" y="1" width="140" height="56" rx="10" fill="#BFD9FF"/>
+  <text x="94" y="26" class="title">Connectors</text>
+  <text x="94" y="43" class="note">of all agents</text>
+  <rect x="404" y="1" width="140" height="56" rx="10" fill="#E2D2FB"/>
+  <text x="474" y="26" class="title">Your services</text>
+  <text x="474" y="43" class="note">payments, shipping</text>
+  <rect x="24" y="126" width="140" height="88" rx="10" fill="#E6E6EA"/>
+  <g class="icon" transform="translate(83 138) scale(0.9167)"><circle cx="12" cy="12" r="10" /><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20" /><path d="M2 12h20" /></g>
+  <text x="94" y="179" class="title">Caddy</text>
+  <text x="94" y="196" class="note">HTTPS</text>
+  <rect x="24" y="270" width="140" height="88" rx="10" fill="#FFC933"/>
+  <g class="icon" transform="translate(83 282) scale(0.9167)"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /></g>
+  <text x="94" y="323" class="title">API</text>
+  <text x="94" y="340" class="note">checks and records</text>
+  <rect x="214" y="270" width="140" height="88" rx="10" fill="#BFE8CF"/>
+  <g class="icon" transform="translate(273 282) scale(0.9167)"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5v14a9 3 0 0 0 18 0V5" /><path d="M3 12a9 3 0 0 0 18 0" /></g>
+  <text x="284" y="323" class="title">Postgres</text>
+  <text x="284" y="340" class="note">main database</text>
+  <rect x="404" y="270" width="140" height="88" rx="10" fill="#E6E6EA"/>
+  <g class="icon" transform="translate(463 282) scale(0.9167)"><rect width="20" height="5" x="2" y="3" rx="1" /><path d="M4 8v11a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8" /><path d="M10 12h4" /></g>
+  <text x="474" y="323" class="title">Backup</text>
+  <text x="474" y="340" class="note">keeps every change</text>
+  <rect x="404" y="126" width="140" height="88" rx="10" fill="#FFC933"/>
+  <g class="icon" transform="translate(463 138) scale(0.9167)"><path d="M11 10.27 7 3.34" /><path d="m11 13.73-4 6.93" /><path d="M12 22v-2" /><path d="M12 2v2" /><path d="M14 12h8" /><path d="m17 20.66-1-1.73" /><path d="m17 3.34-1 1.73" /><path d="M2 12h2" /><path d="m20.66 17-1.73-1" /><path d="m20.66 7-1.73 1" /><path d="m3.34 17 1.73-1" /><path d="m3.34 7 1.73 1" /><circle cx="12" cy="12" r="2" /><circle cx="12" cy="12" r="8" /></g>
+  <text x="474" y="179" class="title">Worker</text>
+  <text x="474" y="196" class="note">carries out deals</text>
+  <rect x="655" y="270" width="140" height="88" rx="10" fill="#BFE8CF"/>
+  <g class="icon" transform="translate(714 282) scale(0.9167)"><ellipse cx="12" cy="5" rx="9" ry="3" /><path d="M3 5v14a9 3 0 0 0 18 0V5" /><path d="M3 12a9 3 0 0 0 18 0" /></g>
+  <text x="725" y="323" class="title">Postgres</text>
+  <text x="725" y="340" class="note">live copy</text>
+  <path class="line" d="M94 57V124" marker-end="url(#arrow)"/>
+  <path class="line" d="M94 214V268" marker-end="url(#arrow)"/>
+  <path class="line" d="M164 314H212" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <path class="line" d="M354 314H402" marker-end="url(#arrow)"/>
+  <path class="line" d="M474 124V59" marker-end="url(#arrow)"/>
+  <path class="line" d="M284 268V170H402" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+  <path class="line" d="M284 358V380H725V360" marker-end="url(#arrow)"/>
+  <text x="598" y="350" class="label" text-anchor="middle">copies</text>
+</svg>

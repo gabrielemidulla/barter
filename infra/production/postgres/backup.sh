@@ -1,11 +1,12 @@
 #!/bin/sh
-# Backs up once a day: everything on Sundays, otherwise what changed since then.
+# Backs up once a day: everything once a week, otherwise what changed since then.
 # Runs beside the main database and shares its files and its socket.
 set -u
 
 last_backup() {
-    # When the newest backup was finished, or nothing.
-    pgbackrest --stanza=main info --output=json | grep -oE '"stop":[0-9]+' | tail -1 | cut -d: -f2
+    # When the newest backup of this kind (default: any) was finished, or nothing.
+    pgbackrest --stanza=main info --output=json |
+        grep -oE "\"stop\":[0-9]+},\"type\":\"${1:-[a-z]+}\"" | tail -1 | grep -oE '[0-9]+'
 }
 
 report() {
@@ -30,7 +31,8 @@ while true; do
     now=$(date +%s)
     if [ $((now - ${last:-0})) -ge 86400 ] && [ "$now" -ge "$try_after" ]; then
         kind="diff"
-        [ "$(date -u +%u)" = 7 ] && kind="full"
+        last_full=$(last_backup full)
+        [ $((now - ${last_full:-0})) -ge 604800 ] && kind="full"
         pgbackrest --stanza=main --type="$kind" backup || try_after=$((now + 600))
         last=$(last_backup)
     fi

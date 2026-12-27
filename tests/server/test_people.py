@@ -18,7 +18,7 @@ from barter.protocol.changes import (
 from barter.protocol.ids import TemplateName
 from barter.protocol.keys import PrivateKey
 from barter.server.operations import agreements, catalog
-from barter.server.storage import log
+from barter.server.storage import identity, log
 from tests.helpers import EXCHANGE
 from tests.server import helpers
 from tests.server.helpers import ORDER, Answer, Person, Principal, Trader, World
@@ -484,6 +484,30 @@ def test_a_server_that_stops_while_revoking_leaves_nothing_valid(
         ]
         == "cancelled"
     )
+
+
+def test_a_slow_revocation_does_not_end_a_newer_one(
+    world: World, atlas: Trader, nova: Trader, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.accepted(atlas, nova)
+    late: list[dict[str, Any]] = []
+    cancel_each = agreements.cancel_each
+
+    def slowly(*arguments: Any, **more: Any) -> int:
+        cancelled = cancel_each(*arguments, **more)
+        if not late:
+            late.append({})
+            # Meanwhile another request finishes it, and more is signed.
+            nova.owner.give_mandate(nova)
+            late[0] = world.accepted(atlas, nova)
+            with world.exchange.database.engine.begin() as connection:
+                identity.retire_mandate(connection, nova.id)
+                identity.start_revoking(connection, nova.id, "mandate-revoked")
+        return cancelled
+
+    monkeypatch.setattr(agreements, "cancel_each", slowly)
+    helpers.ok(nova.owner.revoke(nova, "mandate"))
+    assert atlas.state(late[0]) == "cancelled"
 
 
 def _stop(*_: object) -> int:

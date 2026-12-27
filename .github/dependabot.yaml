@@ -1,0 +1,18 @@
+version: 2
+updates:
+  - package-ecosystem: uv
+    directory: /
+    schedule: { interval: weekly }
+    groups: { python: { patterns: ["*"] } }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups: { actions: { patterns: ["*"] } }
+  - package-ecosystem: docker
+    directories: [/, /infra/production/postgres, /examples/ticket-shop]
+    schedule: { interval: weekly }
+    groups: { images: { patterns: ["*"] } }
+  - package-ecosystem: docker-compose
+    directories: [/infra/development, /infra/production, /tests/end_to_end]
+    schedule: { interval: weekly }
+    groups: { services: { patterns: ["*"] } }

@@ -2,9 +2,19 @@
 
 import typer
 
-from barter.cli import agent, erasure, exchange, owner, recovery, simulation
+from barter.cli import (
+    agent,
+    erasure,
+    errors,
+    exchange,
+    owner,
+    recovery,
+    simulation,
+)
 
-app = typer.Typer(no_args_is_help=True, pretty_exceptions_enable=False)
+app = typer.Typer(
+    cls=errors.Commands, no_args_is_help=True, pretty_exceptions_enable=False
+)
 for part in (agent, owner, exchange, erasure, recovery, simulation):
     app.add_typer(part.app)
 

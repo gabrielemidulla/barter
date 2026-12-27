@@ -5,8 +5,8 @@ database or network.
 
 uv run python examples/bart_sells_his_soul.py
 
-`simulation/memory_exchange.py` plays the exchange here. It applies the same
-rules as the real one.
+`simulation/template_check/memory_exchange.py` plays the exchange here. It
+applies the same rules as the real one.
 """
 
 from collections import deque

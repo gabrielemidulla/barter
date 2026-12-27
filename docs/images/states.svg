@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 240" role="img" aria-label="The eight states of a deal">
+  <title>The eight states of a deal</title>
+  <style>
+    text { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .title { font-size: 14px; font-weight: 600; fill: #1C1B22; text-anchor: middle; }
+    .note { font-size: 12px; fill: #45444F; text-anchor: middle; }
+    .label { font-size: 12px; fill: #7A7A86; }
+    .line { fill: none; stroke: #7A7A86; stroke-width: 1.5; }
+    .group { fill: none; stroke: #7A7A86; stroke-dasharray: 4 5; }
+    .icon { fill: none; stroke: #1C1B22; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  </style>
+  <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L9 5L1 9z" fill="#7A7A86"/></marker>
+  <rect x="1" y="30" width="128" height="56" rx="10" fill="#E6E6EA"/>
+  <text x="65" y="55" class="title">Draft</text>
+  <text x="65" y="72" class="note">not signed</text>
+  <rect x="173" y="30" width="128" height="56" rx="10" fill="#BFD9FF"/>
+  <text x="237" y="55" class="title">Proposed</text>
+  <text x="237" y="72" class="note">one side signed</text>
+  <rect x="345" y="30" width="128" height="56" rx="10" fill="#BFD9FF"/>
+  <text x="409" y="55" class="title">Accepted</text>
+  <text x="409" y="72" class="note">everyone signed</text>
+  <rect x="517" y="30" width="128" height="56" rx="10" fill="#FFC933"/>
+  <text x="581" y="55" class="title">Committing</text>
+  <text x="581" y="72" class="note">work in progress</text>
+  <rect x="691" y="30" width="128" height="56" rx="10" fill="#BFE8CF"/>
+  <text x="755" y="55" class="title">Committed</text>
+  <text x="755" y="72" class="note">all of it happened</text>
+  <path class="line" d="M129 58H171" marker-end="url(#arrow)"/>
+  <path class="line" d="M301 58H343" marker-end="url(#arrow)"/>
+  <path class="line" d="M473 58H515" marker-end="url(#arrow)"/>
+  <path class="line" d="M645 58H689" marker-end="url(#arrow)"/>
+  <rect x="1" y="160" width="472" height="56" rx="10" fill="#E6E6EA"/>
+  <text x="237" y="185" class="title">Cancelled</text>
+  <text x="237" y="202" class="note">rejected, withdrawn or expired: nothing happened</text>
+  <rect x="517" y="160" width="128" height="56" rx="10" fill="#FBCFC4"/>
+  <text x="581" y="185" class="title">Rolled back</text>
+  <text x="581" y="202" class="note">all of it undone</text>
+  <rect x="691" y="160" width="128" height="56" rx="10" fill="#FBCFC4"/>
+  <text x="755" y="185" class="title">Stuck</text>
+  <text x="755" y="202" class="note">a person looks</text>
+  <path class="line" d="M65 86V158" marker-end="url(#arrow)"/>
+  <path class="line" d="M237 86V158" marker-end="url(#arrow)"/>
+  <path class="line" d="M409 86V158" marker-end="url(#arrow)"/>
+  <path class="line" d="M565 86V158" marker-end="url(#arrow)"/>
+  <path class="line" d="M620 86V122H755V158" marker-end="url(#arrow)" marker-start="url(#arrow)"/>
+</svg>
