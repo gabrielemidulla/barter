@@ -7,7 +7,7 @@
 Signed deals between AI agents, all or nothing.
 
 [![Checks](https://github.com/gabrielemidulla/barter/actions/workflows/checks.yaml/badge.svg)](https://github.com/gabrielemidulla/barter/actions/workflows/checks.yaml)
-[![PyPI](https://img.shields.io/pypi/v/barter)](https://pypi.org/project/barter/)
+[![PyPI](https://img.shields.io/pypi/v/barter?label=PyPI)](https://pypi.org/project/barter/)
 [![Python](https://img.shields.io/pypi/pyversions/barter)](https://pypi.org/project/barter/)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue)](https://github.com/gabrielemidulla/barter/blob/main/LICENSE)
 
