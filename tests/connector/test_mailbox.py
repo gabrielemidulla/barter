@@ -2,7 +2,6 @@
 
 import os
 from pathlib import Path
-import signal
 import subprocess
 import sys
 import threading
@@ -389,7 +388,8 @@ def test_the_watch_command_runs_another_one(
                     break
                 threading.Event().wait(0.05)
         finally:
-            watching.send_signal(signal.SIGINT)
+            # A test started in the background would ignore an interrupt.
+            watching.terminate()
     assert file.read_text() == "yes"
 
 
