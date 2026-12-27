@@ -15,11 +15,11 @@ from typing import Annotated, override
 from transactor.core.template import (
     PERSONAL,
     Account,
+    Action,
     Asset,
     AtLeast,
     Call,
-    Effect,
-    Hold,
+    Move,
     Request,
     Template,
     Terms,
@@ -95,7 +95,7 @@ class EventTicket(Template[TicketTerms]):
         ]
 
     @override
-    def effects(self, request: Request[TicketTerms]) -> Sequence[Effect]:
+    def actions(self, request: Request[TicketTerms]) -> Sequence[Action]:
         """In this order.
 
         If one fails, the earlier ones are undone. The last cannot be undone.
@@ -103,7 +103,7 @@ class EventTicket(Template[TicketTerms]):
         terms = request.terms
         seat = Asset(ORGANISER, terms.event)
         return [
-            Hold(
+            Move(
                 seat,
                 Amount("1"),
                 Account(ORGANISER),
@@ -118,14 +118,14 @@ class EventTicket(Template[TicketTerms]):
                     "amount": str(terms.price.amount),
                     "currency": terms.price.currency,
                 },
-                moves=[terms.price],
+                amounts=[terms.price],
                 wait_at_most=HOUR,
             ),
             Call(
                 service=BOX_OFFICE,
                 operation=PRINT,
                 request={"event": terms.event, "visitor": terms.visitor},
-                moves=[],
+                amounts=[],
                 wait_at_most=HOUR,
                 final=True,
             ),

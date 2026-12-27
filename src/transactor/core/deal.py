@@ -8,25 +8,20 @@ from typing import Literal
 
 from pydantic import Field, JsonValue
 
-from transactor.core.ledger import AccountId, AssetId
-from transactor.protocol.amounts import ZERO, Amount, Money
+from transactor.core.ledger import AccountId
+from transactor.protocol import amounts
+from transactor.protocol.amounts import Amount, Quantity
 from transactor.protocol.base import Struct, Timestamp
 from transactor.protocol.envelope import Content, Envelope, LinkKind
 from transactor.protocol.ids import (
     AgentId,
-    Currency,
+    AnyAsset,
+    AssetId,
     Name,
     PrincipalId,
     ServiceName,
     TemplateName,
 )
-
-
-class Moved(Struct):
-    """Something a deal moves. Refunds are limited separately for each thing."""
-
-    thing: AssetId | Currency
-    quantity: Amount
 
 
 class EscrowRule(Struct):
@@ -42,8 +37,8 @@ class EscrowRule(Struct):
     not_before: Timestamp | None = None
 
 
-class PlannedHold(Struct):
-    """Units that a commit moves.
+class PlannedMove(Struct):
+    """Units that a commit moves from one account to another.
 
     They are reserved at commit, and move when everything else has succeeded.
 
@@ -52,17 +47,12 @@ class PlannedHold(Struct):
             escrow account.
     """
 
-    kind: Literal["hold"] = "hold"
+    kind: Literal["move"] = "move"
     asset: AssetId
     quantity: Amount
     source: AccountId
     target: AccountId
     escrow: tuple[EscrowRule, ...] = ()
-
-    @property
-    def moves(self) -> tuple[Moved, ...]:
-        """What this hold moves."""
-        return (Moved(thing=self.asset, quantity=self.quantity),)
 
 
 class PlannedCall(Struct):
@@ -70,7 +60,7 @@ class PlannedCall(Struct):
 
     Attributes:
         final: It cannot be undone, so it always runs last.
-        moves: What the call moves.
+        amounts: What the call moves.
     """
 
     kind: Literal["call"] = "call"
@@ -79,14 +69,14 @@ class PlannedCall(Struct):
     request: dict[str, JsonValue]
     final: bool
     wait_at_most_seconds: int = Field(gt=0)
-    moves: tuple[Moved, ...]
+    amounts: tuple[Quantity, ...]
 
 
 class Commitment(Struct):
     """What an agent commits. Mandates are checked against it."""
 
     agent: AgentId
-    amounts: tuple[Money, ...]
+    amounts: tuple[Quantity, ...]
 
 
 class Condition(Struct):
@@ -111,37 +101,32 @@ class Plan(Struct):
     Its hash is signed.
     """
 
-    holds: tuple[PlannedHold, ...] = ()
+    moves: tuple[PlannedMove, ...] = ()
     calls: tuple[PlannedCall, ...] = Field(default=(), max_length=MOST_CALLS)
     commitments: tuple[Commitment, ...] = ()
     conditions: tuple[Condition, ...] = ()
 
-    def committed_by(self, agent: AgentId) -> tuple[Money, ...]:
-        """All the amounts that an agent commits."""
-        return tuple(
-            money
+    def committed_by(self, agent: AgentId) -> dict[AnyAsset, Amount]:
+        """The total of each asset that an agent commits."""
+        return amounts.add_up(
+            (each.asset, each.amount)
             for item in self.commitments
             if item.agent == agent
-            for money in item.amounts
+            for each in item.amounts
         )
 
-    def committed_to(self, agent: AgentId, currency: Currency) -> Amount:
-        """How much of one currency an agent commits."""
-        total = ZERO
-        for money in self.committed_by(agent):
-            if money.currency == currency:
-                total += money.amount
-        return total
+    def moved(self) -> dict[AnyAsset, Amount]:
+        """The total of each asset that this plan moves."""
+        moved = [(move.asset, move.quantity) for move in self.moves]
+        return amounts.add_up([*moved, *self.moved_outside().items()])
 
-    def moved(self) -> dict[AssetId | Currency, Amount]:
-        """The total of each thing this plan moves."""
-        totals: dict[AssetId | Currency, Amount] = {}
-        for effect in (*self.holds, *self.calls):
-            for move in effect.moves:
-                totals[move.thing] = (
-                    totals.get(move.thing, ZERO) + move.quantity
-                )
-        return totals
+    def moved_outside(self) -> dict[AnyAsset, Amount]:
+        """The total of each asset that outside services move."""
+        return amounts.add_up(
+            (each.asset, each.amount)
+            for call in self.calls
+            for each in call.amounts
+        )
 
 
 class Deal(Struct):

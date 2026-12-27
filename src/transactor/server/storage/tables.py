@@ -22,14 +22,14 @@ from sqlalchemy import (
 
 from transactor.core.mandates import Mandate
 from transactor.core.states import Direction, StepResult
+from transactor.protocol import ids
 from transactor.protocol.api import HandIn, JoinCode, RequestId
 from transactor.protocol.canonical import Digest, Salt
 from transactor.protocol.envelope import Content, Envelope, LinkKind, Suggestion
 from transactor.protocol.ids import (
     AccountName,
     AgentId,
-    AssetName,
-    Currency,
+    AssetId,
     KeyId,
     MandateId,
     MessageId,
@@ -279,7 +279,7 @@ commitments = Table(
         primary_key=True,
     ),
     Column("agent", TextOf(AgentId), ForeignKey("agents.id"), primary_key=True),
-    Column("currency", TextOf(Currency), primary_key=True),
+    Column("asset", TextOf(ids.read_asset), primary_key=True),
     Column("amount", Exact, nullable=False),
     Column("signed_at", Moment, nullable=False),
     # False once the deal is cancelled or rolled back.
@@ -367,8 +367,7 @@ balances = Table(
     metadata,
     Column("owner", String(collation="C"), primary_key=True),
     Column("account", TextOf(AccountName), primary_key=True),
-    Column("issuer", TextOf(PrincipalId), primary_key=True),
-    Column("asset", TextOf(AssetName), primary_key=True),
+    Column("asset", TextOf(AssetId), primary_key=True),
     Column("total", Exact, nullable=False),
     Column("held", Exact, nullable=False),
     CheckConstraint("held >= 0 AND held <= total", name="held"),
@@ -377,8 +376,7 @@ balances = Table(
 assets = Table(
     "assets",
     metadata,
-    Column("issuer", TextOf(PrincipalId), primary_key=True),
-    Column("asset", TextOf(AssetName), primary_key=True),
+    Column("asset", TextOf(AssetId), primary_key=True),
     Column("issued", Exact, nullable=False),
     CheckConstraint("issued >= 0", name="issued"),
 )

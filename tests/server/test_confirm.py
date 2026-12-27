@@ -37,7 +37,7 @@ MANDATE: dict[str, Any] = {
     "counterparties": ["prn_only"],
     "limits": [
         {
-            "currency": "USD",
+            "asset": "USD",
             "per_deal": "7",
             "per_period": "77",
             "approval_above": "5",
@@ -196,8 +196,8 @@ def test_warnings_that_an_owner_needs(world: World, atlas: Trader) -> None:
         agent=atlas.id, mandate={**MANDATE, "limits": list[Any]()}
     )
     page = helpers.ok(atlas.owner.open(mandate)).text
-    assert "cannot commit any money" in page
-    assert "such as stock, have no limit" in page
+    assert "cannot give anything away" in page
+    assert "that has no limit here" in page
 
 
 def test_a_link_to_one_deal_works_among_many(
@@ -205,7 +205,7 @@ def test_a_link_to_one_deal_works_among_many(
 ) -> None:
     monkeypatch.setattr(people, "_ON_ONE_PAGE", 1)
     limit = {
-        "currency": "EUR",
+        "asset": "EUR",
         "per_deal": "1500",
         "per_period": "3000",
         "approval_above": "9",
@@ -232,7 +232,7 @@ def test_a_link_to_one_deal_works_among_many(
 
 def test_escrow_and_conditions_are_explained() -> None:
     names = {"prn_a": "you", "prn_b": "the seller"}
-    coin = AssetId(issuer=PrincipalId("prn_b"), name=AssetName("coin"))
+    coin = AssetId.of(PrincipalId("prn_b"), AssetName("coin"))
     rule = EscrowRule(signers=(PrincipalId("prn_b"),), to=PrincipalId("prn_b"))
     condition = Condition(
         agent=AgentId("agt_a"),
@@ -312,7 +312,7 @@ def test_the_owner_sees_every_part_of_a_deal(
     world: World, nova: Trader
 ) -> None:
     limit = {
-        "currency": "EUR",
+        "asset": "EUR",
         "per_deal": "1500",
         "per_period": "3000",
         "approval_above": "9",
@@ -353,7 +353,7 @@ def test_a_party_cannot_write_words_that_look_like_ours(
     world: World, nova: Trader
 ) -> None:
     limit = {
-        "currency": "EUR",
+        "asset": "EUR",
         "per_deal": "1500",
         "per_period": "3000",
         "approval_above": "9",

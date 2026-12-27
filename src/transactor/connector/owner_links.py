@@ -12,7 +12,7 @@ from pydantic import JsonValue, ValidationError
 
 from transactor.connector import login
 from transactor.connector.errors import ConnectorError
-from transactor.protocol import base, changes
+from transactor.protocol import base, changes, ids
 from transactor.protocol.amounts import Amount
 from transactor.protocol.api import ChangeAsset, RequestId
 from transactor.protocol.changes import Change, ChangeUnits, GiveMandate
@@ -20,7 +20,6 @@ from transactor.protocol.ids import (
     AccountName,
     AgentId,
     AssetName,
-    Currency,
     PrincipalId,
     TemplateName,
 )
@@ -58,12 +57,12 @@ def _limit(text: str) -> dict[str, JsonValue]:
     parts = text.split(":")
     if not _WITH_APPROVAL - 1 <= len(parts) <= _WITH_APPROVAL:
         raise ConnectorError(
-            f"'{text}' is not a limit. Write CURRENCY:PER_DEAL:PER_PERIOD, such"
+            f"'{text}' is not a limit. Write ASSET:PER_DEAL:PER_PERIOD, such"
             " as EUR:500:2000, and add a fourth part to be asked above an"
             " amount."
         )
     limit: dict[str, JsonValue] = {
-        "currency": Currency(parts[0]),
+        "asset": ids.read_asset(parts[0]),
         "per_deal": str(Amount.parse(parts[1])),
         "per_period": str(Amount.parse(parts[2])),
     }

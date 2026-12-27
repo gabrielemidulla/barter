@@ -3,6 +3,7 @@
 Floating-point numbers never appear, because rounding would change a hash.
 """
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from decimal import Context, Decimal, Inexact, InvalidOperation, Overflow
 from functools import total_ordering
@@ -13,7 +14,7 @@ from pydantic import GetCoreSchemaHandler, GetJsonSchemaHandler
 from pydantic_core import CoreSchema, core_schema
 
 from transactor.protocol.base import Struct
-from transactor.protocol.ids import Currency
+from transactor.protocol.ids import AnyAsset, Currency
 
 # Shortest form only: "27", never "27.00", "027", "+27" or "2.7e1".
 _CANONICAL = re.compile(r"(0|[1-9][0-9]{0,29})(\.[0-9]{0,17}[1-9])?")
@@ -102,6 +103,13 @@ class Amount:
 ZERO = Amount(0)
 
 
+class Quantity(Struct):
+    """How much of one asset."""
+
+    asset: AnyAsset
+    amount: Amount
+
+
 class Money(Struct):
     """An amount in one currency."""
 
@@ -111,3 +119,13 @@ class Money(Struct):
     def times(self, quantity: Amount) -> "Money":
         """The price of this many, if this is the price of one."""
         return Money(amount=self.amount * quantity, currency=self.currency)
+
+
+def add_up(
+    parts: Iterable[tuple[AnyAsset, Amount]],
+) -> dict[AnyAsset, Amount]:
+    """The total of each asset."""
+    totals: dict[AnyAsset, Amount] = {}
+    for asset, amount in parts:
+        totals[asset] = totals.get(asset, ZERO) + amount
+    return totals

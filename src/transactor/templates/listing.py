@@ -11,7 +11,7 @@ from typing import override
 
 from pydantic import Field
 
-from transactor.core.template import Effect, Request, Template, Terms
+from transactor.core.template import Action, Request, Template, Terms
 from transactor.protocol.amounts import Money
 from transactor.protocol.envelope import LinkKind
 from transactor.protocol.ids import AssetName, RoleName, TemplateName
@@ -63,7 +63,7 @@ class Listing(Template[ListingTerms]):
         return ListingTerms
 
     @override
-    def effects(self, request: Request[ListingTerms]) -> Sequence[Effect]:
+    def actions(self, request: Request[ListingTerms]) -> Sequence[Action]:
         del request
         return ()
 
@@ -92,6 +92,6 @@ class CloseListing(Template[CloseTerms]):
         return CloseTerms
 
     @override
-    def effects(self, request: Request[CloseTerms]) -> Sequence[Effect]:
+    def actions(self, request: Request[CloseTerms]) -> Sequence[Action]:
         del request
         return ()

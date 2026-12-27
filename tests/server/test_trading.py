@@ -115,7 +115,10 @@ def test_a_deal_shows_its_parties_what_is_left_in_escrow(world: World) -> None:
     helpers.ok(atlas.commit(unlock))
     for party in (atlas, nova):
         [left] = party.get(path)["in_escrow"]
-        assert (left["asset"], left["quantity"]) == ("credits", "40")
+        assert (left["asset"], left["quantity"]) == (
+            "credits@prn_operator",
+            "40",
+        )
     assert helpers.problem(stranger.send("GET", path)) == "not-found"
 
 
@@ -194,7 +197,7 @@ def test_a_changed_suggestion_is_refused(atlas: Trader, nova: Trader) -> None:
 
 def test_a_person_approves_a_large_deal(world: World, nova: Trader) -> None:
     limit = {
-        "currency": "EUR",
+        "asset": "EUR",
         "per_deal": "1500",
         "per_period": "3000",
         "approval_above": "1000",
@@ -464,7 +467,7 @@ def test_dead_deals_do_not_hide_what_needs_approval(
     world: World, nova: Trader
 ) -> None:
     limit = {
-        "currency": "EUR",
+        "asset": "EUR",
         "per_deal": "1500",
         "per_period": "3000",
         "approval_above": "10",

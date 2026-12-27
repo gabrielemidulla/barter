@@ -40,14 +40,14 @@ PARTIES = tuple(
 )
 
 
-def asset(name: str, issuer: str = "prn_operator") -> dict[str, Any]:
-    return {"issuer": issuer, "name": name}
+def asset(name: str, issuer: str = "prn_operator") -> str:
+    return f"{name}@{issuer}"
 
 
 FULL: dict[str, Any] = {
-    "holds": [
+    "moves": [
         {
-            "kind": "hold",
+            "kind": "move",
             "asset": asset("credits"),
             "quantity": "201",
             "source": {"owner": "prn_buyer", "name": "main"},
@@ -66,7 +66,7 @@ FULL: dict[str, Any] = {
             ],
         },
         {
-            "kind": "hold",
+            "kind": "move",
             "asset": asset("sensor", "prn_seller"),
             "quantity": "13",
             "source": {"owner": "txn_before", "name": "escrow"},
@@ -82,16 +82,16 @@ FULL: dict[str, Any] = {
             "request": {"from": "prn_buyer", "note": "caffè\n; effects: none"},
             "final": True,
             "wait_at_most_seconds": 3601,
-            "moves": [
-                {"thing": "EUR", "quantity": "270"},
-                {"thing": asset("points"), "quantity": "7"},
+            "amounts": [
+                {"asset": "EUR", "amount": "270"},
+                {"asset": asset("points"), "amount": "7"},
             ],
         }
     ],
     "commitments": [
         {
             "agent": "agt_buyer",
-            "amounts": [{"amount": "271", "currency": "EUR"}],
+            "amounts": [{"asset": "EUR", "amount": "271"}],
         }
     ],
     "conditions": [

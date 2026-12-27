@@ -2,7 +2,7 @@
 
 from datetime import datetime
 
-from transactor.core.deal import Deal, PlannedHold
+from transactor.core.deal import Deal, PlannedMove
 from transactor.core.facts import LinkedFacts
 from transactor.core.states import (
     Accepted,
@@ -114,8 +114,8 @@ def _can_reverse(deal: Deal, linked: LinkedFacts, now: datetime) -> bool:
         return False
     moved = original.deal.plan.moved()
     return all(
-        linked.returned.get(thing, ZERO) + quantity <= moved.get(thing, ZERO)
-        for thing, quantity in deal.plan.moved().items()
+        linked.returned.get(asset, ZERO) + amount <= moved.get(asset, ZERO)
+        for asset, amount in deal.plan.moved().items()
     )
 
 
@@ -125,14 +125,14 @@ def _fully_reversed(original: Committed, linked: LinkedFacts) -> bool:
     A listing moves nothing, so one reversal closes it.
     """
     return linked.reversals > 0 and all(
-        linked.returned.get(thing, ZERO) >= quantity
-        for thing, quantity in original.deal.plan.moved().items()
+        linked.returned.get(asset, ZERO) >= amount
+        for asset, amount in original.deal.plan.moved().items()
     )
 
 
 def _uses_escrow(deal: Deal) -> bool:
     return any(
-        isinstance(hold.source.owner, TransactionId) for hold in deal.plan.holds
+        isinstance(hold.source.owner, TransactionId) for hold in deal.plan.moves
     )
 
 
@@ -141,11 +141,11 @@ def _escrow_allows(deal: Deal, linked: LinkedFacts, now: datetime) -> bool:
     original = linked.transaction.deal
     rules = [
         (hold.asset, rule)
-        for hold in original.plan.holds
+        for hold in original.plan.moves
         for rule in hold.escrow
     ]
 
-    def allowed(hold: PlannedHold) -> bool:
+    def allowed(hold: PlannedMove) -> bool:
         return hold.source.owner == original.envelope.transaction and any(
             asset == hold.asset
             and rule.to == hold.target.owner
@@ -156,6 +156,6 @@ def _escrow_allows(deal: Deal, linked: LinkedFacts, now: datetime) -> bool:
 
     return all(
         allowed(hold)
-        for hold in deal.plan.holds
+        for hold in deal.plan.moves
         if isinstance(hold.source.owner, TransactionId)
     )

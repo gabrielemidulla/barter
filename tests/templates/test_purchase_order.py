@@ -48,7 +48,7 @@ def test_a_refund_names_the_payment(
         Refund(), helpers.giving_back("50", "1350"), nova, atlas, link=link
     )
     plan = exchange.deals[refund].deal.plan
-    assert [hold.asset.name for hold in plan.holds] == ["budget-eur", "sensor"]
+    assert [hold.asset.name for hold in plan.moves] == ["budget-eur", "sensor"]
     assert plan.calls[0].request == {
         "payment": "pay_1",
         "amount": "1350",

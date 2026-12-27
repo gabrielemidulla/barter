@@ -119,7 +119,8 @@ def give_mandate(world: World, machine: Machine, **changes: Any) -> None:
     mandate: dict[str, Any] = {
         "templates": ["purchase-order", "refund"],
         "limits": [
-            {"currency": "EUR", "per_deal": "1500", "per_period": "3000"}
+            {"asset": "EUR", "per_deal": "1500", "per_period": "3000"},
+            helpers.CREDITS_LIMIT,
         ],
         "period": "month",
         "expires_at": "2027-12-26T00:00:00.000000Z",
@@ -199,7 +200,7 @@ def balance(world: World, owner: PrincipalId, asset: str) -> str:
     found = [
         row
         for row in rows
-        if (row.asset, row.account) == (AssetName(asset), "main")
+        if (row.asset.name, row.account) == (AssetName(asset), "main")
     ]
     return str(found[0].total) if found else "0"
 

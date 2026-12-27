@@ -11,24 +11,13 @@ from transactor.protocol.amounts import ZERO, Amount
 from transactor.protocol.base import Struct
 from transactor.protocol.ids import (
     AccountName,
-    AssetName,
+    AssetId,
     PrincipalId,
     TransactionId,
 )
 
 MAIN = AccountName("main")
 ESCROW = AccountName("escrow")
-
-
-class AssetId(Struct):
-    """One kind of unit.
-
-    The issuer is part of the identity, so a stranger's "credits" are a
-    different asset.
-    """
-
-    issuer: PrincipalId
-    name: AssetName
 
 
 class AccountId(Struct):

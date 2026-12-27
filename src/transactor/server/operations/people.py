@@ -13,7 +13,7 @@ from transactor.core.deal import Deal
 from transactor.core.decisions import Problem
 from transactor.core.mandates import Mandate
 from transactor.protocol import canonical, key_claims
-from transactor.protocol.amounts import Money
+from transactor.protocol.amounts import Quantity
 from transactor.protocol.api import (
     AgentInfo,
     ApproveTransaction,
@@ -706,8 +706,7 @@ def _mandate_info(
         hash=mandate.hash(),
         mandate=mandate.model_dump(mode="json"),
         used=tuple(
-            Money(amount=used[currency], currency=currency)
-            for currency in sorted(used)
+            Quantity(asset=asset, amount=used[asset]) for asset in sorted(used)
         ),
         period_ends=mandate.period.end(now),
     )

@@ -44,9 +44,9 @@ def give_mandate(
         list[str],
         typer.Option(
             help=(
-                "CURRENCY:PER_DEAL:PER_PERIOD, such as EUR:500:2000. With a"
-                " fourth number, "
-                "you are asked above that amount. Repeatable."
+                "ASSET:PER_DEAL:PER_PERIOD, such as EUR:500:2000 or"
+                " credits@prn_…:50:200. With a fourth number, you are asked"
+                " above that amount. Repeatable."
             )
         ),
     ] = [],  # noqa: B006

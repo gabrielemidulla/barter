@@ -217,8 +217,8 @@ class Deals(RuleBasedStateMachine):
         if state is None:
             return
         paid = state.deal.plan.committed_by(self.party(state, 0).id)[
-            0
-        ].amount.value
+            helpers.EUR
+        ].value
         amount = int(paid) * percent // 100
         if not quantity and not amount:
             return
@@ -241,7 +241,7 @@ class Deals(RuleBasedStateMachine):
         state = self.pick(draw, Committed, template=PaidWork)
         if state is None:
             return
-        locked = state.deal.plan.holds[0].quantity.value
+        locked = state.deal.plan.moves[0].quantity.value
         count = Amount(max(1, int(locked) * percent // 100))
         terms = UnlockTerms(credits=count, to=BUYER if back else SELLER)
         link = (LinkKind.FOLLOWS, state.deal.envelope.transaction)
@@ -478,7 +478,7 @@ class Deals(RuleBasedStateMachine):
         expected: dict[tuple[AccountId, AssetId], Amount] = {}
         for state in self.exchange.deals.values():
             if isinstance(state, Committing | Stuck):
-                for hold in state.deal.plan.holds:
+                for hold in state.deal.plan.moves:
                     key = (hold.source, hold.asset)
                     expected[key] = expected.get(key, ZERO) + hold.quantity
         balances = self.exchange.ledger.balances
@@ -497,10 +497,10 @@ class Deals(RuleBasedStateMachine):
                     state, Cancelled | RolledBack
                 ):
                     continue
-                for money in state.deal.plan.committed_by(agent.id):
-                    spent[agent.mandate.period.start(signed_at)] += int(
-                        money.amount.value
-                    )
+                period = agent.mandate.period.start(signed_at)
+                committed = state.deal.plan.committed_by(agent.id)
+                for asset, amount in committed.items():
+                    spent[period, asset] += int(amount.value)
             assert all(
                 total <= limit.per_period.value for total in spent.values()
             )
@@ -581,7 +581,7 @@ class Deals(RuleBasedStateMachine):
         """
         for state in self.exchange.deals.values():
             link = state.deal.envelope.link
-            holds = state.deal.plan.holds
+            holds = state.deal.plan.moves
             if not isinstance(state, Committed) or not holds:
                 continue
             if not isinstance(holds[0].source.owner, TransactionId):
@@ -590,7 +590,7 @@ class Deals(RuleBasedStateMachine):
             work = self.exchange.deals[link.transaction]
             buyer = work.deal.envelope.parties[0]
             assert state.deal.envelope.initiator == buyer.agent
-            if state.deal.plan.holds[0].target.owner == buyer.principal:
+            if state.deal.plan.moves[0].target.owner == buyer.principal:
                 terms = WorkTerms.model_validate_json(
                     json.dumps(work.deal.content.terms)
                 )

@@ -152,7 +152,7 @@ def test_a_new_mandate_replaces_the_old_one_but_not_what_was_used(
 ) -> None:
     helpers.ok(atlas.propose(atlas.order(nova)))
     old = atlas.mandate
-    limits = [{"currency": "EUR", "per_deal": "1500", "per_period": "2000"}]
+    limits = [{"asset": "EUR", "per_deal": "1500", "per_period": "2000"}]
     atlas.owner.give_mandate(atlas, limits=limits)
     second = atlas.order(nova)
     assert helpers.problem(atlas.propose(second)) == "mandate-does-not-allow-it"
@@ -172,7 +172,7 @@ def test_an_agent_hears_which_of_its_own_limits_is_in_the_way(
 
     def limit(per_deal: str, per_period: str) -> list[dict[str, str]]:
         return [
-            {"currency": "EUR", "per_deal": per_deal, "per_period": per_period}
+            {"asset": "EUR", "per_deal": per_deal, "per_period": per_period}
         ]
 
     atlas.owner.give_mandate(atlas, limits=limit("100", "2000"))
@@ -198,14 +198,14 @@ def test_an_agent_sees_how_much_of_its_limits_is_used(
     offer = atlas.order(nova)
     assert used(atlas) == []  # A draft is not signed yet.
     helpers.ok(atlas.propose(offer))
-    assert used(atlas) == [{"amount": "1350", "currency": "EUR"}]
+    assert used(atlas) == [{"asset": "EUR", "amount": "1350"}]
     assert used(nova) == []  # It has only received an offer.
     helpers.ok(nova.accept(offer))
     assert used(nova) == used(atlas)
 
-    lower = [{"currency": "EUR", "per_deal": "100", "per_period": "100"}]
+    lower = [{"asset": "EUR", "per_deal": "100", "per_period": "100"}]
     atlas.owner.give_mandate(atlas, limits=lower)
-    assert used(atlas) == [{"amount": "1350", "currency": "EUR"}]
+    assert used(atlas) == [{"asset": "EUR", "amount": "1350"}]
     helpers.ok(atlas.withdraw(offer))
     assert used(atlas) == used(nova) == []
 
@@ -227,7 +227,7 @@ def test_the_initiator_does_not_hear_the_limits_of_the_other_party(
     world: World, atlas: Trader, nova: Trader
 ) -> None:
     deal = world.accepted(atlas, nova)
-    limits = [{"currency": "EUR", "per_deal": "123", "per_period": "456"}]
+    limits = [{"asset": "EUR", "per_deal": "123", "per_period": "456"}]
     nova.owner.give_mandate(nova, limits=limits)
     ended = helpers.ok(atlas.commit(deal))
     # The whole reason: no limit, and not whose mandate it was.

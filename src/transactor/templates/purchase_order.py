@@ -9,11 +9,11 @@ from typing import override
 
 from transactor.core.template import (
     Account,
+    Action,
     Asset,
     AtLeast,
     Call,
-    Effect,
-    Hold,
+    Move,
     Request,
     Template,
     TemplateError,
@@ -108,7 +108,7 @@ class PurchaseOrder(Template[OrderTerms]):
         ]
 
     @override
-    def effects(self, request: Request[OrderTerms]) -> Sequence[Effect]:
+    def actions(self, request: Request[OrderTerms]) -> Sequence[Action]:
         terms, total = request.terms, request.terms.total
         buyer, seller = (
             request.parties[BUYER].principal,
@@ -116,13 +116,13 @@ class PurchaseOrder(Template[OrderTerms]):
         )
         stock = Asset(SELLER, terms.item)
         return [
-            Hold(
+            Move(
                 budget(total.currency),
                 total.amount,
                 Account(BUYER),
                 to=Account(BUYER, SPENT),
             ),
-            Hold(
+            Move(
                 stock, terms.quantity, Account(SELLER), to=Account(SELLER, SOLD)
             ),
             Call(
@@ -134,7 +134,7 @@ class PurchaseOrder(Template[OrderTerms]):
                     "amount": str(total.amount),
                     "currency": total.currency,
                 },
-                moves=[total],
+                amounts=[total],
                 wait_at_most=HOUR,
             ),
             Call(
@@ -146,7 +146,7 @@ class PurchaseOrder(Template[OrderTerms]):
                     "item": terms.item,
                     "quantity": str(terms.quantity),
                 },
-                moves=[],
+                amounts=[],
                 wait_at_most=HOUR,
                 final=True,
             ),
@@ -193,7 +193,7 @@ class Refund(Template[RefundTerms]):
         return RefundTerms
 
     @override
-    def effects(self, request: Request[RefundTerms]) -> Sequence[Effect]:
+    def actions(self, request: Request[RefundTerms]) -> Sequence[Action]:
         if request.original is None:
             raise TemplateError("a refund needs the order it is for")
         terms = request.terms
@@ -203,10 +203,10 @@ class Refund(Template[RefundTerms]):
         money = Money(amount=terms.amount, currency=order.unit_price.currency)
         stock = Asset(SELLER, order.item)
 
-        effects: list[Effect] = []
+        effects: list[Action] = []
         if terms.quantity:
             effects.append(
-                Hold(
+                Move(
                     stock,
                     terms.quantity,
                     Account(SELLER, SOLD),
@@ -222,7 +222,7 @@ class Refund(Template[RefundTerms]):
                 )
             effects.insert(
                 0,
-                Hold(
+                Move(
                     budget(money.currency),
                     money.amount,
                     Account(BUYER, SPENT),
@@ -238,7 +238,7 @@ class Refund(Template[RefundTerms]):
                         "amount": str(money.amount),
                         "currency": money.currency,
                     },
-                    moves=[money],
+                    amounts=[money],
                     wait_at_most=HOUR,
                     final=True,
                 )

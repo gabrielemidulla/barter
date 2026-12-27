@@ -549,12 +549,12 @@ def _in_escrow(
     transaction = state.deal.envelope.transaction
     slots = [
         (hold.target, hold.asset)
-        for hold in state.deal.plan.holds
+        for hold in state.deal.plan.moves
         if hold.target == AccountId(owner=transaction, name=ESCROW)
     ]
     found = ledger.load(connection, slots, lock=False)
     return tuple(
-        EscrowInfo(issuer=asset.issuer, asset=asset.name, quantity=left)
+        EscrowInfo(asset=asset, quantity=left)
         for account, asset in slots
         if (left := found.balance(account, asset).total)
     )

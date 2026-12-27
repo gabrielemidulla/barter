@@ -1,5 +1,6 @@
 """Column types that return our own types, checked again when read."""
 
+from collections.abc import Callable
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, override
@@ -14,12 +15,15 @@ from transactor.protocol.base import Text
 
 
 class TextOf[T: Text](TypeDecorator[T]):
-    """A string column that reads back as one of our text types."""
+    """A string column that reads back as one of our text types.
+
+    `kind` is the type, or a function that reads one of several.
+    """
 
     impl = String
     cache_ok = True
 
-    def __init__(self, kind: type[T]) -> None:
+    def __init__(self, kind: Callable[[str], T]) -> None:
         # Compared byte by byte, so that Postgres and Python sort in the same
         # order.
         super().__init__(collation="C")

@@ -12,7 +12,7 @@ from transactor.protocol.amounts import Amount
 from transactor.protocol.canonical import Digest
 from transactor.protocol.ids import (
     AgentId,
-    Currency,
+    AnyAsset,
     PrincipalId,
     TransactionId,
 )
@@ -154,12 +154,12 @@ def used(
     mandate: Mandate,
     at: datetime,
     but_not: Iterable[TransactionId],
-) -> dict[Currency, Amount]:
+) -> dict[AnyAsset, Amount]:
     """What the agent has signed in the period that contains `at`."""
     start = mandate.period.start(at)
     rows = connection.execute(
         select(
-            tables.commitments.c.currency, func.sum(tables.commitments.c.amount)
+            tables.commitments.c.asset, func.sum(tables.commitments.c.amount)
         )
         .where(
             tables.commitments.c.agent == mandate.agent,
@@ -168,7 +168,7 @@ def used(
             tables.commitments.c.signed_at < mandate.period.end(at),
             tables.commitments.c.transaction.not_in(list(but_not)),
         )
-        .group_by(tables.commitments.c.currency)
+        .group_by(tables.commitments.c.asset)
     )
     return dict(rows.all())
 

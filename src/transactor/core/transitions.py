@@ -183,7 +183,7 @@ def commit(
         return Decision(Cancelled(deal, signatures, problem, facts.now))
 
     holds = tuple(
-        Hold(hold.asset, hold.source, hold.quantity) for hold in deal.plan.holds
+        Hold(hold.asset, hold.source, hold.quantity) for hold in deal.plan.moves
     )
     try:
         facts.ledger.apply(holds)
@@ -225,7 +225,7 @@ def transfers(deal: Deal) -> tuple[Transfer, ...]:
     """What the holds become once the deal is committed."""
     return tuple(
         Transfer(hold.asset, hold.source, hold.target, hold.quantity)
-        for hold in deal.plan.holds
+        for hold in deal.plan.moves
     )
 
 
@@ -365,7 +365,7 @@ def _owners_signed(deal: Deal) -> bool:
     """
     return all(
         hold.source.owner in deal.envelope.principals
-        for hold in deal.plan.holds
+        for hold in deal.plan.moves
         if isinstance(hold.source.owner, PrincipalId)
     )
 

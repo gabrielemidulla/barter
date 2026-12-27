@@ -10,7 +10,7 @@ import itertools
 
 import pytest
 
-from transactor.core.template import Call, Effect, Hold, Request
+from transactor.core.template import Action, Call, Move, Request
 from transactor.protocol.amounts import Amount, Money
 from transactor.protocol.ids import Currency, RoleName
 from transactor.simulation import examples, template_checker
@@ -61,9 +61,9 @@ def test_a_template_that_uses_chance() -> None:
     numbers = itertools.count(1)
 
     class Moody(PurchaseOrder):
-        def effects(self, request: Request[OrderTerms]) -> Sequence[Effect]:
-            first, *others = super().effects(request)
-            assert isinstance(first, Hold)
+        def actions(self, request: Request[OrderTerms]) -> Sequence[Action]:
+            first, *others = super().actions(request)
+            assert isinstance(first, Move)
             return [replace(first, quantity=Amount(next(numbers))), *others]
 
     assert "two different deals" in found(Moody())
@@ -82,8 +82,8 @@ def test_a_template_that_forgets_a_commitment() -> None:
 
 def test_a_template_that_never_waits() -> None:
     class Hasty(PurchaseOrder):
-        def effects(self, request: Request[OrderTerms]) -> Sequence[Effect]:
-            effects = super().effects(request)
+        def actions(self, request: Request[OrderTerms]) -> Sequence[Action]:
+            effects = super().actions(request)
             return [
                 (
                     replace(e, wait_at_most=timedelta(0))
@@ -98,14 +98,14 @@ def test_a_template_that_never_waits() -> None:
 
 def test_a_refund_that_does_not_say_what_it_moves() -> None:
     class Endless(Refund):
-        def effects(self, request: Request[RefundTerms]) -> Sequence[Effect]:
+        def actions(self, request: Request[RefundTerms]) -> Sequence[Action]:
             del request
             return [
                 Call(
                     PAYMENTS,
                     CHARGE,
                     {},
-                    moves=[],
+                    amounts=[],
                     wait_at_most=HOUR,
                     final=True,
                 )
@@ -118,7 +118,7 @@ def test_a_refund_that_does_not_say_what_it_moves() -> None:
 
 def test_a_refund_that_ignores_a_missing_reference() -> None:
     class Careless(Refund):
-        def effects(self, request: Request[RefundTerms]) -> Sequence[Effect]:
+        def actions(self, request: Request[RefundTerms]) -> Sequence[Action]:
             assert request.original is not None
             reference = request.original.results[0].reference
             money = Money(amount=request.terms.amount, currency=Currency("EUR"))
@@ -126,7 +126,7 @@ def test_a_refund_that_ignores_a_missing_reference() -> None:
                 PAYMENTS,
                 CHARGE,
                 {"payment": reference},
-                moves=[money],
+                amounts=[money],
                 wait_at_most=HOUR,
             )
             return [call]

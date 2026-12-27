@@ -6,8 +6,7 @@ seller has no say in either, so this protects only the buyer. If the seller
 needs protection too, write a template with a third role that can also release
 the credits.
 
-A mandate limits currencies, not credits. An agent that may use this template
-can put all of its owner's credits in escrow.
+Credits count against the buyer's limits when they go into escrow.
 """
 
 from collections.abc import Sequence
@@ -19,10 +18,10 @@ from pydantic import Field
 from transactor.core.template import (
     OPERATOR,
     Account,
+    Action,
     Asset,
-    Effect,
     Escrow,
-    Hold,
+    Move,
     OriginalEscrow,
     Request,
     Template,
@@ -77,14 +76,14 @@ class PaidWork(Template[WorkTerms]):
         return WorkTerms
 
     @override
-    def effects(self, request: Request[WorkTerms]) -> Sequence[Effect]:
+    def actions(self, request: Request[WorkTerms]) -> Sequence[Action]:
         escrow = Escrow(
             rules=(
                 Unlock((BUYER,), to=SELLER),
                 Unlock((BUYER,), to=BUYER, not_before=request.terms.deadline),
             )
         )
-        return [Hold(CREDITS, request.terms.credits, Account(BUYER), to=escrow)]
+        return [Move(CREDITS, request.terms.credits, Account(BUYER), to=escrow)]
 
 
 class PaymentTerms(Terms):
@@ -115,9 +114,9 @@ class ReleasePayment(Template[PaymentTerms]):
         return PaymentTerms
 
     @override
-    def effects(self, request: Request[PaymentTerms]) -> Sequence[Effect]:
+    def actions(self, request: Request[PaymentTerms]) -> Sequence[Action]:
         return [
-            Hold(
+            Move(
                 CREDITS,
                 request.terms.credits,
                 OriginalEscrow(),
@@ -136,9 +135,9 @@ class ReclaimPayment(ReleasePayment):
     )
 
     @override
-    def effects(self, request: Request[PaymentTerms]) -> Sequence[Effect]:
+    def actions(self, request: Request[PaymentTerms]) -> Sequence[Action]:
         return [
-            Hold(
+            Move(
                 CREDITS,
                 request.terms.credits,
                 OriginalEscrow(),

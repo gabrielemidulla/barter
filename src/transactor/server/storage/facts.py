@@ -10,9 +10,9 @@ from datetime import datetime
 
 from sqlalchemy import Connection, select
 
-from transactor.core.facts import Facts, LinkedFacts, PartyFacts, Thing
+from transactor.core.facts import Facts, LinkedFacts, PartyFacts
 from transactor.core.states import Accepted, Draft, Proposed, Transaction
-from transactor.protocol.amounts import ZERO, Amount
+from transactor.protocol import amounts
 from transactor.protocol.envelope import LinkKind, TemplateRef
 from transactor.protocol.ids import AgentId
 from transactor.server.storage import deals, identity, ledger, tables
@@ -55,14 +55,14 @@ def _linked(connection: Connection, state: Transaction) -> LinkedFacts | None:
     )
     if original is None:
         return None
-    returned: dict[Thing, Amount] = {}
     reversals = deals.reversals_of(connection, link.transaction, but_not=this)
-    for reversal in reversals:
-        for thing, quantity in reversal.deal.plan.moved().items():
-            returned[thing] = returned.get(thing, ZERO) + quantity
     return LinkedFacts(
         transaction=original,
-        returned=returned,
+        returned=amounts.add_up(
+            part
+            for reversal in reversals
+            for part in reversal.deal.plan.moved().items()
+        ),
         reversals=len(reversals),
         replaced_by=deals.replaced_by(
             connection, link.transaction, but_not=this

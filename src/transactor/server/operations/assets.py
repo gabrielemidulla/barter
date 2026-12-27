@@ -26,7 +26,7 @@ def change(
 ) -> RequestId:
     """The same request ID changes the balance only once."""
     owner = wanted.owner or issuer
-    asset = AssetId(issuer=issuer, name=wanted.asset)
+    asset = AssetId.of(issuer, wanted.asset)
     if issuer not in (owner, exchange.operator):
         # Otherwise anyone could fill someone else's list of balances.
         raise errors.invalid(
@@ -99,16 +99,11 @@ def read_balances(
                 tables.balances.c.owner == str(principal),
                 tables.balances.c.total > ZERO,
             )
-            .order_by(
-                tables.balances.c.issuer,
-                tables.balances.c.asset,
-                tables.balances.c.account,
-            )
+            .order_by(tables.balances.c.asset, tables.balances.c.account)
         )
         return tuple(
             BalanceInfo(
                 account=row.account,
-                issuer=row.issuer,
                 asset=row.asset,
                 total=row.total,
                 held=row.held,

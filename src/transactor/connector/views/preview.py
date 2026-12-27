@@ -13,24 +13,18 @@ from pydantic import JsonValue, ValidationError
 
 from transactor.connector.errors import DishonestError
 from transactor.protocol import base, canonical
-from transactor.protocol.amounts import Amount, Money
+from transactor.protocol.amounts import Amount, Quantity
 from transactor.protocol.base import Struct, Timestamp
 from transactor.protocol.envelope import Party
 from transactor.protocol.ids import (
     AccountName,
     AgentId,
-    AssetName,
-    Currency,
+    AssetId,
     Name,
     PrincipalId,
     ServiceName,
     TransactionId,
 )
-
-
-class _Asset(Struct):
-    issuer: PrincipalId
-    name: AssetName
 
 
 class _Account(Struct):
@@ -44,18 +38,13 @@ class _Unlock(Struct):
     not_before: Timestamp | None
 
 
-class _Hold(Struct):
-    kind: Literal["hold"]
-    asset: _Asset
+class _Move(Struct):
+    kind: Literal["move"]
+    asset: AssetId
     quantity: Amount
     source: _Account
     target: _Account
     escrow: tuple[_Unlock, ...]
-
-
-class _Moved(Struct):
-    thing: _Asset | Currency
-    quantity: Amount
 
 
 class _Call(Struct):
@@ -65,25 +54,25 @@ class _Call(Struct):
     request: dict[str, JsonValue]
     final: bool
     wait_at_most_seconds: int
-    moves: tuple[_Moved, ...]
+    amounts: tuple[Quantity, ...]
 
 
 class _Commitment(Struct):
     agent: AgentId
-    amounts: tuple[Money, ...]
+    amounts: tuple[Quantity, ...]
 
 
 class _Condition(Struct):
     agent: AgentId
     account: _Account
-    asset: _Asset
+    asset: AssetId
     at_least: Amount
 
 
 class Preview(Struct):
     """What the exchange says a commit would do."""
 
-    holds: tuple[_Hold, ...]
+    moves: tuple[_Move, ...]
     calls: tuple[_Call, ...]
     commitments: tuple[_Commitment, ...]
     conditions: tuple[_Condition, ...]
@@ -105,7 +94,7 @@ class Words:
     def effects(self) -> list[str]:
         """What a commit does, in order."""
         return [
-            *(self._hold(hold) for hold in self._preview.holds),
+            *(self._move(move) for move in self._preview.moves),
             *(self._call(call) for call in self._preview.calls),
         ]
 
@@ -122,10 +111,8 @@ class Words:
         """What each role uses up of its owner's limits."""
         found: dict[str, list[str]] = {}
         for item in self._preview.commitments:
-            amounts = found.setdefault(self._agent(item.agent), [])
-            amounts += [
-                f"{money.amount} {money.currency}" for money in item.amounts
-            ]
+            said = found.setdefault(self._agent(item.agent), [])
+            said += [self._quantity(each) for each in item.amounts]
         return found
 
     def final_steps(self) -> list[str]:
@@ -136,12 +123,12 @@ class Words:
             if call.final
         ]
 
-    def _hold(self, hold: _Hold) -> str:
+    def _move(self, move: _Move) -> str:
         said = (
-            f"{self._units(hold.quantity, hold.asset)} move from"
-            f" {self._account(hold.source)} to {self._account(hold.target)}"
+            f"{self._units(move.quantity, move.asset)} move from"
+            f" {self._account(move.source)} to {self._account(move.target)}"
         )
-        return ". ".join([said, *(self._unlock(rule) for rule in hold.escrow)])
+        return ". ".join([said, *(self._unlock(rule) for rule in move.escrow)])
 
     def _unlock(self, rule: _Unlock) -> str:
         signers = " and ".join(self.who(signer) for signer in rule.signers)
@@ -159,7 +146,7 @@ class Words:
         return f"From there, {signers}{together} can {what}{start}"
 
     def _call(self, call: _Call) -> str:
-        moved = ", ".join(self._moved(each) for each in call.moves)
+        moved = ", ".join(self._quantity(each) for each in call.amounts)
         request = json.dumps(call.request, ensure_ascii=False)
         return (
             f"The service {call.service} is asked to {call.operation}:"
@@ -169,12 +156,12 @@ class Words:
             + (". It cannot be undone" if call.final else "")
         )
 
-    def _moved(self, moved: _Moved) -> str:
-        if isinstance(moved.thing, _Asset):
-            return self._units(moved.quantity, moved.thing)
-        return f"{moved.quantity} {moved.thing}"
+    def _quantity(self, quantity: Quantity) -> str:
+        if isinstance(quantity.asset, AssetId):
+            return self._units(quantity.amount, quantity.asset)
+        return f"{quantity.amount} {quantity.asset}"
 
-    def _units(self, quantity: Amount, asset: _Asset) -> str:
+    def _units(self, quantity: Amount, asset: AssetId) -> str:
         """Names units, always with their issuer.
 
         Anyone can give their units any name.

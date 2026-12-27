@@ -36,7 +36,6 @@ from transactor.protocol.amounts import ZERO, Amount
 from transactor.protocol.envelope import LinkKind
 from transactor.protocol.ids import (
     AgentId,
-    Currency,
     MandateId,
     Name,
     PrincipalId,
@@ -194,7 +193,7 @@ def _check_draft(example: Example) -> None:
 
 def _check_moves(example: Example, deal: Deal) -> None:
     for call in deal.plan.calls:
-        if not call.moves and call.operation not in example.moves_nothing:
+        if not call.amounts and call.operation not in example.moves_nothing:
             raise _WrongError(
                 f"{call.service} {call.operation} does not say what it moves."
                 " If it moves no "
@@ -235,13 +234,13 @@ def _agreeing(example: Example, deal: Deal) -> Iterator[_Situation]:
             f"The {party.role} withdraws after everyone accepted",
             lambda role=party.role: _withdraw(example, role),
         )
-        if any(money.amount for money in deal.plan.committed_by(party.agent)):
+        if any(deal.plan.committed_by(party.agent).values()):
             yield (
                 f"The mandate of the {party.role} is too small",
                 lambda role=party.role: _too_small(example, role),
             )
     yield "The deadline passes before the commit", lambda: _too_late(example)
-    for number, hold in enumerate(deal.plan.holds):
+    for number, hold in enumerate(deal.plan.moves):
         yield (
             f"Another deal takes the {hold.quantity} {hold.asset.name} first",
             lambda n=number: _taken(example, n),
@@ -343,7 +342,7 @@ def _too_late(example: Example) -> None:
 def _taken(example: Example, number: int) -> None:
     trial = _Rehearsal(example)
     trial.agree()
-    hold, exchange = trial.deal.plan.holds[number], trial.exchange
+    hold, exchange = trial.deal.plan.moves[number], trial.exchange
     free = exchange.ledger.balance(hold.source, hold.asset).available
     exchange.ledger = exchange.ledger.apply(
         [Hold(hold.asset, hold.source, free)]
@@ -561,7 +560,7 @@ class _Rehearsal:
     def _supply(self, deal: Deal) -> None:
         """Give every party the units that the deal takes from it."""
         needed: dict[tuple[AccountId, AssetId], Amount] = {}
-        for hold in deal.plan.holds:
+        for hold in deal.plan.moves:
             if isinstance(hold.source.owner, PrincipalId):
                 at = (hold.source, hold.asset)
                 needed[at] = needed.get(at, ZERO) + hold.quantity
@@ -582,11 +581,6 @@ class _Rehearsal:
     ) -> None:
         """Allows this deal, up to exactly what the role commits."""
         agent = self.agents[role]
-        totals: dict[Currency, Amount] = {}
-        for money in deal.plan.committed_by(agent.id):
-            totals[money.currency] = (
-                totals.get(money.currency, ZERO) + money.amount
-            )
         agent.mandate = Mandate(
             id=MandateId("mnd_rehearsal"),
             principal=agent.principal,
@@ -594,11 +588,11 @@ class _Rehearsal:
             templates=(deal.envelope.template.name,),
             limits=tuple(
                 Limit(
-                    currency=currency,
+                    asset=asset,
                     per_deal=total if per_deal is None else per_deal,
                     per_period=_PLENTY,
                 )
-                for currency, total in totals.items()
+                for asset, total in deal.plan.committed_by(agent.id).items()
             ),
             period=Period.MONTH,
             expires_at=self.exchange.now + timedelta(days=3650),

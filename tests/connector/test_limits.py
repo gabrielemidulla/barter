@@ -4,7 +4,7 @@ import pytest
 
 from tests.helpers import NOW
 from transactor.connector.views import limits
-from transactor.protocol.amounts import Amount, Money
+from transactor.protocol.amounts import Amount, Quantity
 from transactor.protocol.api import MandateInfo
 from transactor.protocol.canonical import Digest
 from transactor.protocol.ids import Currency
@@ -29,13 +29,13 @@ def test_what_is_left_of_a_limit(
             "templates": ["purchase-order"],
             "counterparties": None,
             "limits": [
-                {"currency": "EUR", "per_deal": "500", "per_period": "2000"}
+                {"asset": "EUR", "per_deal": "500", "per_period": "2000"}
             ],
             "period": "month",
             "expires_at": "2027-10-01T00:00:00Z",
         },
         used=tuple(
-            Money(amount=Amount(much), currency=Currency(what))
+            Quantity(asset=Currency(what), amount=Amount(much))
             for much, what in used
         ),
         period_ends=NOW,

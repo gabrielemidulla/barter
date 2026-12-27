@@ -86,7 +86,7 @@ def _holds(state: Transaction) -> list[str]:
             status = "not reserved"
     return [
         f"  {status}: {hold.quantity} {hold.asset.name} of {hold.source.owner}"
-        for hold in state.deal.plan.holds
+        for hold in state.deal.plan.moves
     ]
 
 

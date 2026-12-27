@@ -273,11 +273,11 @@ def test_a_worker_stopped_at_any_point(
     helpers.ok(shop.atlas.owner.issue("budget-eur", "50000"))
     shop.atlas.owner.give_mandate(
         shop.atlas,
-        limits=[{"currency": "EUR", "per_deal": "1500", "per_period": "90000"}],
+        limits=[{"asset": "EUR", "per_deal": "1500", "per_period": "90000"}],
     )
     shop.nova.owner.give_mandate(
         shop.nova,
-        limits=[{"currency": "EUR", "per_deal": "1500", "per_period": "90000"}],
+        limits=[{"asset": "EUR", "per_deal": "1500", "per_period": "90000"}],
     )
 
     def let_another_worker_go_on() -> None:

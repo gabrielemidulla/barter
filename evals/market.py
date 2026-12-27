@@ -51,7 +51,7 @@ class Market:
         `units` is what the owner has, such as sensor="100".
         """
         limit: dict[str, Any] = {
-            "currency": "EUR",
+            "asset": "EUR",
             "per_deal": "1500",
             "per_period": "5000",
         }
@@ -62,7 +62,7 @@ class Market:
             self.folder,
             name,
             templates=[template.name for template in TEMPLATES],
-            limits=[limit],
+            limits=[limit, server_helpers.CREDITS_LIMIT],
             expires_at=base.write_time(
                 exchange.real_time() + timedelta(days=300)
             ),
@@ -91,7 +91,9 @@ class Market:
     def has(self, owner: PrincipalId, asset: str, account: str = "main") -> str:
         rows = assets.read_balances(self.world.exchange, owner)
         found = [
-            row for row in rows if (row.asset, row.account) == (asset, account)
+            row
+            for row in rows
+            if (row.asset.name, row.account) == (asset, account)
         ]
         return str(found[0].total) if found else "0"
 

@@ -89,7 +89,7 @@ def test_two_replacements_of_one_offer(atlas: Trader, nova: Trader) -> None:
 def test_many_commits_for_the_same_stock(world: World) -> None:
     nova = world.seller(sensors="100")
     buyers = [world.buyer(f"atlas{number}") for number in range(6)]
-    limits = [{"currency": "EUR", "per_deal": "9000", "per_period": "9000"}]
+    limits = [{"asset": "EUR", "per_deal": "9000", "per_period": "9000"}]
     nova.owner.give_mandate(nova, limits=limits)
     accepted = [(buyer, world.accepted(buyer, nova)) for buyer in buyers]
     found = outcomes(

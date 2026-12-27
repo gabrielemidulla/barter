@@ -123,8 +123,8 @@ def test_ledger_movements_add_up(
     wrong = owner.run(
         lambda connection: connection.execute(
             text(
-                "SELECT a.asset FROM assets a JOIN balances b USING (issuer,"
-                " asset) GROUP BY a.issuer, a.asset, a.issued HAVING"
+                "SELECT a.asset FROM assets a JOIN balances b USING (asset)"
+                " GROUP BY a.asset, a.issued HAVING"
                 " sum(b.total) <> a.issued"
             )
         ).all()

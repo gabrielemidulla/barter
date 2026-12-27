@@ -208,7 +208,7 @@ def test_the_owner_approves_through_the_link_the_agent_shows(
     world: World, tmp_path: Path
 ) -> None:
     limit = {
-        "currency": "EUR",
+        "asset": "EUR",
         "per_deal": "1500",
         "per_period": "3000",
         "approval_above": "100",

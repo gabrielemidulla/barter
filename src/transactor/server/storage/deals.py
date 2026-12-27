@@ -37,13 +37,11 @@ from transactor.core.states import (
     Stuck,
     Transaction,
 )
-from transactor.protocol.amounts import ZERO, Amount
 from transactor.protocol.api import StateName
 from transactor.protocol.canonical import Salt
 from transactor.protocol.envelope import LinkKind, Suggestion
 from transactor.protocol.ids import (
     AgentId,
-    Currency,
     TemplateName,
     TransactionId,
 )
@@ -218,21 +216,16 @@ def _save_commitments(connection: Connection, state: Transaction) -> None:
         return
     rows: list[dict[str, Any]] = []
     for agent, signed_at in first_signatures(state).items():
-        totals: dict[Currency, Amount] = {}
-        for money in state.deal.plan.committed_by(agent):
-            totals[money.currency] = (
-                totals.get(money.currency, ZERO) + money.amount
-            )
         rows += [
             {
                 "transaction": transaction,
                 "agent": agent,
-                "currency": currency,
+                "asset": asset,
                 "amount": amount,
                 "signed_at": signed_at,
                 "counts": True,
             }
-            for currency, amount in totals.items()
+            for asset, amount in state.deal.plan.committed_by(agent).items()
         ]
     if rows:
         connection.execute(

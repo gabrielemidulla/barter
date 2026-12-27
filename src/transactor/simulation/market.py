@@ -17,7 +17,13 @@ from transactor.connector.views.deals import DealView
 from transactor.protocol import base
 from transactor.protocol.amounts import Amount
 from transactor.protocol.envelope import Link, LinkKind
-from transactor.protocol.ids import AgentId, AssetName, RoleName, TransactionId
+from transactor.protocol.ids import (
+    AgentId,
+    AssetId,
+    AssetName,
+    RoleName,
+    TransactionId,
+)
 from transactor.simulation.fake_services import Fault
 from transactor.simulation.runner import START, Participant, Simulation
 from transactor.templates.listing import CloseListing, Listing
@@ -84,15 +90,20 @@ def _mandate(
     ask_above: str | None = None,
 ) -> dict[str, JsonValue]:
     limit: dict[str, JsonValue] = {
-        "currency": "EUR",
+        "asset": "EUR",
         "per_deal": deal,
         "per_period": month,
     }
     if ask_above is not None:
         limit["approval_above"] = ask_above
+    credits_limit: dict[str, JsonValue] = {
+        "asset": AssetId.of(simulation.exchange.operator, _CREDITS),
+        "per_deal": deal,
+        "per_period": month,
+    }
     return {
         "templates": [template.name for template in TEMPLATES],
-        "limits": [limit],
+        "limits": [limit, credits_limit],
         "period": "month",
         "expires_at": base.write_time(
             simulation.clock.now + timedelta(days=3650)

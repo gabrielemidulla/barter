@@ -111,7 +111,7 @@ def _check_movements(
 
 
 def _expected(state: Transaction) -> tuple[Change, ...]:
-    planned = state.deal.plan.holds
+    planned = state.deal.plan.moves
     holds = tuple(
         Hold(hold.asset, hold.source, hold.quantity) for hold in planned
     )
@@ -195,14 +195,14 @@ def _check_ledger(
     for (_, asset), balance in stored.items():
         totals[asset] = totals.get(asset, ZERO) + balance.total
     for row in connection.execute(select(tables.assets)):
-        asset = AssetId(issuer=row.issuer, name=row.asset)
+        asset = row.asset
         if totals.get(asset, ZERO) != row.issued:
-            yield f"the {asset.name} of {asset.issuer} do not add up"
+            yield f"the units of {asset} do not add up"
 
     reserved: dict[object, Amount] = {}
     for state in found.values():
         if isinstance(state, Committing | Stuck):
-            for hold in state.deal.plan.holds:
+            for hold in state.deal.plan.moves:
                 slot = (hold.source, hold.asset)
                 reserved[slot] = reserved.get(slot, ZERO) + hold.quantity
     if reserved != {

@@ -10,10 +10,10 @@ from datetime import datetime
 from pydantic import JsonValue
 from sqlalchemy import Connection
 
-from transactor.core.deal import Condition, EscrowRule, PlannedCall, PlannedHold
+from transactor.core.deal import Condition, EscrowRule, PlannedCall, PlannedMove
 from transactor.core.ledger import AccountId
 from transactor.core.mandates import Mandate
-from transactor.protocol.amounts import Money
+from transactor.protocol.amounts import Amount
 from transactor.protocol.changes import (
     AddAgent,
     AddStockSystem,
@@ -27,7 +27,7 @@ from transactor.protocol.changes import (
     Revoke,
 )
 from transactor.protocol.envelope import Envelope
-from transactor.protocol.ids import AgentId, PrincipalId
+from transactor.protocol.ids import AgentId, AnyAsset, PrincipalId
 from transactor.server import errors
 from transactor.server.errors import ProblemError
 from transactor.server.exchange import Exchange
@@ -111,9 +111,10 @@ def review(
                     "Give the mandate",
                     change,
                     "The agent can agree to anything within these limits"
-                    " without asking you. They only count money: your other"
-                    " units, such as stock, have no limit. Neither has giving"
-                    " back what you got in a deal, if it covers refunds.",
+                    " without asking you. It cannot pay with or give away"
+                    " anything that has no limit here. Giving back what you got"
+                    " in a deal is not limited, if the mandate covers"
+                    " refunds.",
                 ),
             )
         case Revoke():
@@ -272,9 +273,11 @@ def _mandate_facts(mandate: Mandate) -> tuple[Fact, ...]:
         )
         if limit.approval_above is not None:
             money += f", asking you above {limit.approval_above}"
-        facts.append((f"Limit in {limit.currency}", money))
+        facts.append((f"Limit in {limit.asset}", money))
     if not mandate.limits:
-        facts.append(("Limit", "it cannot commit any money"))
+        facts.append(
+            ("Limit", "it cannot give anything away or pay for anything")
+        )
     return (*facts, ("Ends", _moment(mandate.expires_at)))
 
 
@@ -289,7 +292,7 @@ def _deal_question(waiting: WaitingDeal) -> Question:
         ),
         (
             "Your side commits",
-            _money(deal.plan.committed_by(waiting.agent)) or "no money",
+            _amounts(deal.plan.committed_by(waiting.agent)) or "nothing",
         ),
     ]
     facts += [
@@ -304,7 +307,7 @@ def _deal_question(waiting: WaitingDeal) -> Question:
     facts += [
         (f"Term: {name}", value) for name, value in _flat(deal.content.terms)
     ]
-    steps = (*deal.plan.holds, *deal.plan.calls)
+    steps = (*deal.plan.moves, *deal.plan.calls)
     names = _names(envelope, waiting.agent)
     facts += [
         (f"Step {number}", _step(step, names))
@@ -341,9 +344,9 @@ def _names(envelope: Envelope, mine: AgentId) -> dict[str, str]:
     return names if me is None else names | {me.principal: "you"}
 
 
-def _step(step: PlannedHold | PlannedCall, names: Mapping[str, str]) -> str:
+def _step(step: PlannedMove | PlannedCall, names: Mapping[str, str]) -> str:
     match step:
-        case PlannedHold():
+        case PlannedMove():
             release = "".join(_release(rule, names) for rule in step.escrow)
             issuer = _name(step.asset.issuer, names)
             return (
@@ -398,8 +401,8 @@ def _moment(time: datetime) -> str:
     return f"{time.day} {time:%B %Y, %H:%M} UTC"
 
 
-def _money(amounts: Iterable[Money]) -> str:
-    return ", ".join(f"{money.amount} {money.currency}" for money in amounts)
+def _amounts(amounts: Mapping[AnyAsset, Amount]) -> str:
+    return ", ".join(f"{amount} {asset}" for asset, amount in amounts.items())
 
 
 def _flat(value: Mapping[str, JsonValue], before: str = "") -> Iterable[Fact]:

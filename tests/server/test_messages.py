@@ -254,7 +254,7 @@ def test_an_approval_is_news_only_for_the_agent_that_waits(
     world: World, nova: Trader
 ) -> None:
     limit = {
-        "currency": "EUR",
+        "asset": "EUR",
         "per_deal": "1500",
         "per_period": "3000",
         "approval_above": "10",

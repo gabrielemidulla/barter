@@ -312,7 +312,7 @@ def _finish_step(
         )
     if direction is Direction.UNDOING and not _to_undo(results):
         releases = tuple(
-            Release(h.asset, h.source, h.quantity) for h in deal.plan.holds
+            Release(h.asset, h.source, h.quantity) for h in deal.plan.moves
         )
         return Decision(
             RolledBack(deal, signatures, results, now), ledger=releases

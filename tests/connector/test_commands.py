@@ -90,13 +90,13 @@ def test_a_mandate_from_the_command_line_works(
     assert mandate["period"] == "week"
     assert mandate["limits"] == [
         {
-            "currency": "EUR",
+            "asset": "EUR",
             "per_deal": "1500",
             "per_period": "3000",
             "approval_above": "500",
         },
         {
-            "currency": "USD",
+            "asset": "USD",
             "per_deal": "1",
             "per_period": "2",
             "approval_above": None,

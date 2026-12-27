@@ -138,7 +138,7 @@ def test_the_audit_notices_mistakes(postgres: str) -> None:
             connection.execute(
                 update(tables.balances)
                 .where(
-                    tables.balances.c.asset == "credits",
+                    tables.balances.c.asset.startswith("credits@"),
                     tables.balances.c.total > Amount(1),
                 )
                 .values(total=tables.balances.c.total - Amount(1))
@@ -148,7 +148,7 @@ def test_the_audit_notices_mistakes(postgres: str) -> None:
         found = audit.find_problems(simulation)
         assert "the balances do not follow from the movements" in found
         assert any(
-            "credits of prn_operator do not add up" in problem
+            "units of credits@prn_operator do not add up" in problem
             for problem in found
         )
 
@@ -180,7 +180,7 @@ def test_the_audit_notices_deals_that_move_nothing(
 ) -> None:
     def give_back(deal: Deal) -> tuple[Release, ...]:
         return tuple(
-            Release(h.asset, h.source, h.quantity) for h in deal.plan.holds
+            Release(h.asset, h.source, h.quantity) for h in deal.plan.moves
         )
 
     monkeypatch.setattr(transitions, "transfers", give_back)
@@ -336,7 +336,7 @@ def test_the_command_leaves_files_but_no_database(
 
     again = simulate(postgres, "--output", str(folder))
     assert again.exit_code != 0
-    assert "exists already" in again.output
+    assert "already" in again.output
 
 
 def test_a_server_that_cannot_be_used() -> None:

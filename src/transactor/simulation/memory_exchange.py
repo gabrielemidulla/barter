@@ -13,7 +13,7 @@ from transactor.core import template as core_template
 from transactor.core import transitions
 from transactor.core.deal import Deal
 from transactor.core.decisions import Decision, Refused, WaitsForApproval
-from transactor.core.facts import Facts, LinkedFacts, PartyFacts, Thing
+from transactor.core.facts import Facts, LinkedFacts, PartyFacts
 from transactor.core.ledger import MAIN, AccountId, AssetId, Issue, Ledger
 from transactor.core.mandates import Mandate
 from transactor.core.states import (
@@ -28,14 +28,14 @@ from transactor.core.states import (
     Transaction,
 )
 from transactor.core.template import DraftRequest, Template, Terms
-from transactor.protocol import canonical, receipts, statements
-from transactor.protocol.amounts import ZERO, Amount
+from transactor.protocol import amounts, canonical, receipts, statements
+from transactor.protocol.amounts import Amount
 from transactor.protocol.canonical import Digest, Salt
 from transactor.protocol.envelope import Link, LinkKind, Party, Suggestion
 from transactor.protocol.ids import (
     AgentId,
+    AnyAsset,
     AssetName,
-    Currency,
     ExchangeId,
     PrincipalId,
     TemplateName,
@@ -107,7 +107,7 @@ class Exchange:
         """Issues `count` units of an asset to the main account of `owner`."""
         account = AccountId(owner=owner, name=MAIN)
         self.ledger = self.ledger.apply(
-            [Issue(AssetId(issuer=issuer, name=name), account, Amount(count))]
+            [Issue(AssetId.of(issuer, name), account, Amount(count))]
         )
 
     def available(
@@ -115,9 +115,7 @@ class Exchange:
     ) -> Amount:
         """Returns the units in the main account that no deal has reserved."""
         account = AccountId(owner=owner, name=MAIN)
-        return self.ledger.balance(
-            account, AssetId(issuer=issuer, name=name)
-        ).available
+        return self.ledger.balance(account, AssetId.of(issuer, name)).available
 
     # What agents do
 
@@ -271,7 +269,7 @@ class Exchange:
             ),
         )
 
-    def used(self, agent: AgentId, but_not: Deal) -> dict[Currency, Amount]:
+    def used(self, agent: AgentId, but_not: Deal) -> dict[AnyAsset, Amount]:
         """Adds up what the agent has committed in the current period.
 
         The deal `but_not` is left out.
@@ -284,7 +282,7 @@ class Exchange:
             or self.now
         )
         period = mandate.period.start(mine)
-        used: dict[Currency, Amount] = {}
+        used: list[tuple[AnyAsset, Amount]] = []
         link = but_not.envelope.link
         for transaction, state in self.deals.items():
             if transaction == but_not.envelope.transaction or isinstance(
@@ -302,18 +300,15 @@ class Exchange:
                 signed_at is not None
                 and mandate.period.start(signed_at) == period
             ):
-                for money in state.deal.plan.committed_by(agent):
-                    used[money.currency] = (
-                        used.get(money.currency, ZERO) + money.amount
-                    )
-        return used
+                used += state.deal.plan.committed_by(agent).items()
+        return amounts.add_up(used)
 
     def linked(self, link: Link, but_not: TransactionId) -> LinkedFacts:
         """Loads what the core needs to know about a linked deal.
 
         The deal `but_not` is not counted.
         """
-        returned: dict[Thing, Amount] = {}
+        returned: list[tuple[AnyAsset, Amount]] = []
         reversals, replacement = 0, None
         for transaction, state in self.deals.items():
             if (
@@ -333,10 +328,12 @@ class Exchange:
                 and isinstance(state, Committing | Stuck | Committed)
             ):
                 reversals += 1
-                for thing, quantity in state.deal.plan.moved().items():
-                    returned[thing] = returned.get(thing, ZERO) + quantity
+                returned += state.deal.plan.moved().items()
         return LinkedFacts(
-            self.deals[link.transaction], returned, reversals, replacement
+            self.deals[link.transaction],
+            amounts.add_up(returned),
+            reversals,
+            replacement,
         )
 
     def save[S: Transaction](

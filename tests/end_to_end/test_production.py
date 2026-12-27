@@ -35,7 +35,7 @@ from transactor.protocol.ids import (
 pytestmark = [pytest.mark.end_to_end, pytest.mark.timeout(1500)]
 MANDATE: dict[str, JsonValue] = {
     "templates": ["purchase-order", "refund"],
-    "limits": [{"currency": "EUR", "per_deal": "1500", "per_period": "3000"}],
+    "limits": [{"asset": "EUR", "per_deal": "1500", "per_period": "3000"}],
     "period": "month",
     "expires_at": "2099-01-01T00:00:00.000000Z",
 }

@@ -20,6 +20,7 @@ from transactor.protocol.envelope import Link
 from transactor.protocol.ids import (
     AccountName,
     AgentId,
+    AssetId,
     AssetName,
     PrincipalId,
     RoleName,
@@ -81,7 +82,7 @@ class Balance(BaseModel):
     """What your owner has of one asset in one account."""
 
     asset: AssetName
-    issued_by: PrincipalId
+    id: AssetId
     account: AccountName = Field(
         description=(
             "Deals take units from main. Others, such as spent and sold, only"
@@ -212,8 +213,8 @@ def add_deal_tools(server: MCPServer, agent: Agent) -> None:
                 you_may=None if mandate is None else limits.describe(mandate),
                 balances=[
                     Balance(
-                        asset=each.asset,
-                        issued_by=each.issuer,
+                        asset=each.asset.name,
+                        id=each.asset,
                         account=each.account,
                         total=each.total,
                         free=(

@@ -4,6 +4,7 @@ They are opaque: nothing readable about a person or company.
 """
 
 import re
+from typing import Self
 
 from transactor.protocol.base import Text
 
@@ -84,6 +85,46 @@ class ServiceName(Name):
 
 
 class Currency(Text):
-    """An ISO 4217 code, such as `EUR`."""
+    """Money outside the exchange: an ISO 4217 code, such as `EUR`."""
 
     pattern = re.compile(r"[A-Z]{3}")
+
+
+class AssetId(Text):
+    """Something that is issued and counted on the exchange.
+
+    It is written as `name@issuer`. The issuer is part of the ID, so a
+    stranger's "credits" are a different asset.
+    """
+
+    pattern = re.compile(
+        rf"{AssetName.pattern.pattern}@{PrincipalId.pattern.pattern}"
+    )
+
+    @classmethod
+    def of(cls, issuer: PrincipalId, name: AssetName) -> Self:
+        """The ID of the asset with this issuer and name."""
+        return cls(f"{name}@{issuer}")
+
+    @property
+    def name(self) -> AssetName:
+        """The name that the issuer gave it."""
+        return AssetName(self.partition("@")[0])
+
+    @property
+    def issuer(self) -> PrincipalId:
+        """Who issues it."""
+        return PrincipalId(self.partition("@")[2])
+
+
+# Anything that a deal can move.
+type AnyAsset = AssetId | Currency
+
+
+def read_asset(text: str) -> AnyAsset:
+    """Read the ID of an asset or a currency.
+
+    Raises:
+        ValueError: It is neither.
+    """
+    return AssetId(text) if "@" in text else Currency(text)

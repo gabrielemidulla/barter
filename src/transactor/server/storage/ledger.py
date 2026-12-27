@@ -39,7 +39,7 @@ _KINDS = {
 def slots_of(deal: Deal) -> set[Slot]:
     """Every account that this deal reads or changes."""
     slots = {(item.account, item.asset) for item in deal.plan.conditions}
-    for hold in deal.plan.holds:
+    for hold in deal.plan.moves:
         slots |= {(hold.source, hold.asset), (hold.target, hold.asset)}
     return slots
 
@@ -60,7 +60,7 @@ def load(
                 [
                     dict(
                         zip(
-                            ("owner", "account", "issuer", "asset"),
+                            ("owner", "account", "asset"),
                             key,
                             strict=True,
                         )
@@ -74,7 +74,6 @@ def load(
     columns = (
         tables.balances.c.owner,
         tables.balances.c.account,
-        tables.balances.c.issuer,
         tables.balances.c.asset,
     )
     query = (
@@ -101,8 +100,7 @@ def save(connection: Connection, before: Ledger, after: Ledger) -> None:
                 .where(
                     tables.balances.c.owner == str(account.owner),
                     tables.balances.c.account == account.name,
-                    tables.balances.c.issuer == asset.issuer,
-                    tables.balances.c.asset == asset.name,
+                    tables.balances.c.asset == asset,
                 )
                 .values(total=balance.total, held=balance.held)
             )
@@ -121,28 +119,22 @@ def lock_issued(
     """
     connection.execute(
         upsert(tables.assets)
-        .values(issuer=asset.issuer, asset=asset.name, issued=ZERO)
+        .values(asset=asset, issued=ZERO)
         .on_conflict_do_nothing()
     )
     issued = connection.execute(
         select(tables.assets.c.issued)
-        .where(
-            tables.assets.c.issuer == asset.issuer,
-            tables.assets.c.asset == asset.name,
-        )
+        .where(tables.assets.c.asset == asset)
         .with_for_update()
     ).scalar_one()
-    return Ledger(ledger.balances, {asset: issued})  # pyright: ignore[reportUnhashable]
+    return Ledger(ledger.balances, {asset: issued})
 
 
 def save_issued(connection: Connection, asset: AssetId, ledger: Ledger) -> None:
     """Write how much of this asset now exists."""
     connection.execute(
         update(tables.assets)
-        .where(
-            tables.assets.c.issuer == asset.issuer,
-            tables.assets.c.asset == asset.name,
-        )
+        .where(tables.assets.c.asset == asset)
         .values(issued=ledger.issued[asset])
     )
 
@@ -202,15 +194,14 @@ def slot_of(row: Row[tuple[object, ...]]) -> Slot:
     kind = TransactionId if owner.startswith("txn_") else PrincipalId
     return (
         AccountId(owner=kind(owner), name=row.account),
-        AssetId(issuer=row.issuer, name=row.asset),
+        row.asset,
     )
 
 
-def _key(slot: Slot) -> tuple[str, str, str, str]:
+def _key(slot: Slot) -> tuple[str, str, str]:
     account, asset = slot
     return (
         str(account.owner),
         str(account.name),
-        str(asset.issuer),
-        str(asset.name),
+        str(asset),
     )

@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import Field, JsonValue, model_validator
 
 from transactor.protocol import canonical
-from transactor.protocol.amounts import Amount, Money
+from transactor.protocol.amounts import Amount, Quantity
 from transactor.protocol.base import Struct, Text, Timestamp
 from transactor.protocol.canonical import Digest, Salt
 from transactor.protocol.envelope import (
@@ -19,6 +19,7 @@ from transactor.protocol.envelope import (
 from transactor.protocol.ids import (
     AccountName,
     AgentId,
+    AssetId,
     AssetName,
     ExchangeId,
     KeyId,
@@ -151,8 +152,7 @@ class BalanceInfo(Struct):
     """
 
     account: AccountName
-    issuer: PrincipalId
-    asset: AssetName
+    asset: AssetId
     total: Amount
     held: Amount
 
@@ -205,8 +205,7 @@ class StepInfo(Struct):
 class EscrowInfo(Struct):
     """Units of one asset that are in escrow."""
 
-    issuer: PrincipalId
-    asset: AssetName
+    asset: AssetId
     quantity: Amount
 
 
@@ -370,7 +369,7 @@ class MandateInfo(Struct):
 
     hash: Digest
     mandate: dict[str, JsonValue]
-    used: tuple[Money, ...]
+    used: tuple[Quantity, ...]
     period_ends: Timestamp
 
     def is_genuine(self) -> bool:

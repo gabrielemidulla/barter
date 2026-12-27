@@ -12,10 +12,10 @@ from transactor.core.mandates import Limit, Mandate, Period
 from transactor.core.template import (
     OPERATOR,
     Account,
+    Action,
     Asset,
-    Effect,
     Escrow,
-    Hold,
+    Move,
     OriginalEscrow,
     Request,
     Template,
@@ -27,6 +27,7 @@ from transactor.protocol.base import AnyTimestamp
 from transactor.protocol.envelope import LinkKind
 from transactor.protocol.ids import (
     AgentId,
+    AssetId,
     AssetName,
     Currency,
     MandateId,
@@ -103,14 +104,14 @@ class PaidWork(Template[WorkTerms]):
     def terms(self) -> type[WorkTerms]:
         return WorkTerms
 
-    def effects(self, request: Request[WorkTerms]) -> Sequence[Effect]:
+    def actions(self, request: Request[WorkTerms]) -> Sequence[Action]:
         rules = (
             Unlock((BUYER,), to=SELLER),
             Unlock((BUYER,), to=BUYER, not_before=request.terms.deadline),
         )
         credits_ = Asset(OPERATOR, CREDITS)
         return [
-            Hold(
+            Move(
                 credits_,
                 request.terms.credits,
                 Account(BUYER),
@@ -143,11 +144,11 @@ class UnlockWork(Template[UnlockTerms]):
     def terms(self) -> type[UnlockTerms]:
         return UnlockTerms
 
-    def effects(self, request: Request[UnlockTerms]) -> Sequence[Effect]:
+    def actions(self, request: Request[UnlockTerms]) -> Sequence[Action]:
         terms = request.terms
         target = Account(terms.to)
         return [
-            Hold(
+            Move(
                 Asset(OPERATOR, CREDITS),
                 terms.credits,
                 OriginalEscrow(),
@@ -174,7 +175,7 @@ class Listing(Template[ListingTerms]):
     def terms(self) -> type[ListingTerms]:
         return ListingTerms
 
-    def effects(self, request: Request[ListingTerms]) -> Sequence[Effect]:
+    def actions(self, request: Request[ListingTerms]) -> Sequence[Action]:
         del request
         return ()
 
@@ -211,7 +212,12 @@ def make_agent(
         templates=ALL_TEMPLATES,
         limits=(
             Limit(
-                currency=EUR,
+                asset=EUR,
+                per_deal=Amount(per_deal),
+                per_period=Amount(per_period),
+            ),
+            Limit(
+                asset=AssetId.of(PrincipalId("prn_operator"), CREDITS),
                 per_deal=Amount(per_deal),
                 per_period=Amount(per_period),
             ),

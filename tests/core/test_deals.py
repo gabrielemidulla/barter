@@ -48,8 +48,7 @@ from transactor.core.template import (
     OPERATOR,
     Account,
     Asset,
-    Effect,
-    Hold,
+    Move,
     Request,
     TemplateError,
 )
@@ -76,7 +75,7 @@ def bought(exchange: Exchange, atlas: Agent, nova: Agent) -> TransactionId:
 def sold(exchange: Exchange, nova: Agent) -> Amount:
     account = AccountId(owner=nova.principal, name=SOLD)
     return exchange.ledger.balance(
-        account, AssetId(issuer=nova.principal, name=SENSOR)
+        account, AssetId.of(nova.principal, SENSOR)
     ).total
 
 
@@ -392,7 +391,7 @@ def test_a_smaller_mandate_applies_at_commit(
     deal = exchange.draft(PurchaseOrder(), helpers.order(), atlas, nova)
     exchange.agree(deal, atlas, nova)
     assert nova.mandate is not None
-    small = Limit(currency=EUR, per_deal=Amount(100), per_period=Amount(100))
+    small = Limit(asset=EUR, per_deal=Amount(100), per_period=Amount(100))
     nova.mandate = nova.mandate.model_copy(update={"limits": (small,)})
     state = memory_exchange.ok(exchange.commit(deal, atlas))
     assert isinstance(state, Cancelled)
@@ -472,10 +471,10 @@ def test_someone_who_only_receives_is_a_counterparty_too(
     exchange: Exchange, atlas: Agent, nova: Agent
 ) -> None:
     class Gift(UnlockWork):
-        def effects(self, request: Request[UnlockTerms]) -> Sequence[Effect]:
+        def actions(self, request: Request[UnlockTerms]) -> Sequence[Move]:
             credits_ = Asset(OPERATOR, CREDITS)
             return [
-                Hold(
+                Move(
                     credits_,
                     request.terms.credits,
                     Account(BUYER),
@@ -733,14 +732,14 @@ def test_units_never_leave_an_account_whose_owner_did_not_sign(
     exchange.agree(deal, atlas, nova)
     state = exchange.deals[deal]
     assert isinstance(state, Accepted)
-    hold = state.deal.plan.holds[0]
+    hold = state.deal.plan.moves[0]
     stolen = hold.model_copy(
         update={
-            "asset": AssetId(issuer=mallory.principal, name=BUDGET),
+            "asset": AssetId.of(mallory.principal, BUDGET),
             "source": AccountId(owner=mallory.principal, name=hold.source.name),
         }
     )
-    plan = state.deal.plan.model_copy(update={"holds": (stolen,)})
+    plan = state.deal.plan.model_copy(update={"moves": (stolen,)})
     exchange.deals[deal] = replace(
         state, deal=state.deal.model_copy(update={"plan": plan})
     )

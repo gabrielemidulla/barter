@@ -211,7 +211,8 @@ def show(
             RoleName(who): list(what) for who, what in words.limits().items()
         },
         left_in_escrow=[
-            f"{each.quantity} {each.asset} (issued by {words.who(each.issuer)})"
+            f"{each.quantity} {each.asset.name}"
+            f" (issued by {words.who(each.asset.issuer)})"
             for each in info.in_escrow
         ],
         linked_to=_linked_to(info),

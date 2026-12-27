@@ -77,6 +77,11 @@ from transactor.server.storage.database import Database
 from transactor.server.template_library import Library
 
 PAYMENTS, FULFILMENT = ServiceName("payments"), ServiceName("fulfilment")
+CREDITS_LIMIT: dict[str, JsonValue] = {
+    "asset": "credits@prn_operator",
+    "per_deal": "9000",
+    "per_period": "90000",
+}
 ADDRESSES = {PAYMENTS: "https://pay.test", FULFILMENT: "https://ship.test"}
 ISSUER, AUDIENCE = "https://login.test", "transactor"
 ORDER: dict[str, JsonValue] = {
@@ -160,7 +165,8 @@ class Principal(Person):
         mandate: dict[str, JsonValue] = {
             "templates": list(ALL_TEMPLATES),
             "limits": [
-                {"currency": "EUR", "per_deal": "1500", "per_period": "3000"}
+                {"asset": "EUR", "per_deal": "1500", "per_period": "3000"},
+                CREDITS_LIMIT,
             ],
             "period": "month",
             "expires_at": "2027-12-26T00:00:00.000000Z",
@@ -292,7 +298,10 @@ class Trader(Person):
     def balance(self, asset: str, account: str = "main") -> tuple[str, str]:
         """Total and held."""
         for row in self.get("/balances"):
-            if (row["asset"], row["account"]) == (asset, account):
+            if (row["asset"].partition("@")[0], row["account"]) == (
+                asset,
+                account,
+            ):
                 return row["total"], row["held"]
         return "0", "0"
 

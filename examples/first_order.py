@@ -49,9 +49,7 @@ def new_agent(name: str) -> Agent:
         agent=me,
         templates=(PurchaseOrder.name,),
         limits=(
-            Limit(
-                currency=EUR, per_deal=Amount("500"), per_period=Amount("2000")
-            ),
+            Limit(asset=EUR, per_deal=Amount("500"), per_period=Amount("2000")),
         ),
         period=Period.MONTH,
         expires_at=NOW + timedelta(days=365),

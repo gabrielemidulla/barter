@@ -4,15 +4,12 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from transactor.core.ledger import AssetId, Ledger
+from transactor.core.ledger import Ledger
 from transactor.core.mandates import Mandate
 from transactor.core.states import Transaction
 from transactor.protocol.amounts import Amount
-from transactor.protocol.ids import AgentId, Currency, TransactionId
+from transactor.protocol.ids import AgentId, AnyAsset, TransactionId
 from transactor.protocol.keys import PublicKey
-
-# Something that a deal can move.
-type Thing = AssetId | Currency
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,8 +30,8 @@ class PartyFacts:
 
     key: PublicKey | None
     mandate: Mandate | None
-    used: Mapping[Currency, Amount] = field(
-        default_factory=dict[Currency, Amount]
+    used: Mapping[AnyAsset, Amount] = field(
+        default_factory=dict[AnyAsset, Amount]
     )
     approved: bool = False
 
@@ -54,8 +51,8 @@ class LinkedFacts:
     """
 
     transaction: Transaction
-    returned: Mapping[Thing, Amount] = field(
-        default_factory=dict[Thing, Amount]
+    returned: Mapping[AnyAsset, Amount] = field(
+        default_factory=dict[AnyAsset, Amount]
     )
     reversals: int = 0
     replaced_by: TransactionId | None = None

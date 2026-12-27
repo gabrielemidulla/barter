@@ -14,15 +14,14 @@ from transactor.core.deal import (
     Condition,
     Deal,
     EscrowRule,
-    Moved,
     Plan,
     PlannedCall,
-    PlannedHold,
+    PlannedMove,
 )
-from transactor.core.ledger import ESCROW, MAIN, AccountId, AssetId
+from transactor.core.ledger import ESCROW, MAIN, AccountId
 from transactor.core.states import Committed, StepResult, Transaction
-from transactor.protocol import canonical
-from transactor.protocol.amounts import Amount, Money
+from transactor.protocol import amounts, canonical
+from transactor.protocol.amounts import ZERO, Amount, Money, Quantity
 from transactor.protocol.base import Struct
 from transactor.protocol.canonical import Digest, Salt
 from transactor.protocol.envelope import (
@@ -35,8 +34,9 @@ from transactor.protocol.envelope import (
 )
 from transactor.protocol.ids import (
     AccountName,
+    AnyAsset,
+    AssetId,
     AssetName,
-    Currency,
     ExchangeId,
     Name,
     PrincipalId,
@@ -101,6 +101,18 @@ class Asset:
 
 
 @dataclass(frozen=True, slots=True)
+class Units:
+    """How much of an asset that is issued on the exchange."""
+
+    asset: Asset
+    amount: Amount
+
+
+# What a deal can count and move.
+type Value = Money | Units
+
+
+@dataclass(frozen=True, slots=True)
 class Account:
     """An account of the owner that has a role."""
 
@@ -130,10 +142,10 @@ class Unlock:
 
 
 @dataclass(frozen=True, slots=True)
-class Hold:
-    """Reserve units at commit.
+class Move:
+    """Move units between accounts on the exchange.
 
-    They move once every effect has succeeded.
+    A commit reserves them first. They move once every action has succeeded.
 
     Attributes:
         source: Where the units come from.
@@ -148,27 +160,26 @@ class Hold:
 
 @dataclass(frozen=True, slots=True)
 class Call:
-    """An action at an outside service.
-
-    List what it moves, so refunds can be limited.
+    """Ask an outside service to do something.
 
     Attributes:
+        amounts: What it moves, so that limits and refunds can be checked.
         request: What is sent to the service.
         wait_at_most: How long to wait for a clear answer. After that, the deal
             is stuck.
-        final: True if it cannot be undone. Only the last effect can be final.
+        final: True if it cannot be undone. Only the last action can be final.
     """
 
     service: ServiceName
     operation: Name
     request: Mapping[str, JsonValue]
-    moves: Sequence[Money]
+    amounts: Sequence[Value]
     wait_at_most: timedelta
     final: bool = False
 
 
 # One thing that a commit does.
-type Effect = Hold | Call
+type Action = Move | Call
 
 
 @dataclass(frozen=True, slots=True)
@@ -213,7 +224,7 @@ class Request[T: Terms]:
 class Template[T: Terms](ABC):
     """The base class of every kind of deal.
 
-    Subclasses set the class variables and implement `terms` and `effects`.
+    Subclasses set the class variables and implement `terms` and `actions`.
 
     Attributes:
         about: Tells an agent what this deal is for, who starts it, and what it
@@ -249,16 +260,20 @@ class Template[T: Terms](ABC):
         """The class that describes this template's terms."""
 
     @abstractmethod
-    def effects(self, request: Request[T]) -> Sequence[Effect]:
+    def actions(self, request: Request[T]) -> Sequence[Action]:
         """What a commit does, in order.
 
-        Holds come first and a final call comes last.
+        Moves come first and a final call comes last.
         """
 
     def commitments(
         self, request: Request[T]
-    ) -> Mapping[RoleName, Sequence[Money]]:
-        """How much each role commits. Mandates are checked against this."""
+    ) -> Mapping[RoleName, Sequence[Value]]:
+        """What else counts against each role's limits.
+
+        Units that a role gives away with a `Move` always count. This is for the
+        rest, such as money that a service moves.
+        """
         del request
         return {}
 
@@ -423,7 +438,7 @@ def _original[T: Terms](request: DraftRequest[T]) -> Original | None:
 
 
 class _Planner[T: Terms]:
-    """Replaces the roles in a template's effects with the actual parties."""
+    """Replaces the roles in a template's actions with the actual parties."""
 
     def __init__(
         self, request: DraftRequest[T], original: Original | None
@@ -437,32 +452,19 @@ class _Planner[T: Terms]:
     def plan(self) -> Plan:
         template = self._request.template
         view = Request(self._request.terms, self._parties, self._original)
-        effects = template.effects(view)
-        holds = tuple(
-            self._hold(item) for item in effects if isinstance(item, Hold)
-        )
-        calls = tuple(
-            self._call(item) for item in effects if isinstance(item, Call)
-        )
+        actions = template.actions(view)
+        moves = [item for item in actions if isinstance(item, Move)]
+        calls = [item for item in actions if isinstance(item, Call)]
 
-        if any(isinstance(item, Hold) for item in effects[len(holds) :]):
-            raise TemplateError("holds must come before every call")
+        if any(isinstance(item, Move) for item in actions[len(moves) :]):
+            raise TemplateError("moves must come before every call")
         if any(call.final for call in calls[:-1]):
-            raise TemplateError("only the last effect can be final")
-
-        in_escrow = [hold.asset for hold in holds if hold.escrow]
-        if len(set(in_escrow)) != len(in_escrow):
-            raise TemplateError("a deal can put each asset in escrow only once")
+            raise TemplateError("only the last action can be final")
 
         plan = Plan(
-            holds=holds,
-            calls=calls,
-            commitments=tuple(
-                Commitment(
-                    agent=self._party(role).agent, amounts=tuple(amounts)
-                )
-                for role, amounts in template.commitments(view).items()
-            ),
+            moves=tuple(self._move(move) for move in moves),
+            calls=tuple(self._call(call) for call in calls),
+            commitments=self._commitments(moves, template.commitments(view)),
             conditions=tuple(
                 Condition(
                     agent=self._party(item.role).agent,
@@ -473,21 +475,72 @@ class _Planner[T: Terms]:
                 for item in template.conditions(view)
             ),
         )
+        in_escrow = [move.asset for move in plan.moves if move.escrow]
+        if len(set(in_escrow)) != len(in_escrow):
+            raise TemplateError("a deal can put each asset in escrow only once")
         self._check_commitments(plan)
         return plan
 
+    def _commitments(
+        self,
+        moves: Sequence[Move],
+        others: Mapping[RoleName, Sequence[Value]],
+    ) -> tuple[Commitment, ...]:
+        """What each role gives away, and what the template adds to it."""
+        found: dict[RoleName, list[tuple[AnyAsset, Amount]]] = {}
+        for move in moves:
+            if self._gives_away(move) and isinstance(move.source, Account):
+                found.setdefault(move.source.owner, []).append(
+                    (self._asset(move.asset), move.quantity)
+                )
+        for role, values in others.items():
+            quantities = map(self._quantity, values)
+            found.setdefault(role, []).extend(
+                (each.asset, each.amount) for each in quantities
+            )
+        return tuple(
+            Commitment(
+                agent=self._party(role).agent,
+                amounts=tuple(
+                    Quantity(asset=asset, amount=amount)
+                    for asset, amount in amounts.add_up(parts).items()
+                ),
+            )
+            for role, parts in found.items()
+        )
+
+    def _gives_away(self, move: Move) -> bool:
+        """Whether the units leave their owner.
+
+        Giving back what an earlier deal moved is not limited.
+        """
+        if self._request.template.continues is LinkKind.REVERSES:
+            return False
+        return isinstance(move.source, Account) and (
+            isinstance(move.to, Escrow)
+            or self._account(move.source).owner != self._account(move.to).owner
+        )
+
     def _check_commitments(self, plan: Plan) -> None:
-        """Money that moves must be committed, so a mandate is checked."""
+        """What a service moves must be committed, so a mandate is checked."""
         if self._request.template.continues is LinkKind.REVERSES:
             return
-        agents = [party.agent for party in self._request.parties]
-        for thing, quantity in plan.moved().items():
-            if isinstance(thing, Currency) and all(
-                plan.committed_to(agent, thing) < quantity for agent in agents
-            ):
+        committed = [
+            plan.committed_by(party.agent) for party in self._request.parties
+        ]
+        for asset, amount in plan.moved_outside().items():
+            if all(each.get(asset, ZERO) < amount for each in committed):
                 raise TemplateError(
-                    f"the deal moves more {thing} than any role commits"
+                    f"the deal moves more {asset} than any role commits"
                 )
+
+    def _quantity(self, value: Value) -> Quantity:
+        asset: AnyAsset = (
+            value.currency
+            if isinstance(value, Money)
+            else self._asset(value.asset)
+        )
+        return Quantity(asset=asset, amount=value.amount)
 
     def _party(self, role: RoleName) -> Party:
         """Someone who signs this deal."""
@@ -503,20 +556,18 @@ class _Planner[T: Terms]:
 
     def _asset(self, asset: Asset) -> AssetId:
         if isinstance(asset.issuer, Issuer):
-            return AssetId(issuer=self._request.operator, name=asset.name)
-        return AssetId(
-            issuer=self._anyone(asset.issuer).principal, name=asset.name
-        )
+            return AssetId.of(self._request.operator, asset.name)
+        return AssetId.of(self._anyone(asset.issuer).principal, asset.name)
 
     def _account(self, account: Account) -> AccountId:
         return AccountId(
             owner=self._anyone(account.owner).principal, name=account.name
         )
 
-    def _hold(self, hold: Hold) -> PlannedHold:
-        if not hold.quantity:
-            raise TemplateError("a hold must be for more than zero")
-        if isinstance(hold.source, OriginalEscrow):
+    def _move(self, move: Move) -> PlannedMove:
+        if not move.quantity:
+            raise TemplateError("a move must be for more than zero")
+        if isinstance(move.source, OriginalEscrow):
             if self._request.link is None:
                 raise TemplateError(
                     "only a linked deal can use the original's escrow"
@@ -525,24 +576,24 @@ class _Planner[T: Terms]:
                 owner=self._request.link.transaction, name=ESCROW
             )
         else:
-            self._party(hold.source.owner)
-            source = self._account(hold.source)
+            self._party(move.source.owner)
+            source = self._account(move.source)
 
         rules: tuple[EscrowRule, ...] = ()
-        if isinstance(hold.to, Escrow):
+        if isinstance(move.to, Escrow):
             target = AccountId(owner=self._request.transaction, name=ESCROW)
-            rules = tuple(self._rule(rule) for rule in hold.to.rules)
+            rules = tuple(self._rule(rule) for rule in move.to.rules)
             if not rules:
                 raise TemplateError(
                     "escrow needs at least one rule, or units could never leave"
                 )
         else:
-            target = self._account(hold.to)
+            target = self._account(move.to)
         if source == target:
-            raise TemplateError("a hold must move units to another account")
-        return PlannedHold(
-            asset=self._asset(hold.asset),
-            quantity=hold.quantity,
+            raise TemplateError("a move must move units to another account")
+        return PlannedMove(
+            asset=self._asset(move.asset),
+            quantity=move.quantity,
             source=source,
             target=target,
             escrow=rules,
@@ -570,9 +621,7 @@ class _Planner[T: Terms]:
             request=dict(call.request),
             final=call.final,
             wait_at_most_seconds=_seconds(call.wait_at_most),
-            moves=tuple(
-                Moved(thing=m.currency, quantity=m.amount) for m in call.moves
-            ),
+            amounts=tuple(self._quantity(each) for each in call.amounts),
         )
 
 

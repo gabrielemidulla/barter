@@ -17,17 +17,15 @@ def upgrade() -> None:
     """Create every table and the first row of the log's end."""
     op.create_table(
         "assets",
-        sa.Column("issuer", sa.String(collation="C"), nullable=False),
         sa.Column("asset", sa.String(collation="C"), nullable=False),
         sa.Column("issued", sa.Numeric(), nullable=False),
         sa.CheckConstraint("issued >= 0", name=op.f("ck_assets_issued")),
-        sa.PrimaryKeyConstraint("issuer", "asset", name=op.f("pk_assets")),
+        sa.PrimaryKeyConstraint("asset", name=op.f("pk_assets")),
     )
     op.create_table(
         "balances",
         sa.Column("owner", sa.String(collation="C"), nullable=False),
         sa.Column("account", sa.String(collation="C"), nullable=False),
-        sa.Column("issuer", sa.String(collation="C"), nullable=False),
         sa.Column("asset", sa.String(collation="C"), nullable=False),
         sa.Column("total", sa.Numeric(), nullable=False),
         sa.Column("held", sa.Numeric(), nullable=False),
@@ -35,7 +33,7 @@ def upgrade() -> None:
             "held >= 0 AND held <= total", name=op.f("ck_balances_held")
         ),
         sa.PrimaryKeyConstraint(
-            "owner", "account", "issuer", "asset", name=op.f("pk_balances")
+            "owner", "account", "asset", name=op.f("pk_balances")
         ),
     )
     op.create_table(
@@ -266,7 +264,7 @@ def upgrade() -> None:
         "commitments",
         sa.Column("transaction", sa.String(collation="C"), nullable=False),
         sa.Column("agent", sa.String(collation="C"), nullable=False),
-        sa.Column("currency", sa.String(collation="C"), nullable=False),
+        sa.Column("asset", sa.String(collation="C"), nullable=False),
         sa.Column("amount", sa.Numeric(), nullable=False),
         sa.Column("signed_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("counts", sa.Boolean(), nullable=False),
@@ -279,7 +277,7 @@ def upgrade() -> None:
             name=op.f("fk_commitments_transaction"),
         ),
         sa.PrimaryKeyConstraint(
-            "transaction", "agent", "currency", name=op.f("pk_commitments")
+            "transaction", "agent", "asset", name=op.f("pk_commitments")
         ),
     )
     op.create_index(

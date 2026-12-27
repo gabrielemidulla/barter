@@ -72,7 +72,7 @@ def missing_changes(
         ValueError: Both cannot be true.
     """
     holds = tuple(
-        Hold(h.asset, h.source, h.quantity) for h in after.deal.plan.holds
+        Hold(h.asset, h.source, h.quantity) for h in after.deal.plan.moves
     )
     match before, after:
         case None | Draft() | Proposed() | Accepted(), Committed():

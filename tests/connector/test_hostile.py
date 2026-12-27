@@ -170,7 +170,7 @@ def test_a_deal_swapped_after_the_preview_is_not_signed(
 
 
 def hide_steps(preview: dict[str, Any]) -> dict[str, Any]:
-    return preview | {"holds": {"hidden": preview["holds"]}}
+    return preview | {"moves": {"hidden": preview["moves"]}}
 
 
 def hide_calls(preview: dict[str, Any]) -> dict[str, Any]:

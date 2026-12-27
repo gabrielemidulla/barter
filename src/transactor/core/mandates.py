@@ -9,12 +9,12 @@ from pydantic import Field, model_validator
 
 from transactor.core.deal import Deal
 from transactor.protocol import api
-from transactor.protocol.amounts import ZERO, Amount, Money
+from transactor.protocol.amounts import ZERO, Amount
 from transactor.protocol.base import Struct, Timestamp
 from transactor.protocol.canonical import Digest, Salt
 from transactor.protocol.ids import (
     AgentId,
-    Currency,
+    AnyAsset,
     MandateId,
     PrincipalId,
     TemplateName,
@@ -53,14 +53,14 @@ class Period(StrEnum):
 
 
 class Limit(Struct):
-    """The most an agent may commit in one currency.
+    """The most an agent may commit of one asset.
 
     Attributes:
         approval_above: A person must approve a deal that commits more than
             this.
     """
 
-    currency: Currency
+    asset: AnyAsset
     per_deal: Amount
     per_period: Amount
     approval_above: Amount | None = None
@@ -69,7 +69,7 @@ class Limit(Struct):
 class Mandate(Struct):
     """What an owner lets one agent agree to.
 
-    It has at most one limit per currency.
+    It has at most one limit per asset. What has no limit is not allowed.
 
     Attributes:
         templates: The kinds of deal it covers.
@@ -88,8 +88,8 @@ class Mandate(Struct):
 
     @model_validator(mode="after")
     def _check(self) -> Self:
-        if len({limit.currency for limit in self.limits}) != len(self.limits):
-            raise ValueError("each currency can have only one limit")
+        if len({limit.asset for limit in self.limits}) != len(self.limits):
+            raise ValueError("each asset can have only one limit")
         return self
 
     def hash(self) -> Digest:
@@ -97,10 +97,10 @@ class Mandate(Struct):
         content = self.model_dump(mode="json", exclude={"salt"})
         return api.mandate_hash(content, self.salt)
 
-    def limit(self, currency: Currency) -> Limit | None:
-        """The limit for a currency, or None if there is none."""
+    def limit(self, asset: AnyAsset) -> Limit | None:
+        """The limit for an asset, or None if there is none."""
         return next(
-            (limit for limit in self.limits if limit.currency == currency), None
+            (limit for limit in self.limits if limit.asset == asset), None
         )
 
 
@@ -117,7 +117,7 @@ def allows_contact(mandate: Mandate, other: PrincipalId, now: datetime) -> bool:
 
 
 def objection(
-    mandate: Mandate, deal: Deal, used: Mapping[Currency, Amount], now: datetime
+    mandate: Mandate, deal: Deal, used: Mapping[AnyAsset, Amount], now: datetime
 ) -> str | None:
     """Why the mandate does not cover this deal, or None if it does.
 
@@ -137,22 +137,20 @@ def objection(
         mandate.counterparties
     ):
         return "it does not cover deals with this partner"
-    for currency, amount in _totals(
-        deal.plan.committed_by(mandate.agent)
-    ).items():
-        limit = mandate.limit(currency)
+    for asset, amount in deal.plan.committed_by(mandate.agent).items():
+        limit = mandate.limit(asset)
         if limit is None:
-            return f"it does not cover {currency}"
+            return f"it does not cover {asset}"
         if amount > limit.per_deal:
             return (
-                f"one deal can count for at most {limit.per_deal} {currency}, "
+                f"one deal can count for at most {limit.per_deal} {asset}, "
                 f"and this one counts for {amount}"
             )
-        before = used.get(currency, ZERO)
+        before = used.get(asset, ZERO)
         if before + amount > limit.per_period:
             return (
                 f"all deals of one {mandate.period} can count for at most"
-                f" {limit.per_period} {currency}. The others already count for"
+                f" {limit.per_period} {asset}. The others already count for"
                 f" {before}, and this one for {amount}"
             )
     return None
@@ -160,10 +158,8 @@ def objection(
 
 def needs_approval(mandate: Mandate, deal: Deal) -> bool:
     """Whether a person must approve this deal first."""
-    for currency, amount in _totals(
-        deal.plan.committed_by(mandate.agent)
-    ).items():
-        limit = mandate.limit(currency)
+    for asset, amount in deal.plan.committed_by(mandate.agent).items():
+        limit = mandate.limit(asset)
         if (
             limit
             and limit.approval_above is not None
@@ -180,16 +176,9 @@ def _counterparties(deal: Deal) -> frozenset[PrincipalId]:
     earlier.
     """
     receivers: set[PrincipalId] = set()
-    for hold in deal.plan.holds:
+    for hold in deal.plan.moves:
         if isinstance(hold.source.owner, PrincipalId):
             receivers.update(rule.to for rule in hold.escrow)
             if isinstance(hold.target.owner, PrincipalId):
                 receivers.add(hold.target.owner)
     return deal.envelope.principals | receivers
-
-
-def _totals(amounts: tuple[Money, ...]) -> dict[Currency, Amount]:
-    totals: dict[Currency, Amount] = {}
-    for money in amounts:
-        totals[money.currency] = totals.get(money.currency, ZERO) + money.amount
-    return totals

@@ -17,7 +17,7 @@ from transactor.protocol.amounts import Amount
 from transactor.protocol.ids import AssetName, PrincipalId, TransactionId
 
 NOVA, ATLAS = PrincipalId("prn_nova"), PrincipalId("prn_atlas")
-STOCK = AssetId(issuer=NOVA, name=AssetName("sensor"))
+STOCK = AssetId.of(NOVA, AssetName("sensor"))
 SHELF, OTHER = (
     AccountId(owner=NOVA, name=MAIN),
     AccountId(owner=ATLAS, name=MAIN),
@@ -49,7 +49,7 @@ def test_an_issuer_cannot_take_units_from_others() -> None:
 
 
 def test_the_same_name_from_another_issuer_is_another_asset() -> None:
-    fake = AssetId(issuer=ATLAS, name=STOCK.name)
+    fake = AssetId.of(ATLAS, STOCK.name)
     ledger = Ledger().apply([Issue(fake, SHELF, TEN)])
     assert ledger.balance(SHELF, STOCK) == Balance()
 

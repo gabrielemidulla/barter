@@ -23,11 +23,11 @@ from tests.helpers import (
 from transactor.core import template
 from transactor.core.template import (
     Account,
+    Action,
     Asset,
     Call,
-    Effect,
     Escrow,
-    Hold,
+    Move,
     OriginalEscrow,
     Request,
     TemplateError,
@@ -39,7 +39,7 @@ from transactor.protocol.ids import AccountName, Name, RoleName, ServiceName
 ONE = Amount(1)
 STOCK = Asset(SELLER, SENSOR)
 SPARE = AccountName("spare")
-GOOD = Hold(STOCK, ONE, Account(SELLER), Account(SELLER, SPARE))
+GOOD = Move(STOCK, ONE, Account(SELLER), Account(SELLER, SPARE))
 
 
 def call(*, final: bool) -> Call:
@@ -47,7 +47,7 @@ def call(*, final: bool) -> Call:
         service=ServiceName("payments"),
         operation=Name("charge"),
         request={},
-        moves=[Money(amount=ONE, currency=EUR)],
+        amounts=[Money(amount=ONE, currency=EUR)],
         wait_at_most=timedelta(hours=1),
         final=final,
     )
@@ -60,13 +60,13 @@ def call(*, final: bool) -> Call:
         ([call(final=True), call(final=False)], "only the last"),
         (
             [
-                Hold(
+                Move(
                     STOCK,
                     ONE,
                     Account(SELLER),
                     Escrow((Unlock((BUYER,), to=SELLER),)),
                 ),
-                Hold(
+                Move(
                     STOCK,
                     ONE,
                     Account(SELLER, SPARE),
@@ -76,26 +76,26 @@ def call(*, final: bool) -> Call:
             "only once",
         ),
         (
-            [Hold(STOCK, Amount(0), Account(SELLER), Account(BUYER))],
+            [Move(STOCK, Amount(0), Account(SELLER), Account(BUYER))],
             "more than zero",
         ),
         (
-            [Hold(STOCK, ONE, Account(SELLER), Account(SELLER))],
+            [Move(STOCK, ONE, Account(SELLER), Account(SELLER))],
             "another account",
         ),
-        ([Hold(STOCK, ONE, Account(SELLER), Escrow(()))], "at least one rule"),
-        ([Hold(STOCK, ONE, OriginalEscrow(), Account(SELLER))], "linked deal"),
+        ([Move(STOCK, ONE, Account(SELLER), Escrow(()))], "at least one rule"),
+        ([Move(STOCK, ONE, OriginalEscrow(), Account(SELLER))], "linked deal"),
         (
-            [Hold(STOCK, ONE, Account(RoleName("bank")), Account(SELLER))],
+            [Move(STOCK, ONE, Account(RoleName("bank")), Account(SELLER))],
             "does not sign",
         ),
         (
-            [Hold(STOCK, ONE, Account(SELLER), Account(RoleName("bank")))],
+            [Move(STOCK, ONE, Account(SELLER), Account(RoleName("bank")))],
             "no role called bank",
         ),
         (
             [
-                Hold(
+                Move(
                     Asset(RoleName("bank"), BUDGET),
                     ONE,
                     Account(BUYER),
@@ -110,11 +110,11 @@ def test_mistakes_in_effects(
     exchange: Exchange,
     atlas: Agent,
     nova: Agent,
-    effects: list[Effect],
+    effects: list[Action],
     message: str,
 ) -> None:
     class Wrong(PurchaseOrder):
-        def effects(self, request: Request[OrderTerms]) -> Sequence[Effect]:
+        def actions(self, request: Request[OrderTerms]) -> Sequence[Action]:
             del request
             return effects
 
