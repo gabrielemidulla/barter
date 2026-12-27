@@ -40,6 +40,7 @@ uv run python examples/first_order.py
 - `src/transactor/cli`: the `transactor` command.
 - `deploy`: production with Docker Compose. `compose.yaml` in the main folder is for development.
 - `examples`: one order from start to finish, and a template of your own.
+- `trials`: real AI models trade with each other through the tools.
 - `tests/vectors`: signed examples in JSON, for anyone writing a client in another language.
 
 Imports go one way: `server` and `templates` use `core`, and `core` uses `protocol`. The
@@ -206,6 +207,18 @@ uv run pytest -m end_to_end -s
 
 `tests/core/test_random_sequences.py` runs random actions, crashes and lost replies, and checks
 after every step that no rule was broken.
+
+If you change what a model sees, such as the tools or the text of a template, let real models try it.
+This needs Docker and the `claude` command with a login, and costs a few cents with a small model:
+
+```bash
+uv run python -m trials --output trial-results
+```
+
+Each scenario gives two agents an owner's wishes, wakes them in turn, and checks what everyone has in
+the end. Then it asks the agents what confused them. Read `story.md` in each folder: a trade can end
+well although the agents had to guess. Models vary, so one failed scenario is a reason to read its
+story, not yet a bug. Name scenarios to play only those, and choose another model with `--model`.
 
 If you change a signed format, write the examples again with
 `uv run python -m tests.vectors.generate`.

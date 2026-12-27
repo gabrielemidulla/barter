@@ -72,26 +72,40 @@ class Mandate(Struct):
         return next((limit for limit in self.limits if limit.currency == currency), None)
 
 
-def allows(mandate: Mandate, deal: Deal, used: Mapping[Currency, Amount], now: datetime) -> bool:
-    """Whether the mandate covers this deal.
+def objection(
+    mandate: Mandate, deal: Deal, used: Mapping[Currency, Amount], now: datetime
+) -> str | None:
+    """Why the mandate does not cover this deal, or None if it does.
 
+    Only the mandate's own agent may read this, because it tells the limits.
     `used` is what the agent has already signed in the same period, without this deal.
     """
     signer = deal.envelope.party(mandate.agent)
-    if signer is None or signer.principal != mandate.principal or now >= mandate.expires_at:
-        return False
+    if signer is None or signer.principal != mandate.principal:
+        return "it is for another agent"
+    if now >= mandate.expires_at:
+        return "it has expired"
     if deal.envelope.template.name not in mandate.templates:
-        return False
+        return f"it does not cover {deal.envelope.template.name} deals"
     others = _counterparties(deal) - {mandate.principal}
     if mandate.counterparties is not None and not others <= set(mandate.counterparties):
-        return False
+        return "it does not cover deals with this partner"
     for currency, amount in _totals(deal.plan.committed_by(mandate.agent)).items():
         limit = mandate.limit(currency)
-        if limit is None or amount > limit.per_deal:
-            return False
-        if used.get(currency, ZERO) + amount > limit.per_period:
-            return False
-    return True
+        if limit is None:
+            return f"it does not cover {currency}"
+        if amount > limit.per_deal:
+            return (
+                f"one deal can count for at most {limit.per_deal} {currency}, "
+                f"and this one counts for {amount}"
+            )
+        before = used.get(currency, ZERO)
+        if before + amount > limit.per_period:
+            return (
+                f"all deals of one {mandate.period} can count for at most {limit.per_period} "
+                f"{currency}. The others already count for {before}, and this one for {amount}"
+            )
+    return None
 
 
 def needs_approval(mandate: Mandate, deal: Deal) -> bool:

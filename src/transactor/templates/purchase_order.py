@@ -45,9 +45,10 @@ def budget(currency: Currency) -> Asset:
 
 class OrderTerms(Terms):
     item: AssetName
-    """What the seller calls it in its stock."""
+    """What the seller calls it in its stock. A listing of the seller shows the name."""
     quantity: Amount
     unit_price: Money
+    """What the buyer pays for one unit."""
 
     @property
     def total(self) -> Money:
@@ -57,6 +58,12 @@ class OrderTerms(Terms):
 class PurchaseOrder(Template[OrderTerms]):
     name = TemplateName("purchase-order")
     version = 1
+    about = (
+        "Buy something from a seller's stock. The buyer creates it, alone or as an answer to a "
+        "listing. At the commit the buyer is charged, and then the seller's goods are shipped. If "
+        "shipping fails, the charge is taken back. Later, the seller can give back all or a part "
+        "of it with a refund."
+    )
     initiator = BUYER
     others = (SELLER,)
     services = (PAYMENTS, FULFILMENT)
@@ -115,7 +122,9 @@ class RefundTerms(Terms):
     """The item and the currency are those of the order. Either amount can be zero."""
 
     quantity: Amount
+    """How many units go back into the seller's stock. Zero if the buyer keeps them."""
     amount: Amount
+    """How much money the buyer gets back, in total. Zero if only goods go back."""
 
 
 class Refund(Template[RefundTerms]):
@@ -123,6 +132,12 @@ class Refund(Template[RefundTerms]):
 
     name = TemplateName("refund")
     version = 1
+    about = (
+        "Give back all or a part of a purchase-order. Only the seller of that order can create "
+        "it, and the buyer accepts. The buyer gets the money at the commit. Returned units then "
+        "count as the seller's stock again, wherever they are: nothing ships them. Several "
+        "refunds are possible, up to what the order moved."
+    )
     continues = LinkKind.REVERSES
     initiator = SELLER
     others = (BUYER,)

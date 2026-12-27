@@ -33,7 +33,7 @@ from transactor.protocol.ids import (
     TemplateName,
 )
 from transactor.protocol.keys import PrivateKey
-from transactor.protocol.struct import Timestamp
+from transactor.protocol.struct import AnyTimestamp
 from transactor.simulation.memory import (
     EXCHANGE,
     LONGEST_CALL,
@@ -81,13 +81,14 @@ SENSOR, CREDITS, BUDGET = AssetName("sensor"), AssetName("credits"), AssetName("
 
 class WorkTerms(Terms):
     credits: Amount
-    deadline: Timestamp
+    deadline: AnyTimestamp
 
 
 class PaidWork(Template[WorkTerms]):
     """Credits wait in escrow until the buyer confirms, or reclaims them after the deadline."""
 
     name = TemplateName("paid-work")
+    about = "For tests."
     version = 1
     initiator = BUYER
     others = (SELLER,)
@@ -118,6 +119,7 @@ class UnlockWork(Template[UnlockTerms]):
     continues = LinkKind.FOLLOWS
 
     name = TemplateName("unlock-work")
+    about = "For tests."
     version = 1
     initiator = BUYER
     expires_after = timedelta(hours=24)
@@ -139,6 +141,7 @@ class ListingTerms(Terms):
 
 class Listing(Template[ListingTerms]):
     name = TemplateName("listing")
+    about = "For tests."
     version = 1
     initiator = SELLER
     expires_after = timedelta(hours=24)
@@ -158,6 +161,7 @@ class Listing(Template[ListingTerms]):
 class CloseListing(Listing):
     continues = LinkKind.REVERSES
     name = TemplateName("close-listing")
+    about = "For tests."
     public = False
     reversed_by = None
 

@@ -26,8 +26,9 @@ def invalid(title: str) -> ProblemError:
     return ProblemError(422, "invalid", title)
 
 
-def refused(problem: Problem) -> ProblemError:
-    return ProblemError(409, problem, _TITLES[problem])
+def refused(problem: Problem, detail: str | None = None) -> ProblemError:
+    title = _TITLES[problem]
+    return ProblemError(409, problem, title if detail is None else f"{title} Because {detail}.")
 
 
 _TITLES = {
@@ -38,9 +39,15 @@ _TITLES = {
     Problem.KEY_REVOKED: "A party's key was revoked.",
     Problem.EXPIRED: "The deadline has passed.",
     Problem.TEMPLATE_DISABLED: "This kind of deal was disabled.",
-    Problem.MANDATE: "Your mandate does not allow this deal.",
+    Problem.MANDATE: (
+        "Your mandate does not allow this deal. Tell your owner, who can change that. Do not split "
+        "the deal to get around it."
+    ),
     Problem.CONDITION: "A condition of the deal is not met.",
-    Problem.LINK: "The linked deal does not allow this.",
+    Problem.LINK: (
+        "The linked deal does not allow this. Its state, its time limits, or what was already "
+        "replaced, paid out or given back is in the way."
+    ),
     Problem.NOT_ENOUGH: "There are not enough free units.",
     Problem.NOT_ALLOWED: "This is not allowed.",
     Problem.TOO_EARLY: "It is too early for this.",

@@ -18,13 +18,20 @@ SELLER = RoleName("seller")
 
 class ListingTerms(Terms):
     item: AssetName
-    """What the seller calls it in its stock."""
+    """What the seller calls it in its stock. Orders have to use the same name."""
     unit_price: Money
+    """What the seller asks for one unit."""
 
 
 class Listing(Template[ListingTerms]):
     name = TemplateName("listing")
     version = 1
+    about = (
+        "Show everyone what you sell and at what price. It reserves no stock and binds nobody. "
+        "The seller creates, proposes and commits it alone, and only then can others see it. "
+        "Then it stays, for any length of time, until the seller closes it with a close-listing. "
+        "Buyers answer it with a purchase-order that follows it, and can offer another price."
+    )
     initiator = SELLER
     expires_after = timedelta(hours=24)
     expires_at_most = timedelta(days=7)
@@ -49,6 +56,7 @@ class CloseListing(Template[CloseTerms]):
 
     name = TemplateName("close-listing")
     version = 1
+    about = "Hide a listing, so that nobody can order from it any more. Its seller does this alone."
     continues = LinkKind.REVERSES
     initiator = SELLER
     expires_after = timedelta(hours=24)

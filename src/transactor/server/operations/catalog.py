@@ -121,8 +121,11 @@ def available(exchange: Exchange) -> tuple[TemplateInfo, ...]:
                     name=template.name,
                     version=template.version,
                     hash=installed.hash,
+                    about=template.about,
                     roles=(template.initiator, *template.others),
                     public=template.public,
+                    continues=template.continues,
+                    expires_after_seconds=int(template.expires_after.total_seconds()),
                     reversed_by=template.reversed_by,
                     terms=template.terms.model_json_schema(),
                 )

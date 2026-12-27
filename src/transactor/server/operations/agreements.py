@@ -11,14 +11,27 @@ from transactor.core import transitions
 from transactor.core.deal import Deal
 from transactor.core.decisions import Decision, Problem, Refused, WaitsForApproval
 from transactor.core.facts import Facts
-from transactor.core.ledger import Ledger
-from transactor.core.states import Accepted, Cancelled, Draft, Proposed, Transaction
+from transactor.core.ledger import ESCROW, AccountId, Ledger
+from transactor.core.links import taken_role
+from transactor.core.states import (
+    Accepted,
+    Cancelled,
+    Committed,
+    Committing,
+    Draft,
+    Proposed,
+    RolledBack,
+    Stuck,
+    Transaction,
+)
 from transactor.core.template import DraftRequest, TemplateError, draft_deal
 from transactor.protocol.api import (
     CreateTransaction,
+    EscrowInfo,
     ReceiptInfo,
     SignTransaction,
     StateName,
+    StepInfo,
     TransactionInfo,
     TransactionList,
 )
@@ -31,7 +44,7 @@ from transactor.protocol.struct import Struct
 from transactor.server.exchange import Exchange
 from transactor.server.library import Installed
 from transactor.server.problems import ProblemError, invalid, not_found, refused
-from transactor.server.storage import deals, erasures, facts, history, identity, requests
+from transactor.server.storage import deals, erasures, facts, history, identity, ledger, requests
 from transactor.server.storage.deals import Scope
 from transactor.server.storage.tables import receipts, templates
 
@@ -74,7 +87,10 @@ def _draft(
         *template.others,
     }:
         names = ", ".join(template.others) or "nobody"
-        raise invalid(f"You are the {template.initiator}. The others must be: {names}.")
+        raise invalid(
+            f"Whoever creates a {template.name} is its {template.initiator}, so that is you. "
+            f"The others must be: {names}."
+        )
     if any(member not in known for member in roles.values()):
         raise invalid("One of the agents does not exist.")
     if len(set(roles.values())) != len(roles):
@@ -84,7 +100,7 @@ def _draft(
     linked = None if link is None else deals.load(connection, link.transaction)
     try:
         terms = template.terms.model_validate_json(canonical_json(wanted.terms))
-        return draft_deal(
+        deal = draft_deal(
             DraftRequest(
                 template=template,
                 template_hash=installed.hash,
@@ -113,6 +129,14 @@ def _draft(
         # Templates are written by others. Their mistakes are not a failure of the server.
         _log.exception("a template failed", template=template.name, version=template.version)
         raise invalid("The template cannot handle these terms or this link.") from error
+    taken = None if linked is None else taken_role(deal, linked.deal)
+    if taken is not None:
+        only = f" Only that agent can create this {template.name}."
+        raise invalid(
+            f"The {taken} must be the same agent as in the linked deal."
+            + (only if taken == template.initiator else "")
+        )
+    return deal
 
 
 def _newest(
@@ -157,8 +181,8 @@ def sign(
             raise refused(Problem.WRONG_SIGNATURE) from error
 
         match _decide(state, agent, signed, known, request.suggestion):
-            case Refused(problem=problem):
-                raise refused(problem)
+            case Refused(problem=problem, detail=detail):
+                raise refused(problem, detail)
             case WaitsForApproval():
                 envelope = state.deal.envelope.hash()
                 identity.ask_approval(connection, agent, transaction, envelope, known.now)
@@ -308,6 +332,9 @@ def _can_see(state: Transaction, agent: AgentId) -> bool:
 def describe(connection: Connection, agent: AgentId, state: Transaction) -> TransactionInfo:
     envelope = state.deal.envelope
     party = _is_party(state, agent)
+    unsigned = (
+        isinstance(state, Draft | Proposed) and party and agent not in deals.first_signatures(state)
+    )
     return TransactionInfo(
         id=envelope.transaction,
         state=deals.NAMES[type(state)],
@@ -320,10 +347,43 @@ def describe(connection: Connection, agent: AgentId, state: Transaction) -> Tran
             if party and isinstance(state, Cancelled)
             else None
         ),
-        waiting_for_approval=isinstance(state, Draft | Proposed)
-        and party
-        and agent not in deals.first_signatures(state)
-        and identity.is_waiting(connection, agent, envelope.hash()),
+        waiting_for_approval=unsigned and identity.is_waiting(connection, agent, envelope.hash()),
+        approved=unsigned and identity.is_approved(connection, agent, envelope.hash()),
+        steps=_steps(state) if party else (),
+        in_escrow=_in_escrow(connection, state) if party else (),
+    )
+
+
+def _steps(state: Transaction) -> tuple[StepInfo, ...]:
+    if not isinstance(state, Committing | Stuck | Committed | RolledBack):
+        return ()
+    calls = state.deal.plan.calls
+    return tuple(
+        StepInfo(
+            service=calls[result.call].service,
+            operation=calls[result.call].operation,
+            undo=result.undo,
+            done=result.done,
+            reference=result.reference,
+        )
+        for result in state.results
+    )
+
+
+def _in_escrow(connection: Connection, state: Transaction) -> tuple[EscrowInfo, ...]:
+    if not isinstance(state, Committed):
+        return ()
+    transaction = state.deal.envelope.transaction
+    slots = [
+        (hold.target, hold.asset)
+        for hold in state.deal.plan.holds
+        if hold.target == AccountId(owner=transaction, name=ESCROW)
+    ]
+    found = ledger.load(connection, slots, lock=False)
+    return tuple(
+        EscrowInfo(issuer=asset.issuer, asset=asset.name, quantity=left)
+        for account, asset in slots
+        if (left := found.balance(account, asset).total)
     )
 
 

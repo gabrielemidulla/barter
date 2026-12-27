@@ -1,0 +1,108 @@
+"""A real exchange for a trial: a server, a worker and the real templates, on a real clock."""
+
+import threading
+from collections import deque
+from collections.abc import Generator
+from contextlib import contextmanager
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+from typing import Any
+
+import httpx
+from testcontainers.community.postgres import PostgresContainer
+
+from tests.connector.kit import Machine, join
+from tests.kit import EXCHANGE, OPERATOR_ID
+from tests.server.kit import Clock, RunningServer, World, ok, set_up
+from transactor.connector import joining
+from transactor.protocol.ids import PrincipalId, ServiceName
+from transactor.protocol.keys import PrivateKey
+from transactor.protocol.struct import write_time
+from transactor.server.exchange import Exchange, real_time
+from transactor.server.library import Library
+from transactor.server.operations import assets, people
+from transactor.server.storage import log
+from transactor.server.storage.database import Database
+from transactor.server.storage.migrate import migrate
+from transactor.server.worker.loop import Worker
+from transactor.simulation.market import SERVICES, TEMPLATES
+from transactor.simulation.services import FakeService, Fault
+
+_MIGRATING = threading.Lock()  # Alembic can only do one at a time.
+
+
+@dataclass
+class Market:
+    world: World
+    services: dict[ServiceName, FakeService]
+    folder: Path
+
+    def join(self, name: str, *, ask_above: str | None = None, **units: str) -> Machine:
+        """An agent and its owner. `units` is what the owner has, such as sensor="100"."""
+        limit: dict[str, Any] = {"currency": "EUR", "per_deal": "1500", "per_period": "5000"}
+        if ask_above is not None:
+            limit["approval_above"] = ask_above
+        machine = join(
+            self.world,
+            self.folder,
+            name,
+            templates=[template.name for template in TEMPLATES],
+            limits=[limit],
+            expires_at=write_time(real_time() + timedelta(days=300)),
+        )
+        for asset, quantity in units.items():
+            if asset == "credits":
+                given = self.world.operator.issue(asset, quantity, owner=machine.owner.id)
+            else:
+                given = machine.owner.issue(asset.replace("_", "-"), quantity)
+            ok(given)
+        return machine
+
+    def break_next(self, service: str, fault: Fault) -> None:
+        self.services[ServiceName(service)].faults = deque([fault])
+
+    def approve_all(self, machine: Machine) -> int:
+        exchange, owner = self.world.exchange, machine.owner.id
+        waiting = people.waiting_deals(exchange, owner)
+        for each in waiting:
+            people.approve(exchange, owner, people.approval_of(each))
+        return len(waiting)
+
+    def has(self, owner: PrincipalId, asset: str, account: str = "main") -> str:
+        rows = assets.read_balances(self.world.exchange, owner)
+        found = [row for row in rows if (row.asset, row.account) == (asset, account)]
+        return str(found[0].total) if found else "0"
+
+
+@contextmanager
+def open_market(folder: Path) -> Generator[Market]:
+    joining._ASK_EVERY = 0.02  # pyright: ignore[reportPrivateUsage]
+    with PostgresContainer("postgres:18-alpine", driver="psycopg") as postgres:
+        database = Database(postgres.get_connection_url(), connections=20)
+        with _MIGRATING:
+            migrate(database)
+        exchange = Exchange(
+            id=EXCHANGE,
+            operator=OPERATOR_ID,
+            key=PrivateKey.generate(),
+            database=database,
+            library=Library(TEMPLATES, {name: f"https://{name}.test" for name in SERVICES}),
+        )
+        set_up(exchange)
+        services = {name: FakeService(name) for name in SERVICES}
+        stop = threading.Event()
+        worker = threading.Thread(target=Worker(exchange, services, threads=2).run, args=(stop,))
+        worker.start()
+        try:
+            with (
+                RunningServer(exchange) as server,
+                httpx.Client(base_url=server.url, timeout=30) as http,
+            ):
+                world = World(exchange, Clock(), http, server.provider, server.login_provider)
+                yield Market(world, services, folder)
+        finally:
+            stop.set()
+            worker.join()
+        database.run(log.verify)
+        database.close()

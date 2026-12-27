@@ -7,15 +7,17 @@ from pydantic import Field, JsonValue, model_validator
 
 from transactor.protocol.amounts import Amount
 from transactor.protocol.canonical import Digest, Salt, salted_digest
-from transactor.protocol.envelope import Content, Envelope, Link, Suggestion
+from transactor.protocol.envelope import Content, Envelope, Link, LinkKind, Suggestion
 from transactor.protocol.ids import (
     AccountName,
     AgentId,
     AssetName,
     ExchangeId,
     KeyId,
+    Name,
     PrincipalId,
     RoleName,
+    ServiceName,
     TemplateName,
     TransactionId,
 )
@@ -90,8 +92,15 @@ class TemplateInfo(Struct):
     name: TemplateName
     version: int
     hash: Digest
+    about: str
+    """What it is for, in a few sentences."""
     roles: tuple[RoleName, ...]
+    """The initiator comes first."""
     public: bool
+    continues: LinkKind | None = None
+    """It needs this link to an earlier deal."""
+    expires_after_seconds: int
+    """Unless the initiator says something else."""
     reversed_by: TemplateName | None = None
     """The kind of deal that gives everything back."""
     terms: dict[str, JsonValue]
@@ -131,6 +140,23 @@ class SignTransaction(Struct):
     suggestion: Suggestion | None = None
 
 
+class StepInfo(Struct):
+    """How a call to an outside service ended, or taking it back."""
+
+    service: ServiceName
+    operation: Name
+    undo: bool
+    done: bool
+    reference: str | None = None
+    """What the service calls it, such as a payment ID."""
+
+
+class EscrowInfo(Struct):
+    issuer: PrincipalId
+    asset: AssetName
+    quantity: Amount
+
+
 class TransactionInfo(Struct):
     id: TransactionId
     state: StateName
@@ -140,6 +166,12 @@ class TransactionInfo(Struct):
     reason: str | None = None
     suggestion: Suggestion | None = None
     waiting_for_approval: bool = False
+    approved: bool = False
+    """The owner of the agent that asks has approved it. The agent can now sign."""
+    steps: tuple[StepInfo, ...] = ()
+    """In the order in which they ended. Only its parties see them."""
+    in_escrow: tuple[EscrowInfo, ...] = ()
+    """What this deal still keeps in escrow. Only its parties see it."""
 
 
 class TransactionList(Struct):

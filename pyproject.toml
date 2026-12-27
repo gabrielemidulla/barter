@@ -64,7 +64,7 @@ build-backend = "hatchling.build"
 packages = ["src/transactor"]
 
 [tool.pyright]
-include = ["src", "tests", "benchmarks", "examples"]
+include = ["src", "tests", "benchmarks", "examples", "trials"]
 typeCheckingMode = "strict"
 pythonVersion = "3.12"
 
@@ -86,6 +86,7 @@ max-returns = 10  # A list of plain checks reads better than one long condition.
 "src/transactor/simulation/memory.py" = ["S101"]  # Its callers are tests.
 "tests/**" = ["S101", "PLR2004"]
 "benchmarks/**" = ["T201"]
+"trials/**" = ["T201", "PLR2004"]
 "examples/**" = ["T201"]
 "tests/server/test_races.py" = ["B023"]  # Every function runs before its loop moves on.
 

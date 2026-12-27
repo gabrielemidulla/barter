@@ -158,12 +158,11 @@ def test_a_preview_that_we_cannot_read_is_refused(
         atlas.look(deal.transaction)
 
 
-def test_the_model_sees_the_whole_preview(world: World, tmp_path: Path) -> None:
+def test_the_model_sees_the_whole_terms(world: World, tmp_path: Path) -> None:
+    """tests/connector/test_preview.py checks that it also hears about every effect."""
     buyer, seller = buyer_and_seller(world, tmp_path)
     deal = draft(buyer.open(), seller)
-    signed = buyer_info(buyer, deal).content
-    assert deal.written_by_parties.preview == signed.preview
-    assert deal.written_by_parties.terms == signed.terms
+    assert deal.written_by_parties.terms == buyer_info(buyer, deal).content.terms
 
 
 def test_only_a_deal_that_was_shown_is_signed(world: World, tmp_path: Path) -> None:

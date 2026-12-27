@@ -17,7 +17,7 @@ from mcp.client.stdio import stdio_client
 from tests.connector.kit import ORDER, Machine, Model, balance, buyer_and_seller, change_in, model
 from tests.server.kit import FULFILMENT, PAYMENTS, World, ok
 from transactor.server.worker.loop import Worker
-from transactor.simulation.services import FakeService
+from transactor.simulation.services import FakeService, Fault
 
 TOOLS = {
     "list_templates",
@@ -36,8 +36,9 @@ TOOLS = {
 
 
 @contextmanager
-def working(world: World) -> Generator[None]:
+def working(world: World, *shipping: Fault) -> Generator[None]:
     services = {name: FakeService(name) for name in (PAYMENTS, FULFILMENT)}
+    services[FULFILMENT].faults.extend(shipping)
     stop = threading.Event()
     thread = threading.Thread(target=Worker(world.exchange, services).run, args=(stop,))
     thread.start()
@@ -72,7 +73,7 @@ def test_two_agents_in_their_own_processes_complete_a_purchase_order(
             assert {tool.name for tool in (await one.list_tools()).tools} == TOOLS
 
             kinds = (await atlas.call("list_templates"))["templates"]
-            assert "purchase-order" in {kind["name"] for kind in kinds}
+            assert "purchase-order" in {kind["template"] for kind in kinds}
             found = (await atlas.call("list_agents"))["agents"]
             [other] = [each["agent"] for each in found if not each["is_you"]]
             deal = await atlas.call(
@@ -82,19 +83,27 @@ def test_two_agents_in_their_own_processes_complete_a_purchase_order(
                 terms=ORDER,
                 others={"seller": other},
             )
-            assert deal["you_commit"] == ["1350 EUR"]
+            assert deal["counts_against_limits"]["buyer"] == ["1350 EUR"]
             assert deal["cannot_be_undone"] == ["fulfilment ship"]
             await atlas.step("propose_transaction", deal)
 
             [offer] = (await nova.call("list_transactions", states=["proposed"]))["deals"]
+            assert offer["terms_written_by_parties"] == ORDER
+            assert offer["others"] == {"buyer": buyer.id}
             seen = await nova.call("preview_transaction", transaction=offer["transaction"])
             assert seen["written_by_parties"]["terms"] == ORDER
             assert (await nova.step("accept_transaction", seen))["state"] == "accepted"
 
             done = await atlas.step("commit_transaction", deal)
             assert done["state"] == "committed"
+            assert done["commit_before"] is None
+            assert [step.split(",")[0] for step in done["steps"]] == [
+                "payments charge: done",
+                "fulfilment ship: done",
+            ]
             for side in (atlas, nova):
                 receipt = await side.call("get_receipt", transaction=deal["transaction"])
+                assert "signed_text" not in receipt
                 assert receipt["outcome"] == "committed"
                 assert Path(receipt["saved_as"]).exists()
 
@@ -112,7 +121,7 @@ async def _offer(atlas: Model, seller: Machine, request: str = "r1", **changes: 
         terms=ORDER | changes,
         others={"seller": seller.id},
     )
-    return await atlas.step("propose_transaction", deal)
+    return deal | await atlas.step("propose_transaction", deal)
 
 
 def test_other_terms_are_suggested_and_replace_the_offer(world: World, tmp_path: Path) -> None:
@@ -153,10 +162,18 @@ def test_the_owner_approves_through_the_link_the_agent_shows(world: World, tmp_p
     async def trade() -> None:
         async with model(buyer) as one:
             atlas = Model(one)
+            may = (await atlas.call("list_balances"))["you_may"]
+            assert may["limits"] == [limit]
+            assert "purchase-order" in may["kinds_of_deal"]
             waiting = await _offer(atlas, seller)
             assert waiting["state"] == "draft"
-            change = change_in(waiting["next_steps"][0])
+            change = change_in(waiting["waiting_for_your_owner"])
             await anyio.to_thread.run_sync(lambda: ok(buyer.owner.confirm(change)))
+            seen = await atlas.call("preview_transaction", transaction=waiting["transaction"])
+            assert seen["waiting_for_your_owner"] is None
+            assert seen["next_steps"] == [
+                "your owner has approved this deal: propose_transaction to sign it"
+            ]
             assert (await atlas.step("propose_transaction", waiting))["state"] == "proposed"
 
     anyio.run(trade)
@@ -208,6 +225,54 @@ def test_backing_out_and_refunding(world: World, tmp_path: Path) -> None:
         anyio.run(trade)
     assert balance(world, buyer.owner.id, "budget-eur") == "5000"
     assert balance(world, seller.owner.id, "sensor") == "100"
+
+
+def test_a_rollback_says_what_failed(world: World, tmp_path: Path) -> None:
+    buyer, seller = buyer_and_seller(world, tmp_path)
+
+    async def trade() -> None:
+        async with model(buyer) as one, model(seller) as two:
+            atlas, nova = Model(one), Model(two)
+            deal = await _offer(atlas, seller)
+            await nova.answer("accept_transaction", deal)
+            done = await atlas.step("commit_transaction", deal)
+            seen = await nova.call("preview_transaction", transaction=deal["transaction"])
+            for told in (done, seen):
+                assert told["state"] == "rolled-back"
+                assert told["reason"].startswith("fulfilment ship failed")
+                assert [step.split(",")[0] for step in told["steps"]] == [
+                    "payments charge: done",
+                    "fulfilment ship: failed",
+                    "undo payments charge: done",
+                ]
+
+    with working(world, Fault.FAIL):
+        anyio.run(trade)
+
+
+def test_only_the_seller_can_create_a_refund(world: World, tmp_path: Path) -> None:
+    """A model tried it as the buyer, and then with the roles swapped."""
+    buyer, seller = buyer_and_seller(world, tmp_path)
+
+    async def trade() -> None:
+        async with model(buyer) as one, model(seller) as two:
+            atlas, nova = Model(one), Model(two)
+            deal = await _offer(atlas, seller)
+            await nova.answer("accept_transaction", deal)
+            await atlas.step("commit_transaction", deal)
+            refund = {
+                "request_id": "refund",
+                "template": "refund",
+                "terms": {"quantity": "1", "amount": "27"},
+                "link": {"kind": "reverses", "transaction": deal["transaction"]},
+            }
+            told = await atlas.fail("create_transaction", **refund, others={"seller": seller.id})
+            assert "Whoever creates a refund is its seller" in told
+            told = await atlas.fail("create_transaction", **refund, others={"buyer": seller.id})
+            assert "Only that agent can create this refund" in told
+
+    with working(world):
+        anyio.run(trade)
 
 
 def test_mistakes_get_a_clear_answer(world: World, tmp_path: Path) -> None:

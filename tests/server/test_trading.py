@@ -61,6 +61,42 @@ def test_escrow_is_released_by_a_linked_deal(atlas: Trader, nova: Trader) -> Non
     assert nova.balance("credits") == ("100", "0")
 
 
+def test_a_deal_shows_its_parties_what_is_left_in_escrow(world: World) -> None:
+    atlas, nova, stranger = world.buyer(), world.seller(), world.seller("mallory")
+    deal = _paid_work(atlas, nova)
+    path = f"/transactions/{deal['id']}"
+    assert atlas.get(path)["in_escrow"] == []
+    ok(atlas.commit(deal))
+    unlock = ok(
+        atlas.draft(
+            "unlock-work",
+            {"credits": "60", "to": "seller"},
+            link={"kind": "follows", "transaction": deal["id"]},
+        )
+    ).json()
+    ok(atlas.propose(unlock))
+    ok(atlas.commit(unlock))
+    for party in (atlas, nova):
+        [left] = party.get(path)["in_escrow"]
+        assert (left["asset"], left["quantity"]) == ("credits", "40")
+    assert problem(stranger.send("GET", path)) == "not-found"
+
+
+@pytest.mark.parametrize(
+    "written", ["2026-12-31T10:00:00Z", "2026-12-31T11:00+01:00", "2026-12-31T10:00:00.000000Z"]
+)
+def test_a_time_can_be_written_in_any_usual_way(atlas: Trader, nova: Trader, written: str) -> None:
+    terms = {"credits": "1", "deadline": written}
+    deal = ok(atlas.draft("paid-work", terms, others={"seller": nova.id})).json()
+    assert deal["content"]["terms"]["deadline"] == "2026-12-31T10:00:00.000000Z"
+
+
+@pytest.mark.parametrize("written", ["2026-12-31T10:00:00", "2026-12-31", "tomorrow", 1798711200])
+def test_an_unclear_time_is_refused(atlas: Trader, nova: Trader, written: str | int) -> None:
+    terms = {"credits": "1", "deadline": written}
+    assert problem(atlas.draft("paid-work", terms, others={"seller": nova.id})) == "invalid"
+
+
 def test_a_rejection_can_suggest_terms_and_a_revised_offer_replaces_the_old_one(
     atlas: Trader, nova: Trader
 ) -> None:

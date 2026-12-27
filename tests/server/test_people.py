@@ -126,6 +126,38 @@ def test_a_new_mandate_replaces_the_old_one_but_not_what_was_used(
     assert atlas.get("/me/mandate")["mandate"]["limits"][0]["per_period"] == "2000"
 
 
+def test_an_agent_hears_which_of_its_own_limits_is_in_the_way(atlas: Trader, nova: Trader) -> None:
+    def refusal(answer: Answer) -> str:
+        assert problem(answer) == "mandate-does-not-allow-it"
+        return answer.json()["title"]
+
+    def limit(per_deal: str, per_period: str) -> list[dict[str, str]]:
+        return [{"currency": "EUR", "per_deal": per_deal, "per_period": per_period}]
+
+    atlas.owner.give_mandate(atlas, limits=limit("100", "2000"))
+    assert "at most 100 EUR, and this one counts for 1350" in refusal(
+        atlas.propose(atlas.order(nova))
+    )
+    atlas.owner.give_mandate(atlas, limits=limit("1500", "2000"))
+    ok(atlas.propose(atlas.order(nova)))
+    told = refusal(atlas.propose(atlas.order(nova)))
+    assert "at most 2000 EUR" in told
+    assert "already count for 1350" in told
+    atlas.owner.give_mandate(atlas, limits=[])
+    assert "does not cover EUR" in refusal(atlas.propose(atlas.order(nova)))
+
+
+def test_the_initiator_does_not_hear_the_limits_of_the_other_party(
+    world: World, atlas: Trader, nova: Trader
+) -> None:
+    deal = world.accepted(atlas, nova)
+    limits = [{"currency": "EUR", "per_deal": "123", "per_period": "456"}]
+    nova.owner.give_mandate(nova, limits=limits)
+    ended = ok(atlas.commit(deal))
+    # The whole reason: no limit, and not whose mandate it was.
+    assert ended.json()["reason"] == "mandate-does-not-allow-it"
+
+
 def test_the_exchange_fills_in_whose_mandate_it_is(atlas: Trader, nova: Trader) -> None:
     def give(owner: Principal, mandate: dict[str, Any]) -> Answer:
         return owner.confirm(GiveMandate(agent=atlas.id, mandate=mandate))

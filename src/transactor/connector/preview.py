@@ -1,53 +1,171 @@
-"""Reads what a deal would do.
+"""Says in plain sentences what a deal would do.
 
-The model sees the whole preview as it was signed. We also have to understand it, because we
-point out what the model commits and what cannot be undone. A preview that we do not
-understand is neither shown nor signed.
+The signed preview is exact but hard to read, for people and for models. Every part of it is put
+into words here. A preview with a part that we do not know is neither shown nor signed, so
+nothing can hide in it.
 """
 
-from typing import Any
+import json
+from collections.abc import Sequence
+from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, JsonValue, ValidationError
+from pydantic import JsonValue, ValidationError
 
 from transactor.connector.problems import DishonestError
-from transactor.protocol.amounts import Money
+from transactor.protocol.amounts import Amount, Money
 from transactor.protocol.canonical import canonical_json
-from transactor.protocol.ids import AgentId
+from transactor.protocol.envelope import Party
+from transactor.protocol.ids import (
+    AccountName,
+    AgentId,
+    AssetName,
+    Currency,
+    Name,
+    PrincipalId,
+    ServiceName,
+    TransactionId,
+)
+from transactor.protocol.struct import Struct, Timestamp, write_time
 
 
-class _Exactly(BaseModel):
-    model_config = ConfigDict(extra="forbid", strict=True)
+class _Asset(Struct):
+    issuer: PrincipalId
+    name: AssetName
 
 
-class _Call(BaseModel):
-    model_config = ConfigDict(extra="allow", strict=True)
+class _Account(Struct):
+    owner: PrincipalId | TransactionId
+    name: AccountName
 
-    service: str
-    operation: str
+
+class _Unlock(Struct):
+    signers: tuple[PrincipalId, ...]
+    to: PrincipalId
+    not_before: Timestamp | None
+
+
+class _Hold(Struct):
+    kind: Literal["hold"]
+    asset: _Asset
+    quantity: Amount
+    source: _Account
+    target: _Account
+    escrow: tuple[_Unlock, ...]
+
+
+class _Moved(Struct):
+    thing: _Asset | Currency
+    quantity: Amount
+
+
+class _Call(Struct):
+    kind: Literal["call"]
+    service: ServiceName
+    operation: Name
+    request: dict[str, JsonValue]
     final: bool
+    wait_at_most_seconds: int
+    moves: tuple[_Moved, ...]
 
 
-class _Commitment(_Exactly):
+class _Commitment(Struct):
     agent: AgentId
     amounts: tuple[Money, ...]
 
 
-class Preview(_Exactly):
-    holds: tuple[dict[str, Any], ...]
+class _Condition(Struct):
+    agent: AgentId
+    account: _Account
+    asset: _Asset
+    at_least: Amount
+
+
+class Preview(Struct):
+    holds: tuple[_Hold, ...]
     calls: tuple[_Call, ...]
     commitments: tuple[_Commitment, ...]
-    conditions: tuple[dict[str, Any], ...]
+    conditions: tuple[_Condition, ...]
 
-    def committed_by(self, agent: AgentId) -> list[str]:
+
+class Words:
+    """Uses the roles of the parties instead of their long IDs."""
+
+    def __init__(self, preview: Preview, transaction: TransactionId, parties: Sequence[Party]):
+        self._preview = preview
+        self._transaction = transaction
+        self._parties = parties
+
+    def effects(self) -> list[str]:
+        """What a commit does, in order."""
         return [
-            f"{money.amount} {money.currency}"
-            for item in self.commitments
-            if item.agent == agent
-            for money in item.amounts
+            *(self._hold(hold) for hold in self._preview.holds),
+            *(self._call(call) for call in self._preview.calls),
         ]
 
+    def conditions(self) -> list[str]:
+        return [
+            f"{self._agent(item.agent)} has at least {self._units(item.at_least, item.asset)} "
+            f"free in {self._account(item.account)}"
+            for item in self._preview.conditions
+        ]
+
+    def limits(self) -> dict[str, list[str]]:
+        return {
+            self._agent(item.agent): [f"{money.amount} {money.currency}" for money in item.amounts]
+            for item in self._preview.commitments
+        }
+
     def final_steps(self) -> list[str]:
-        return [f"{call.service} {call.operation}" for call in self.calls if call.final]
+        return [f"{call.service} {call.operation}" for call in self._preview.calls if call.final]
+
+    def _hold(self, hold: _Hold) -> str:
+        said = (
+            f"{self._units(hold.quantity, hold.asset)} move from {self._account(hold.source)} "
+            f"to {self._account(hold.target)}"
+        )
+        return ". ".join([said, *(self._unlock(rule) for rule in hold.escrow)])
+
+    def _unlock(self, rule: _Unlock) -> str:
+        signers = " and ".join(self.who(signer) for signer in rule.signers)
+        together = " together" if len(rule.signers) > 1 else ""
+        what = (
+            "take them back" if rule.signers == (rule.to,) else f"send them to {self.who(rule.to)}"
+        )
+        start = "" if rule.not_before is None else f", from {write_time(rule.not_before)}"
+        return f"From there, {signers}{together} can {what}{start}"
+
+    def _call(self, call: _Call) -> str:
+        moved = ", ".join(self._moved(each) for each in call.moves)
+        request = json.dumps(call.request, ensure_ascii=False)
+        return (
+            f"The service {call.service} is asked to {call.operation}: {request}"
+            + (f". This moves {moved}" if moved else "")
+            + f". It gets up to {call.wait_at_most_seconds} seconds"
+            + (". It cannot be undone" if call.final else "")
+        )
+
+    def _moved(self, moved: _Moved) -> str:
+        if isinstance(moved.thing, _Asset):
+            return self._units(moved.quantity, moved.thing)
+        return f"{moved.quantity} {moved.thing}"
+
+    def _units(self, quantity: Amount, asset: _Asset) -> str:
+        """Always with the issuer, because anyone can give their units any name."""
+        return f"{quantity} {asset.name} (issued by {self.who(asset.issuer)})"
+
+    def _account(self, account: _Account) -> str:
+        if isinstance(account.owner, TransactionId):
+            mine = account.owner == self._transaction
+            return f"the {account.name} of {'this deal' if mine else account.owner}"
+        return f"{self.who(account.owner)}'s {account.name} account"
+
+    def who(self, principal: PrincipalId) -> str:
+        """One owner can have several agents in a deal, and so several roles."""
+        roles = [party.role for party in self._parties if party.principal == principal]
+        return "/".join(roles) or principal
+
+    def _agent(self, agent: AgentId) -> str:
+        return next((party.role for party in self._parties if party.agent == agent), agent)
 
 
 def read_preview(preview: dict[str, JsonValue]) -> Preview:

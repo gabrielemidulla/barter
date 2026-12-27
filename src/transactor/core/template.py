@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from enum import Enum
 from typing import Any, ClassVar, Final, cast
 
-from pydantic import Field, JsonValue
+from pydantic import ConfigDict, Field, JsonValue
 
 from transactor.core.deal import (
     Commitment,
@@ -44,7 +44,12 @@ class TemplateError(Exception):
 
 
 class Terms(Struct):
-    """The fields of a deal. Each template defines its own."""
+    """The fields of a deal. Each template defines its own.
+
+    The text below a field explains it to the agents, like this one does to you.
+    """
+
+    model_config = ConfigDict(use_attribute_docstrings=True)
 
 
 PERSONAL: Final[Any] = Field(json_schema_extra={"personal": True})
@@ -162,6 +167,8 @@ class Request[T: Terms]:
 class Template[T: Terms](ABC):
     name: ClassVar[TemplateName]
     version: ClassVar[int]
+    about: ClassVar[str]
+    """Tells an agent what this deal is for, who starts it, and what it should know first."""
     initiator: ClassVar[RoleName]
     others: ClassVar[tuple[RoleName, ...]] = ()
     services: ClassVar[tuple[ServiceName, ...]] = ()
@@ -202,6 +209,7 @@ def template_hash[T: Terms](
     declaration: dict[str, JsonValue] = {
         "name": template.name,
         "version": template.version,
+        "about": template.about,
         "roles": [template.initiator, *template.others],
         "expires_after": _seconds(template.expires_after),
         "expires_at_most": _seconds(template.expires_at_most),

@@ -30,7 +30,7 @@ from transactor.core.template import (
 from transactor.protocol.amounts import Amount
 from transactor.protocol.envelope import LinkKind
 from transactor.protocol.ids import AssetName, RoleName, TemplateName
-from transactor.protocol.struct import Timestamp
+from transactor.protocol.struct import AnyTimestamp
 
 BUYER, SELLER = RoleName("buyer"), RoleName("seller")
 CREDITS = Asset(OPERATOR, AssetName("credits"))
@@ -38,14 +38,24 @@ CREDITS = Asset(OPERATOR, AssetName("credits"))
 
 class WorkTerms(Terms):
     task: str = Field(min_length=1, max_length=2000)
+    """What to do. No files or messages go through the exchange, so if the seller does not know
+    where the material is and where to deliver, say it here."""
     credits: Amount
-    deadline: Timestamp
+    """The price of all the work."""
+    deadline: AnyTimestamp
     """From then on, the buyer can take back credits that it has not released."""
 
 
 class PaidWork(Template[WorkTerms]):
     name = TemplateName("paid-work")
     version = 1
+    about = (
+        "Pay credits for work that is delivered later. The buyer creates it. At the commit, the "
+        "credits go into escrow, where neither side can spend them. The buyer pays the seller "
+        "from there with one or more release-payment deals. After the deadline, it can take back "
+        "the rest with a reclaim-payment. Nothing is released by itself, and the seller cannot "
+        "force a payment. The exchange does not carry files or see whether work was delivered."
+    )
     initiator = BUYER
     others = (SELLER,)
     expires_after = timedelta(hours=24)
@@ -67,7 +77,7 @@ class PaidWork(Template[WorkTerms]):
 
 class PaymentTerms(Terms):
     credits: Amount
-    """All that is left in escrow, or a part of it."""
+    """How much of what is left in escrow: all of it, or a part."""
 
 
 class ReleasePayment(Template[PaymentTerms]):
@@ -75,6 +85,10 @@ class ReleasePayment(Template[PaymentTerms]):
 
     name = TemplateName("release-payment")
     version = 1
+    about = (
+        "Pay the seller of a paid-work deal, for all of the work or a part of it. The credits "
+        "come from that deal's escrow. The buyer does this alone, and cannot get them back."
+    )
     continues = LinkKind.FOLLOWS
     initiator = BUYER
     expires_after = timedelta(hours=24)
@@ -92,6 +106,10 @@ class ReclaimPayment(ReleasePayment):
     """The deadline has passed, and the buyer takes back what it did not release."""
 
     name = TemplateName("reclaim-payment")
+    about = (
+        "Take credits back from the escrow of a paid-work deal, once its deadline has passed. "
+        "The buyer does this alone."
+    )
 
     def effects(self, request: Request[PaymentTerms]) -> Sequence[Effect]:
         return [Hold(CREDITS, request.terms.credits, OriginalEscrow(), to=Account(BUYER))]

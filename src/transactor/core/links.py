@@ -16,7 +16,7 @@ from transactor.core.states import (
 )
 from transactor.protocol.amounts import ZERO
 from transactor.protocol.envelope import LinkKind
-from transactor.protocol.ids import TransactionId
+from transactor.protocol.ids import RoleName, TransactionId
 
 
 def link_allows(deal: Deal, linked: LinkedFacts | None, now: datetime) -> bool:
@@ -27,7 +27,8 @@ def link_allows(deal: Deal, linked: LinkedFacts | None, now: datetime) -> bool:
         return linked is None and not _uses_escrow(deal)
     if linked is None or linked.transaction.deal.envelope.transaction != link.transaction:
         return False
-    if not _same_roles_same_agents(deal, linked.transaction.deal):
+    # Nobody can pose as the seller of an order they did not sell.
+    if taken_role(deal, linked.transaction.deal) is not None:
         return False
     match link.kind:
         case LinkKind.REPLACES:
@@ -46,10 +47,12 @@ def _right_kind(deal: Deal, kind: LinkKind | None) -> bool:
     return kind is not LinkKind.REVERSES
 
 
-def _same_roles_same_agents(deal: Deal, original: Deal) -> bool:
-    """Nobody can pose as the seller of an order they did not sell."""
+def taken_role(deal: Deal, original: Deal) -> RoleName | None:
+    """A role that has to stay with the agent that has it in the original deal."""
     before = {party.role: party for party in original.envelope.parties}
-    return all(before.get(party.role, party) == party for party in deal.envelope.parties)
+    return next(
+        (each.role for each in deal.envelope.parties if before.get(each.role, each) != each), None
+    )
 
 
 def _can_replace(deal: Deal, linked: LinkedFacts) -> bool:

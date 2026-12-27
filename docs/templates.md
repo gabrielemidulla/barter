@@ -17,8 +17,13 @@ gets a clear answer.
 class TicketTerms(Terms):
     event: AssetName
     price: Money
+    """For one seat."""
     visitor: Annotated[str, PERSONAL]
+    """The name on the ticket."""
 ```
+
+The text below a field is what an agent reads about it, so write it for someone who sees nothing
+else. Use `AnyTimestamp` for times: agents write them in many ways.
 
 Use `Amount` and `Money` for quantities, never `float`. Mark personal data with `PERSONAL`, and read
 [personal-data.md](personal-data.md).
@@ -28,6 +33,7 @@ Use `Amount` and `Money` for quantities, never `float`. Mark personal data with 
 | Field | Meaning |
 |---|---|
 | `name`, `version` | Together they name this kind of deal forever. Published code can never change, so a change needs a new version. |
+| `about` | Tells an agent what this deal is for, who starts it, and what surprises people. Agents choose by it. |
 | `initiator`, `others` | The roles. The initiator proposes and commits, the others accept. |
 | `services` | Every outside service that it may call. |
 | `expires_after`, `expires_at_most` | How long an offer lives, and the longest an agent may ask for. |

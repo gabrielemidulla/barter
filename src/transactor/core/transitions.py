@@ -11,7 +11,7 @@ from transactor.core.decisions import Decision, Problem, Refused, WaitsForApprov
 from transactor.core.facts import Facts, PartyFacts
 from transactor.core.ledger import Hold, NotEnoughError, Transfer
 from transactor.core.links import link_allows
-from transactor.core.mandates import allows, needs_approval
+from transactor.core.mandates import needs_approval, objection
 from transactor.core.states import (
     Accepted,
     Cancelled,
@@ -147,8 +147,10 @@ def _agree(
         return Refused(Problem.TEMPLATE_DISABLED)
 
     party = facts.parties[agent]
-    if party.mandate is None or not allows(party.mandate, deal, party.used, facts.now):
-        return Refused(Problem.MANDATE)
+    if party.mandate is None:
+        return Refused(Problem.MANDATE, "there is none")
+    if why := objection(party.mandate, deal, party.used, facts.now):
+        return Refused(Problem.MANDATE, why)
     if not link_allows(deal, facts.linked, facts.now):
         return Refused(Problem.LINK)
     if not _conditions_met(deal, facts, only=agent):
@@ -238,7 +240,7 @@ def _mandate_still_fits(offer: Accepted, agent: AgentId, facts: Facts) -> bool:
     party = facts.parties[agent]
     if party.mandate is None:
         return False
-    if not allows(party.mandate, offer.deal, party.used, facts.now):
+    if objection(party.mandate, offer.deal, party.used, facts.now):
         return False
     approved = any(s.agent == agent and s.approved_by_principal for s in offer.signatures)
     return approved or not needs_approval(party.mandate, offer.deal)

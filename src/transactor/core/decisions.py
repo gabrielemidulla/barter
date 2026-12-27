@@ -1,6 +1,6 @@
 """What the core can answer. The server saves a Decision in one database write."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import StrEnum
 
 from transactor.core.ledger import Change
@@ -39,6 +39,8 @@ class Refused:
     """The request failed and the deal stays as it was."""
 
     problem: Problem
+    detail: str | None = field(default=None, compare=False)
+    """More for the agent that asked. It must not say anything about another party."""
 
 
 @dataclass(frozen=True, slots=True)

@@ -45,13 +45,18 @@ class TicketTerms(Terms):
     event: AssetName
     """The organiser issues one unit of it for each seat."""
     price: Money
+    """For one seat."""
     visitor: Annotated[str, PERSONAL]
-    """Because of this mark, the exchange erases what the deal said once it is long over."""
+    """The name on the ticket."""  # PERSONAL: the exchange erases it once the deal is long over.
 
 
 class EventTicket(Template[TicketTerms]):
     name = TemplateName("event-ticket")
     version = 1
+    about = (
+        "Buy one seat at an event. The visitor creates it and is charged at the commit. Then the "
+        "ticket is printed with the visitor's name, and cannot be given back."
+    )
     initiator = VISITOR
     others = (ORGANISER,)
     services = (PAYMENTS, BOX_OFFICE)

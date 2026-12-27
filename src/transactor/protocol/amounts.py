@@ -36,7 +36,9 @@ class Amount:
     def parse(cls, text: str) -> Self:
         """Read an amount from a message. Only the canonical form is accepted."""
         if not _CANONICAL.fullmatch(text):
-            raise ValueError(f"not an amount in its shortest form: {text[:80]!r}")
+            raise ValueError(
+                f"write an amount in its shortest form, such as 27.5 for 27.50: {text[:80]!r}"
+            )
         return cls(text)
 
     def __str__(self) -> str:

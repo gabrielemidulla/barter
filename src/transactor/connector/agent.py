@@ -78,11 +78,24 @@ class Agent:
     def balances(self) -> tuple[BalanceInfo, ...]:
         return self._client.balances()
 
+    def mandate(self) -> dict[str, JsonValue] | None:
+        """What the owner allows, or None if that is nothing yet."""
+        try:
+            info = self._client.mandate()
+        except ExchangeError as error:
+            if error.problem == "not-found":
+                return None
+            raise
+        check_mandate(info, self.me)
+        return info.mandate
+
     def deals(
         self, scope: Literal["mine", "public"], states: Sequence[StateName], after: int
     ) -> tuple[list[DealSummary], int | None]:
         found = self._client.find(scope, states, after, limit=50)
-        return [summarise(info, self.me.id) for info in found.items], found.next
+        return [
+            summarise(info, self.me.id, self._known.exchange_url) for info in found.items
+        ], found.next
 
     def create(
         self,
