@@ -24,6 +24,7 @@ from transactor.protocol.ids import PrincipalId
 from transactor.protocol.keys import InvalidSignatureError, Token
 from transactor.protocol.struct import Struct, Timestamp
 from transactor.server.api.callers import Services, TheServices
+from transactor.server.exchange import NotConfirmedError
 from transactor.server.logins import LoginError, ProviderError
 from transactor.server.operations import confirmations, people
 from transactor.server.problems import ProblemError, invalid
@@ -130,6 +131,8 @@ def confirm(services: TheServices, body: Annotated[bytes, Depends(_body)]) -> Re
     try:
         principal = _principal(services, ticket.login)
         done = confirmations.carry_out(exchange, principal, ticket.change)
+    except NotConfirmedError as error:
+        return _page(error.status, title="Done, but not confirmed", problem=error)
     except ProblemError as error:
         return _problem(error)
     return _page(200, title=done.title, done=done)

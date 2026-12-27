@@ -85,6 +85,13 @@ def next_due(connection: Connection) -> datetime | None:
     return connection.execute(select(func.min(jobs.c.due_at))).scalar_one()
 
 
+def count_due(connection: Connection, now: datetime) -> tuple[int, datetime | None]:
+    """How many jobs nobody has taken yet, and since when the oldest one is due."""
+    query = select(func.count(), func.min(jobs.c.due_at)).where(jobs.c.due_at <= now)
+    count, oldest = connection.execute(query).one()
+    return count, oldest
+
+
 def lock(connection: Connection, job: Job) -> bool:
     """Is it still ours? If so, nobody can take it before this database transaction ends."""
     found = connection.execute(

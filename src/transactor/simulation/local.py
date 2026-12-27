@@ -12,11 +12,15 @@ from typing import Literal
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
+from transactor.connector.home import Known
 from transactor.connector.problems import ExchangeError
 from transactor.protocol.api import (
     AgentInfo,
     BalanceInfo,
     CreateTransaction,
+    ExchangeInfo,
+    HandIn,
+    LoginInfo,
     MandateInfo,
     ReceiptInfo,
     SignTransaction,
@@ -28,7 +32,7 @@ from transactor.protocol.api import (
 from transactor.protocol.ids import KeyId, TransactionId
 from transactor.protocol.keys import PrivateKey
 from transactor.server.exchange import Exchange
-from transactor.server.operations import agreements, assets, catalog, people
+from transactor.server.operations import agreements, assets, catalog, people, recovery
 from transactor.server.problems import ProblemError
 
 
@@ -47,7 +51,7 @@ class MemoryRecords:
     def __init__(self, key: KeyId) -> None:
         self._key = key
         self._deals: dict[TransactionId, TransactionInfo] = {}
-        self.receipts: dict[TransactionId, ReceiptInfo] = {}
+        self.kept: dict[TransactionId, ReceiptInfo] = {}
 
     def my_keys(self) -> frozenset[KeyId]:
         return frozenset({self._key})
@@ -65,11 +69,17 @@ class MemoryRecords:
         self._deals.pop(transaction, None)
 
     def keep_receipt(self, transaction: TransactionId, receipt: ReceiptInfo) -> None:
-        self.receipts[transaction] = receipt
+        self.kept[transaction] = receipt
         self.forget_deal(transaction)
 
     def kept_receipt(self, transaction: TransactionId) -> ReceiptInfo | None:
-        return self.receipts.get(transaction)
+        return self.kept.get(transaction)
+
+    def receipts(self) -> Iterator[TransactionId]:
+        yield from list(self.kept)
+
+    def remember(self, known: Known) -> None:
+        del known  # A simulated exchange never changes its key.
 
     def receipt_file(self, transaction: TransactionId) -> Path:
         return Path("in-memory") / f"{transaction}.json"
@@ -86,6 +96,19 @@ class LocalConnection:
     def mandate(self) -> MandateInfo:
         with _refusals():
             return people.read_mandate(self._exchange, self._me.id)
+
+    def exchange(self) -> ExchangeInfo:
+        return ExchangeInfo(
+            id=self._exchange.id,
+            operator=self._exchange.operator,
+            key=self._exchange.key.public,
+            login=LoginInfo(issuer="none", audience="none"),
+            **recovery.state(self._exchange),
+        )
+
+    def hand_in(self, item: HandIn) -> None:
+        with _refusals():
+            recovery.hand_in(self._exchange, self._me.id, item)
 
     def templates(self) -> tuple[TemplateInfo, ...]:
         with _refusals():

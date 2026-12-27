@@ -56,6 +56,22 @@ def create_key(file: Path) -> None:
 
 
 @app.command(rich_help_panel="Exchange")
+def replace_receipt_key(file: Path) -> None:
+    """Let the current receipt key sign a new one. Then put the new file in its place."""
+    from transactor.protocol.keys import PrivateKey  # noqa: PLC0415
+    from transactor.server.operations import recovery  # noqa: PLC0415
+    from transactor.server.settings import Settings  # noqa: PLC0415
+
+    with explain_problems():
+        new = PrivateKey.from_json(file.read_text()).public
+        recovery.replace_receipt_key(Settings.load().exchange(), new)
+    typer.echo(
+        f"{new.id} is the next key. Now give {file} to the API and the workers as their "
+        "receipt key and restart them. Receipts of the old key stay valid."
+    )
+
+
+@app.command(rich_help_panel="Exchange")
 def check_log() -> None:
     """Check that no entry of the permanent log was changed, removed or reordered."""
     from transactor.server.settings import DatabaseSettings  # noqa: PLC0415
@@ -94,7 +110,7 @@ def show(transaction: Annotated[str | None, typer.Argument()] = None) -> None:
     from transactor.server.operations import overview  # noqa: PLC0415
     from transactor.server.settings import Settings  # noqa: PLC0415
 
-    with _explain_problems():
+    with explain_problems():
         exchange = Settings.load().exchange()
         if transaction is None:
             typer.echo(overview.summary(exchange))
@@ -123,7 +139,7 @@ def settle(
         raise typer.BadParameter("Give either --reference or --no-reference.")
     if not done and (reference is not None or no_reference):
         raise typer.BadParameter("A step that failed has no reference.")
-    with _explain_problems():
+    with explain_problems():
         exchange = Settings.load().exchange()
         effects.settle(exchange, TransactionId(transaction), step, done=done, reference=reference)
     typer.echo("Recorded. The worker continues from here.")
@@ -136,7 +152,7 @@ def ask_again(transaction: str) -> None:
     from transactor.server.operations import effects  # noqa: PLC0415
     from transactor.server.settings import Settings  # noqa: PLC0415
 
-    with _explain_problems():
+    with explain_problems():
         effects.ask_again(Settings.load().exchange(), TransactionId(transaction))
     typer.echo("The worker will ask again.")
 
@@ -148,7 +164,7 @@ def disable_template(name: str, version: int) -> None:
     from transactor.server.operations import catalog  # noqa: PLC0415
     from transactor.server.settings import Settings  # noqa: PLC0415
 
-    with _explain_problems():
+    with explain_problems():
         cancelled = catalog.disable(Settings.load().exchange(), TemplateName(name), version)
     typer.echo(f"Disabled. {cancelled} open deals were cancelled.")
 
@@ -168,13 +184,17 @@ def fake_services(
 
 
 @contextmanager
-def _explain_problems() -> Generator[None]:
+def explain_problems() -> Generator[None]:
     """One plain sentence instead of a traceback, for mistakes an operator can make."""
+    from transactor.server.exchange import NotConfirmedError  # noqa: PLC0415
     from transactor.server.operations.catalog import CatalogError  # noqa: PLC0415
     from transactor.server.problems import ProblemError  # noqa: PLC0415
 
     try:
         yield
-    except (ProblemError, CatalogError, ValueError) as error:
+    except NotConfirmedError as error:
+        typer.echo(f"Done, but not confirmed: {error}", err=True)
+        raise typer.Exit(1) from error
+    except (ProblemError, CatalogError, ValueError, OSError) as error:
         typer.echo(f"Not possible: {error}", err=True)
         raise typer.Exit(1) from error

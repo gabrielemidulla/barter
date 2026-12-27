@@ -44,7 +44,7 @@ def publish(exchange: Exchange) -> list[str]:
                 )
                 log.append(
                     connection,
-                    log.lock_head(connection),
+                    log.lock_head(connection, recovering=True),
                     now,
                     "template-published",
                     {
@@ -91,7 +91,7 @@ def disable(exchange: Exchange, name: TemplateName, version: int) -> int:
         if done.rowcount == 0:
             raise CatalogError(f"{name} version {version} was never published")
         body: dict[str, JsonValue] = {"name": name, "version": version}
-        head = log.lock_head(connection)
+        head = log.lock_head(connection, recovering=True)
         log.append(connection, head, exchange.clock(), "template-disabled", body)
 
     exchange.database.run(work)

@@ -58,12 +58,12 @@ def change(exchange: Exchange, issuer: PrincipalId, wanted: ChangeAsset) -> Requ
         now, salt = exchange.clock(), exchange.new_salt()
         head = log.append(
             connection,
-            log.lock_head(connection),
+            log.lock_head(connection, recovering=True),
             now,
             "asset-changed",
             {"issuer": issuer, "movements": ledger.hash_changes((item,), salt)},
         )
-        ledger.save_movements(connection, head.position, now, (item,), salt)
+        ledger.save_movements(connection, head.position, now, (item,), salt=salt)
         return wanted.request
 
     return exchange.database.run(work)

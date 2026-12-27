@@ -4,7 +4,7 @@ from fastapi import APIRouter
 
 from transactor.protocol.api import AgentInfo, ExchangeInfo, TemplateInfo
 from transactor.server.api.callers import AnyCaller, TheExchange, TheServices
-from transactor.server.operations import catalog
+from transactor.server.operations import catalog, recovery
 
 router = APIRouter()
 
@@ -18,6 +18,7 @@ def exchange_info(services: TheServices) -> ExchangeInfo:
         operator=exchange.operator,
         key=exchange.key.public,
         login=services.login,
+        **recovery.state(exchange),
     )
 
 

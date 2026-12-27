@@ -13,6 +13,7 @@ from transactor.protocol.keys import PrivateKey
 from transactor.server.exchange import Exchange
 from transactor.server.library import Library
 from transactor.server.storage.database import Database
+from transactor.server.storage.recovery_list import RecoveryList
 from transactor.server.worker.adapters import Adapter, HttpAdapter
 
 _SECRETS = Path("/run/secrets")
@@ -29,6 +30,8 @@ class DatabaseSettings(BaseSettings):
     database_url: SecretStr = Field(description="Such as postgresql+psycopg://user@host/name")
     database_password_file: Path | None = None
     database_connections: int = Field(default=20, ge=2)
+    needs_second_copy: bool = False
+    """Always true in production: nothing is sent outside unless Postgres waits for a copy."""
 
     @classmethod
     def load(cls) -> Self:
@@ -42,7 +45,10 @@ class DatabaseSettings(BaseSettings):
         file = self.database_password_file
         password = None if file is None else file.read_text().strip()
         return Database(
-            self.database_url.get_secret_value(), password, connections=self.database_connections
+            self.database_url.get_secret_value(),
+            password,
+            connections=self.database_connections,
+            needs_copy=self.needs_second_copy,
         )
 
 
@@ -72,6 +78,12 @@ class Settings(DatabaseSettings):
     receipt_key_file: Path
     templates: tuple[str, ...] = ()
     """Which installed templates to offer, by the name of their Python entry point."""
+    erase_after_days: int | None = Field(default=30, ge=0)
+    """How long deals with personal data stay after their last possible refund."""
+    recovery_list: Path | None = None
+    """A folder that is not on the database's disk, for every revocation and erasure."""
+    telemetry_url: str | None = Field(default=None, pattern=r"^https?://[^\s?#]+$")
+    """An OpenTelemetry collector, such as http://collector:4318."""
     services: dict[ServiceName, ServiceSettings] = Field(
         default_factory=dict[ServiceName, ServiceSettings]
     )
@@ -82,10 +94,16 @@ class Settings(DatabaseSettings):
             operator=self.operator,
             key=PrivateKey.from_json(self.receipt_key_file.read_text()),
             database=self.database(),
+            erase_after=(
+                None if self.erase_after_days is None else timedelta(days=self.erase_after_days)
+            ),
             library=Library.from_plugins(
                 self.templates, {name: service.address for name, service in self.services.items()}
             ),
         )
+
+    def lost_entries(self) -> RecoveryList | None:
+        return None if self.recovery_list is None else RecoveryList(self.recovery_list)
 
 
 class ServerSettings(Settings):

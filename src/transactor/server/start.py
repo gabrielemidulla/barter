@@ -13,12 +13,14 @@ from transactor.server.logging import write_logs_as_json
 from transactor.server.logins import LoginPage, Logins, PublishedKeys
 from transactor.server.operations.catalog import check_installed
 from transactor.server.settings import ServerSettings, WorkerSettings
+from transactor.server.telemetry import send_telemetry
 from transactor.server.worker.loop import Worker
 
 
 def serve(host: str, port: int) -> None:
     write_logs_as_json()
     settings = ServerSettings.load()
+    send_telemetry("transactor-api", settings.telemetry_url)
     exchange = settings.exchange()
     secret = settings.login_client_secret_file
     services = Services(
@@ -47,6 +49,7 @@ def work() -> None:
     """Run the worker until someone stops the process. It finishes its current steps first."""
     write_logs_as_json()
     settings = WorkerSettings.load()
+    send_telemetry("transactor-worker", settings.telemetry_url)
     exchange = settings.exchange()
     check_installed(exchange)
     stop = threading.Event()
@@ -57,6 +60,12 @@ def work() -> None:
     for kind in (signal.SIGTERM, signal.SIGINT):
         signal.signal(kind, tell_to_stop)
     try:
-        Worker(exchange, settings.adapters(), threads=settings.worker_threads).run(stop)
+        worker = Worker(
+            exchange,
+            settings.adapters(),
+            threads=settings.worker_threads,
+            recovery_list=settings.lost_entries(),
+        )
+        worker.run(stop)
     finally:
         exchange.database.close()

@@ -36,6 +36,8 @@ def connect(folder: Path) -> None:
 def _collect(agent: Agent, stop: threading.Event) -> None:
     while not stop.wait(_COLLECT_EVERY):
         try:
+            # First, so that nothing is asked about deals that the exchange has forgotten.
+            agent.hand_in()
             agent.collect_receipts()
         except (ConnectorError, OSError) as error:
             _log.warning("Receipts will be fetched later: %s", error)

@@ -3,7 +3,7 @@
 import re
 from typing import Literal
 
-from pydantic import Field, JsonValue
+from pydantic import Field, JsonValue, model_validator
 
 from transactor.protocol.amounts import Amount
 from transactor.protocol.canonical import Digest, Salt, salted_digest
@@ -77,7 +77,13 @@ class ExchangeInfo(Struct):
     operator: PrincipalId
     key: PublicKey
     """Signs the receipts."""
+    handovers: tuple[Token, ...] = ()
+    """How this key follows from the earlier ones."""
     login: LoginInfo
+    recovering_from: Timestamp | None = None
+    """Only after a restore from a backup: agents should hand in what ended since then."""
+    recovery: Digest | None = None
+    """Another one for every restore, so that agents know when to hand in everything again."""
 
 
 class TemplateInfo(Struct):
@@ -207,3 +213,18 @@ class ChangeAsset(Struct):
 
 class KeyInfo(Struct):
     id: KeyId
+
+
+class HandIn(Struct):
+    """What an agent still knows about a deal, after the exchange was restored from a backup."""
+
+    receipt: ReceiptInfo | None = None
+    """If the deal ended."""
+    unfinished: TransactionInfo | None = None
+    """If the agent signed it and never heard how it ended."""
+
+    @model_validator(mode="after")
+    def _check(self) -> "HandIn":
+        if (self.receipt is None) == (self.unfinished is None):
+            raise ValueError("hand in either a receipt or an unfinished deal")
+        return self

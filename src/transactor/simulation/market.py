@@ -168,7 +168,7 @@ class Shop(_Trader):
             return
         orders = [
             transaction
-            for transaction, info in me.records.receipts.items()
+            for transaction, info in me.records.kept.items()
             if {"unit_price", "quantity"} <= info.content.terms.keys()
         ]
         if not orders:

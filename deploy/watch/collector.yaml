@@ -1,0 +1,27 @@
+# Receives numbers and traces from the exchange. Prometheus reads the numbers here.
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 200
+exporters:
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    # Soon after a worker stops, its last numbers have to go, or they would hide that.
+    metric_expiration: 1m
+  # Traces go nowhere until you name a place, such as `otlp_http` with an `endpoint`.
+  nop:
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [prometheus]
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [nop]

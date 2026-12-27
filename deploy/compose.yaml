@@ -1,0 +1,205 @@
+# Production. The same file runs on both machines: docs/production.md explains how.
+#   COMPOSE_PROFILES=main          the exchange, the main database and its backups
+#   COMPOSE_PROFILES=copy          only the second copy of the database
+#   COMPOSE_PROFILES=main,alerts   also Prometheus and Alertmanager
+name: transactor
+
+x-locked: &locked
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 50m, max-file: "10" }
+
+x-exchange: &exchange
+  <<: *locked
+  image: ${TRANSACTOR_IMAGE:?}
+  env_file: [exchange.env]
+  environment: &settings
+    TRANSACTOR_DATABASE_URL: "postgresql+psycopg://transactor_api@postgres/transactor?sslmode=verify-ca&sslrootcert=/run/secrets/database_certificate"
+    TRANSACTOR_DATABASE_PASSWORD_FILE: /run/secrets/database_api_password
+    TRANSACTOR_NEEDS_SECOND_COPY: ${NEEDS_SECOND_COPY:-true}
+    TRANSACTOR_RECEIPT_KEY_FILE: /run/secrets/receipt_key
+    TRANSACTOR_PUBLIC_URL: ${PUBLIC_URL:-https://${DOMAIN:?}}
+    TRANSACTOR_TELEMETRY_URL: http://collector:4318
+  secrets: [database_certificate, database_api_password, receipt_key]
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+    collector: { condition: service_started }
+
+x-worker: &worker
+  <<: *exchange
+  environment:
+    <<: *settings
+    TRANSACTOR_RECOVERY_LIST: /recovery-list
+  volumes:
+    # Tokens of outside services, for the `token_file` of each one in exchange.env.
+    - ./secrets/services:/run/services:ro
+    - ${RECOVERY_LIST:?}:/recovery-list
+  networks: [database, telemetry, outside]
+
+x-postgres: &postgres
+  <<: *locked
+  image: ${POSTGRES_IMAGE:-transactor-postgres}
+  build: ./postgres
+  environment: &postgres-settings
+    PGBACKREST_CONFIG: /run/secrets/pgbackrest
+    # Only for the first start. Nobody can log in as `postgres` over the network.
+    POSTGRES_PASSWORD_FILE: /run/secrets/database_owner_password
+  secrets:
+    - database_certificate
+    - database_key
+    - database_owner_password
+    - database_api_password
+    - database_copier_password
+    - pgbackrest
+  tmpfs: [/tmp, /run/postgres-tls, /var/log/pgbackrest, /var/lib/pgbackrest-local]
+  shm_size: 256m
+
+services:
+  caddy:
+    <<: *locked
+    profiles: [main]
+    image: caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0
+    cap_add: [NET_BIND_SERVICE]
+    environment: { DOMAIN: "${DOMAIN:?}" }
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - certificates:/data
+      - caddy:/config
+    ports: ["${HTTP_PORT:-80}:80", "${HTTPS_PORT:-443}:443"]
+    networks: [front, outside]
+    mem_limit: 256m
+
+  api:
+    <<: *exchange
+    profiles: [main]
+    networks: [front, database, telemetry, outside]
+    deploy: { replicas: 2 }
+    mem_limit: 1g
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
+      interval: 10s
+
+  worker:
+    <<: *worker
+    profiles: [main]
+    command: [worker]
+    deploy: { replicas: 2 }
+    mem_limit: 1g
+    # Time to finish the current step, so no call is cut off.
+    stop_grace_period: 45s
+
+  # docker compose run --rm operator show
+  operator:
+    <<: *worker
+    profiles: [operator]
+    restart: "no"
+    depends_on: {}
+
+  migrate:
+    <<: *locked
+    profiles: [main]
+    image: ${TRANSACTOR_IMAGE:?}
+    command: [migrate]
+    restart: "no"
+    environment:
+      TRANSACTOR_DATABASE_URL: "postgresql+psycopg://transactor@postgres/transactor?sslmode=verify-ca&sslrootcert=/run/secrets/database_certificate"
+      TRANSACTOR_DATABASE_PASSWORD_FILE: /run/secrets/database_owner_password
+      TRANSACTOR_API_ACCOUNT: transactor_api
+    secrets: [database_certificate, database_owner_password]
+    networks: [database]
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  postgres:
+    <<: *postgres
+    profiles: [main, copy]
+    environment:
+      <<: *postgres-settings
+      # Empty on the main machine. Only used while there is no data yet.
+      COPY_OF: ${COPY_OF:-}
+      COPY_OF_PORT: ${COPY_OF_PORT:-5432}
+    # It starts as root to hand its files to the `postgres` user, and then becomes that user.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    volumes:
+      - database:/var/lib/postgresql
+      - socket:/var/run/postgresql
+    # Only for the other machine. Never an address that the internet can reach.
+    ports: ["${PRIVATE_ADDRESS:?}:${DATABASE_PORT:-5432}:5432"]
+    networks: [database, outside]
+    mem_limit: 4g
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "pg_isready", "--host=127.0.0.1", "--username=transactor", "--dbname=transactor", "--quiet"]
+      interval: 5s
+      retries: 60
+
+  backup:
+    <<: *postgres
+    profiles: [main]
+    user: postgres
+    entrypoint: [backup.sh]
+    volumes:
+      - database:/var/lib/postgresql
+      - socket:/var/run/postgresql
+    networks: [telemetry, outside]
+    mem_limit: 1g
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  collector:
+    <<: *locked
+    profiles: [main]
+    image: otel/opentelemetry-collector-contrib:0.167.0@sha256:f563e1c93442c64c14b6922c9ec92ef611b74af509987e17014e685d64f2b8d0
+    command: [--config=/etc/collector.yaml]
+    volumes: ["./watch/collector.yaml:/etc/collector.yaml:ro"]
+    networks: [telemetry]
+    mem_limit: 300m
+
+  prometheus:
+    <<: *locked
+    profiles: [alerts]
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+    volumes:
+      - ./watch/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+      - ./watch/alerts.yaml:/etc/prometheus/alerts.yaml:ro
+      - numbers:/prometheus
+    networks: [telemetry]
+    mem_limit: 1g
+
+  alertmanager:
+    <<: *locked
+    profiles: [alerts]
+    image: prom/alertmanager:v0.35.1@sha256:4e3d029e69c7f61dd53a2b31a3dc427a2b81736cffca185c0854075e07969e36
+    command: [--config.file=/run/secrets/alertmanager, --storage.path=/alertmanager]
+    secrets: [alertmanager]
+    volumes: ["alerts:/alertmanager"]
+    networks: [telemetry, outside]
+    mem_limit: 256m
+
+networks:
+  front: { internal: true }
+  database: { internal: true }
+  telemetry: { internal: true }
+  outside:
+
+volumes:
+  database:
+  socket:
+  certificates:
+  caddy:
+  numbers:
+  alerts:
+
+secrets:
+  database_certificate: { file: ./secrets/database_certificate }
+  database_key: { file: ./secrets/database_key }
+  database_owner_password: { file: ./secrets/database_owner_password }
+  database_api_password: { file: ./secrets/database_api_password }
+  database_copier_password: { file: ./secrets/database_copier_password }
+  receipt_key: { file: ./secrets/receipt_key }
+  pgbackrest: { file: ./secrets/pgbackrest }
+  alertmanager: { file: ./secrets/alertmanager }

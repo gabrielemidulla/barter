@@ -1,6 +1,7 @@
 """The tables, the permanent log and the published templates."""
 
 from dataclasses import replace
+from datetime import timedelta
 
 import pytest
 from alembic.autogenerate import compare_metadata
@@ -14,7 +15,7 @@ from transactor.protocol.ids import ServiceName
 from transactor.server.library import Library
 from transactor.server.operations import catalog, people
 from transactor.server.storage import log
-from transactor.server.storage.database import Database
+from transactor.server.storage.database import Database, NoCopyError
 from transactor.server.storage.tables import metadata
 
 
@@ -114,3 +115,11 @@ def test_a_database_error_does_not_show_what_was_saved(database: Database) -> No
     with pytest.raises(ProgrammingError) as error:
         database.run(lambda connection: connection.execute(query, {"value": "a secret"}))
     assert "a secret" not in str(error.value)
+
+
+def test_a_second_copy_that_is_demanded_must_exist(owner_url: str) -> None:
+    demanding = Database(owner_url, needs_copy=True)
+    with pytest.raises(NoCopyError):
+        demanding.wait_for_copy()
+    assert not demanding.is_copied(timedelta(seconds=1))
+    demanding.close()

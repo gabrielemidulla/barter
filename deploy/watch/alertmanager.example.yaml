@@ -1,0 +1,18 @@
+route:
+  receiver: operator
+  group_wait: 15s
+  repeat_interval: 4h
+  routes:
+    # If this machine dies, no alert leaves it. So a service somewhere else expects a sign of life
+    # every minute, and calls you when there is none. Several companies offer that.
+    - matchers: [alertname="Heartbeat"]
+      receiver: heartbeat
+      group_interval: 1m
+      repeat_interval: 1m
+receivers:
+  - name: operator
+    webhook_configs:
+      - url: https://alerts.example.com/CHANGE-ME
+  - name: heartbeat
+    webhook_configs:
+      - url: https://heartbeat.example.com/CHANGE-ME

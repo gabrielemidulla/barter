@@ -117,13 +117,13 @@ def verify(
     from transactor.protocol.ids import KeyId  # noqa: PLC0415
 
     with explain():
-        trusted = None if exchange_key is None else KeyId(exchange_key)
-        if trusted is None:
+        trusted = [] if exchange_key is None else [KeyId(exchange_key)]
+        if not trusted:
             folder = home.expanduser()
             known = Folder(folder).known() if folder.is_dir() else None
             if known is None:
                 raise ConnectorError("Say which exchange you trust with --exchange-key.")
-            trusted = known.exchange_key.id
+            trusted = [key.id for key in (known.exchange_key, *known.later_keys)]
         receipt = check_file(file, trusted)
         typer.echo(f"Genuine. {receipt.envelope.transaction} ended as {receipt.outcome}.")
         if receipt.simulated:

@@ -153,4 +153,4 @@ class Ledger:
 
 def _need(available: Amount, quantity: Amount) -> None:
     if available < quantity:
-        raise NotEnoughError
+        raise NotEnoughError("there are not enough units")

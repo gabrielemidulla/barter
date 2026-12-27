@@ -170,6 +170,7 @@ class TrappedDatabase(Database):
 
     def __init__(self, real: Database, trap: Trap) -> None:
         self.engine = real.engine
+        self.needs_copy = real.needs_copy
         self._trap = trap
 
     def run[T](self, work: Callable[[Connection], T]) -> T:
@@ -360,6 +361,7 @@ def test_many_workers_share_the_work(shop: Shop) -> None:
 
 def test_nothing_is_sent_before_the_second_copy_has_it(shop: Shop, postgres: str) -> None:
     """Here the second copy is missing, so the worker has to wait for it."""
+    shop.world.exchange.database.needs_copy = True
     deal = shop.commit()
     admin = create_engine(postgres, isolation_level="AUTOCOMMIT")
     with admin.connect() as connection:
@@ -386,6 +388,7 @@ def test_nothing_is_sent_before_the_second_copy_has_it(shop: Shop, postgres: str
             # Everyone else goes on.
             ok(shop.nova.owner.issue("sensor", "1"))
         finally:
+            shop.world.exchange.database.needs_copy = False  # The operator goes on without one.
             connection.execute(text("ALTER SYSTEM RESET synchronous_standby_names"))
             connection.execute(text("ALTER SYSTEM RESET synchronous_commit"))
             connection.execute(text("SELECT pg_reload_conf()"))

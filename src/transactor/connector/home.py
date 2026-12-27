@@ -26,11 +26,13 @@ _MY_KEYS = "my-keys.txt"
 
 
 class Known(Struct):
-    """What the agent learned when it joined. The exchange cannot change it later."""
+    """What the agent learned when it joined. The exchange cannot change its first key later."""
 
     exchange_url: str
     exchange: ExchangeId
     exchange_key: PublicKey
+    later_keys: tuple[PublicKey, ...] = ()
+    """The exchange changed its key. Each one was signed by the one before it."""
     login_issuer: str
     login_client: str
     agent: AgentInfo | None = None
@@ -39,6 +41,10 @@ class Known(Struct):
 
 class Records(Protocol):
     """What an agent remembers about its deals."""
+
+    def remember(self, known: Known) -> None: ...
+
+    def receipts(self) -> Iterator[TransactionId]: ...
 
     def my_keys(self) -> frozenset[KeyId]: ...
 
@@ -135,6 +141,10 @@ class Home:
 
     def kept_receipt(self, transaction: TransactionId) -> ReceiptInfo | None:
         return self._read_saved(f"receipts/{transaction}.json", ReceiptInfo)
+
+    def receipts(self) -> Iterator[TransactionId]:
+        for file in sorted((self.folder / "receipts").glob("txn_*.json")):
+            yield TransactionId(file.stem)
 
     def receipt_file(self, transaction: TransactionId) -> Path:
         return self.folder / "receipts" / f"{transaction}.json"

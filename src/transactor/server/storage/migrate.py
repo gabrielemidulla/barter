@@ -10,7 +10,9 @@ from transactor.server.storage.database import Database
 from transactor.server.storage.tables import metadata
 
 _NEVER_CHANGED = {"log"}
-_DELETABLE = {"contents", "movements", "jobs", "joins", "logins"}
+_DELETABLE = {
+    "commitments", "contents", "handed_in", "jobs", "joins", "logins", "mandates", "movements",
+}  # fmt: skip
 
 
 def migrate(database: Database, api_account: str | None = None) -> None:

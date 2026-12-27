@@ -1,0 +1,71 @@
+name: Checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 5 * * 1" # New vulnerabilities appear without any change of ours.
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  code:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: uv sync --locked --all-extras
+      - run: uv run ruff check
+      - run: uv run ruff format --check
+      - run: uv run pyright
+      - run: uv run lint-imports
+      - run: uvx --from shellcheck-py==0.12.0.1 shellcheck deploy/create-secrets.sh deploy/postgres/*.sh
+      - name: Known vulnerabilities in our dependencies
+        run: |
+          uv export --locked --all-extras --no-emit-project --format requirements-txt > /tmp/all.txt
+          uvx pip-audit==2.10.1 --require-hashes --disable-pip --requirement /tmp/all.txt
+
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        python: ["3.12", "3.14"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { python-version: "${{ matrix.python }}" }
+      - run: uv sync --locked --all-extras
+      - run: uv run pytest -n 4
+
+  production:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - run: docker build -t transactor:rehearsal .
+      - run: docker build -t transactor-postgres:rehearsal deploy/postgres
+      - name: Test the alert rules
+        run: >-
+          docker run --rm --entrypoint promtool -v "$PWD/deploy/watch:/w:ro" -w /w
+          prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
+          test rules alerts.test.yaml
+      - name: Known vulnerabilities in our image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: transactor:rehearsal
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+      - name: Rehearse every disaster
+        run: |
+          uv sync --locked --all-extras
+          uv run pytest -m end_to_end -s

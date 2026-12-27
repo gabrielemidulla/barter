@@ -1,0 +1,55 @@
+# Each alert needs a person. docs/operating.md says what to do about each one.
+groups:
+  - name: transactor
+    rules:
+      # Always on. A service elsewhere tells you when it stops, because then nobody else can.
+      - alert: Heartbeat
+        expr: vector(1)
+        annotations:
+          summary: Alerts work.
+      - alert: ExchangeClosed
+        expr: min(transactor_open) == 0
+        annotations:
+          summary: The database was restored or replaced, so no deal can change.
+      - alert: NothingMeasured
+        expr: absent(transactor_open)
+        for: 3m
+        annotations:
+          summary: No worker reports anything. Maybe none is running.
+      - alert: DealStuck
+        expr: max(transactor_deals{state="stuck"}) > 0
+        annotations:
+          summary: "{{ $value }} deals wait for you to find out what a service did."
+      - alert: SecondCopyMissing
+        expr: min(transactor_copy_age_seconds) > 60
+        annotations:
+          summary: The second copy of the database is missing, so no service is called.
+      - alert: WorkWaits
+        expr: max(transactor_jobs_lateness_seconds) > 300
+        annotations:
+          summary: Calls to services have been due for more than five minutes.
+      - alert: ServiceUnclear
+        expr: sum by (service) (increase(transactor_answers_total{answer="Unknown"}[10m])) > 10
+        annotations:
+          summary: "{{ $labels.service }} often gives no clear answer."
+      - alert: RecoveryListBehind
+        expr: min(transactor_recovery_list_age_seconds) > 60
+        annotations:
+          summary: Revocations and erasures are not being written to the recovery list.
+      - alert: ArchivingFails
+        expr: max(transactor_archive_failing) == 1
+        for: 5m
+        annotations:
+          summary: Postgres cannot send its changes to the backup, and its disk will fill up.
+      - alert: BackupOld
+        expr: min(transactor_backup_age_seconds) > 100000 or absent(transactor_backup_age_seconds)
+        for: 5m
+        annotations:
+          summary: There was no backup for more than a day.
+      - alert: RequestsFail
+        expr: >-
+          sum(rate(transactor_requests_seconds_count{status=~"5.."}[5m]))
+          > 0.05 * sum(rate(transactor_requests_seconds_count[5m]))
+        for: 5m
+        annotations:
+          summary: More than one in twenty requests fails.

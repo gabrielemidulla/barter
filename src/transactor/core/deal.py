@@ -76,11 +76,15 @@ class Condition(Struct):
     at_least: Amount
 
 
+MOST_CALLS = 20
+"""In one deal. After a restore, a service has to be asked about each one."""
+
+
 class Plan(Struct):
     """The preview: everything a commit will do, in order. Its hash is signed."""
 
     holds: tuple[PlannedHold, ...] = ()
-    calls: tuple[PlannedCall, ...] = ()
+    calls: tuple[PlannedCall, ...] = Field(default=(), max_length=MOST_CALLS)
     commitments: tuple[Commitment, ...] = ()
     conditions: tuple[Condition, ...] = ()
 
@@ -117,6 +121,9 @@ class Deal(Struct):
     reversed_by: TemplateName | None = None
     refund_seconds: int | None = None
     """How long after commit it can be reversed. None means there is no limit."""
+
+    personal: bool = False
+    """Its terms contain personal data, so what it said is erased after a while."""
 
     def expired(self, now: datetime) -> bool:
         return now >= self.envelope.expires_at

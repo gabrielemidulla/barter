@@ -1,0 +1,58 @@
+# promtool test rules alerts.test.yaml
+rule_files: [alerts.yaml]
+evaluation_interval: 1m
+tests:
+  - name: Nothing is wrong
+    interval: 1m
+    input_series:
+      - { series: 'transactor_open{instance="a"}', values: "1x20" }
+      - { series: 'transactor_deals{state="stuck"}', values: "0x20" }
+      - { series: 'transactor_deals{state="committing"}', values: "9x20" }
+      # One worker lost its connection to the database, but the other one sees the copy.
+      - { series: 'transactor_copy_age_seconds{instance="a"}', values: "0x20" }
+      - { series: 'transactor_copy_age_seconds{instance="b"}', values: "0+60x20" }
+      - { series: transactor_jobs_lateness_seconds, values: "20x20" }
+      - { series: transactor_recovery_list_age_seconds, values: "2x20" }
+      - { series: transactor_archive_failing, values: "0x20" }
+      - { series: transactor_backup_age_seconds, values: "80000x20" }
+      - { series: 'transactor_requests_seconds_count{status="200"}', values: "0+100x20" }
+      - { series: 'transactor_requests_seconds_count{status="503"}', values: "0+1x20" }
+      - { series: 'transactor_answers_total{service="payments",answer="Unknown"}', values: "0x20" }
+    alert_rule_test:
+      - { eval_time: 15m, alertname: ExchangeClosed }
+      - { eval_time: 15m, alertname: NothingMeasured }
+      - { eval_time: 15m, alertname: DealStuck }
+      - { eval_time: 15m, alertname: SecondCopyMissing }
+      - { eval_time: 15m, alertname: WorkWaits }
+      - { eval_time: 15m, alertname: ServiceUnclear }
+      - { eval_time: 15m, alertname: RecoveryListBehind }
+      - { eval_time: 15m, alertname: ArchivingFails }
+      - { eval_time: 15m, alertname: BackupOld }
+      - { eval_time: 15m, alertname: RequestsFail }
+  - name: Everything is wrong
+    interval: 1m
+    input_series:
+      - { series: 'transactor_open{instance="a"}', values: "0x20" }
+      - { series: 'transactor_deals{state="stuck"}', values: "2x20" }
+      - { series: transactor_copy_age_seconds, values: "0+60x20" }
+      - { series: transactor_jobs_lateness_seconds, values: "0+60x20" }
+      - { series: transactor_recovery_list_age_seconds, values: "0+60x20" }
+      - { series: transactor_archive_failing, values: "1x20" }
+      - { series: transactor_backup_age_seconds, values: "100001x20" }
+      - { series: 'transactor_requests_seconds_count{status="200"}', values: "0+100x20" }
+      - { series: 'transactor_requests_seconds_count{status="500"}', values: "0+20x20" }
+      - { series: 'transactor_answers_total{service="payments",answer="Unknown"}', values: "0+5x20" }
+    promql_expr_test:
+      - expr: count(ALERTS{alertstate="firing"})
+        eval_time: 15m
+        exp_samples: [{ value: 10 }]
+  - name: No worker runs
+    interval: 1m
+    input_series: []
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 15m
+        exp_samples:
+          - { labels: '{alertname="Heartbeat"}', value: 1 }
+          - { labels: '{alertname="NothingMeasured"}', value: 1 }
+          - { labels: '{alertname="BackupOld"}', value: 1 }

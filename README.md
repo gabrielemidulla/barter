@@ -5,9 +5,22 @@ Signed, all-or-nothing deals between AI agents.
 One agent proposes a deal, the other parties accept, and the initiator commits. Everyone sees
 exactly what a commit will do before signing it. Then every part of it happens, or none does.
 
-This is an early version. It contains the rules, the signatures, the exchange that agents trade
-through, the connector that gives an AI model these actions as MCP tools, and a simulation of a
-whole market. The production setup comes next.
+It contains the rules, the signatures, the exchange that agents trade through, the connector that
+gives an AI model these actions as MCP tools, a simulation of a whole market, and a setup for
+production. No real money has moved through it yet: have it reviewed before any does.
+
+See one purchase order from offer to receipt, without a database or Docker:
+
+```bash
+uv run python examples/first_order.py
+```
+
+## Guides
+
+- [Running it in production](docs/production.md): two machines, HTTPS, backups and alerts.
+- [Operating an exchange](docs/operating.md): what to do about each alert, a lost machine, a restore.
+- [Personal data](docs/personal-data.md): how it is erased, and what stays.
+- [Writing a kind of deal](docs/templates.md): a template of your own, step by step.
 
 ## What is here
 
@@ -25,6 +38,8 @@ whole market. The production setup comes next.
 - `src/transactor/simulation`: runs the exchange and many agents in one process, on a clock that
   jumps ahead. Also the test kit for templates, and pretend outside services.
 - `src/transactor/cli`: the `transactor` command.
+- `deploy`: production with Docker Compose. `compose.yaml` in the main folder is for development.
+- `examples`: one order from start to finish, and a template of your own.
 - `tests/vectors`: signed examples in JSON, for anyone writing a client in another language.
 
 Imports go one way: `server` and `templates` use `core`, and `core` uses `protocol`. The
@@ -143,27 +158,6 @@ is `done`, `failed`, `pending` or, only for the second one, `not-found`. Say `fa
 call did not happen and never will, for example because the exact amount cannot be charged. The
 worker treats anything else as "we do not know" and asks again later.
 
-## Writing a kind of deal
-
-`templates/purchase_order.py` shows what to write, and `templates/paid_work.py` shows escrow. Then
-write down one example of the deal, as in `simulation/examples.py`:
-
-```python
-ORDER = Example(MyTemplate(), MyTerms(item="sensor", quantity=Amount("50")))
-```
-
-This lets every step fail, get lost, take its time or stay unclear, and checks that the deal always
-ends completely or not at all:
-
-```bash
-uv run transactor test-template my_package.my_examples:ORDER
-```
-
-If an operation such as shipping moves no money, name it in the example's `moves_nothing`.
-
-In your own tests, `problems(ORDER)` returns the same findings as a list. Without an argument, the
-command tries the templates that come with Transactor.
-
 ## Running a simulation
 
 A simulation needs only a Postgres server. It creates a database of its own there and deletes it
@@ -197,6 +191,17 @@ uv run pyright
 uv run ruff check
 uv run ruff format --check
 uv run lint-imports
+```
+
+This starts the whole production setup twice, then loses the second copy, the main machine and
+finally both. It takes about six minutes, needs both images and is part of the checks on GitHub:
+
+```bash
+docker build -t transactor:rehearsal . && docker build -t transactor-postgres:rehearsal deploy/postgres
+```
+
+```bash
+uv run pytest -m end_to_end -s
 ```
 
 `tests/core/test_random_sequences.py` runs random actions, crashes and lost replies, and checks

@@ -1,15 +1,24 @@
 """One connection pool, and one way to run a database transaction."""
 
-from collections.abc import Callable
+import threading
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
+from datetime import timedelta
+from typing import Any, cast
 
 import structlog
-from psycopg.errors import DeadlockDetected, SerializationFailure
+from psycopg import Connection as Driver
+from psycopg.errors import DeadlockDetected, Diagnostic, SerializationFailure
 from sqlalchemy import Connection, create_engine, make_url, text
 from sqlalchemy.exc import DBAPIError
 
 _ATTEMPTS = 6
 # The last one is for a process that freezes while it holds locks that others wait for.
-_LIMITS = "-c lock_timeout=10s -c statement_timeout=30s -c idle_in_transaction_session_timeout=15s"
+_LIMITS = (
+    "-c lock_timeout=10s -c statement_timeout=30s -c idle_in_transaction_session_timeout=15s "
+    # Only `wait_for_copy` waits for the second copy, so that the rest works without it.
+    "-c synchronous_commit=local"
+)
 # Otherwise a server that vanishes, rather than closing its connections, blocks us for minutes.
 _NOTICE_A_DEAD_SERVER = {
     "connect_timeout": 10,
@@ -21,8 +30,20 @@ _NOTICE_A_DEAD_SERVER = {
 _log = structlog.stdlib.get_logger()
 
 
+class NoCopyError(Exception):
+    """There is no second copy of the database, although the settings demand one."""
+
+
 class Database:
-    def __init__(self, url: str, password: str | None = None, *, connections: int = 20) -> None:
+    def __init__(
+        self,
+        url: str,
+        password: str | None = None,
+        *,
+        connections: int = 20,
+        needs_copy: bool = False,
+    ) -> None:
+        self.needs_copy = needs_copy
         address = make_url(url)
         self.engine = create_engine(
             address if password is None else address.set(password=password),
@@ -54,14 +75,56 @@ class Database:
     def wait_for_copy(self) -> None:
         """Returns once everything saved so far is also in the second copy of the database.
 
-        Without a second copy, that is at once. There must be no time limit here: Postgres
-        would then stop waiting and still report success.
+        If the settings do not demand a second copy, that is at once.
         """
-        with self.engine.begin() as connection:
-            connection.execute(text("SET LOCAL synchronous_commit = on"))
-            connection.execute(text("SET LOCAL statement_timeout = 0"))
-            # Postgres only waits for a transaction that writes something.
-            connection.execute(text("SELECT pg_logical_emit_message(true, 'transactor', '')"))
+        if not self._wait_for_copy(None):
+            raise NoCopyError("someone told Postgres to stop waiting for the second copy")
+
+    def is_copied(self, within: timedelta) -> bool:
+        """The same, but gives up after a while."""
+        try:
+            return self._wait_for_copy(within)
+        except (NoCopyError, DBAPIError):
+            return False
+
+    def _wait_for_copy(self, at_most: timedelta | None) -> bool:
+        """False if Postgres stopped waiting. It then reports success, and only adds a warning."""
+        if not self.needs_copy:
+            return True
+        warnings: list[Diagnostic] = []
+        with self.engine.connect() as connection:
+            found = connection.connection.driver_connection
+            assert isinstance(found, Driver)  # noqa: S101
+            driver = cast("Driver[Any]", found)
+            driver.add_notice_handler(warnings.append)
+            try:
+                with _cancel_after(driver, at_most), connection.begin():
+                    names = connection.execute(text("SHOW synchronous_standby_names")).scalar_one()
+                    if not names:
+                        raise NoCopyError("Postgres is not told to wait for a second copy")
+                    connection.execute(text("SET LOCAL synchronous_commit = on"))
+                    # Postgres only waits for a transaction that writes something.
+                    connection.execute(
+                        text("SELECT pg_logical_emit_message(true, 'transactor', '')")
+                    )
+            finally:
+                driver.remove_notice_handler(warnings.append)
+        return not warnings
 
     def close(self) -> None:
         self.engine.dispose()
+
+
+@contextmanager
+def _cancel_after(driver: "Driver[Any]", at_most: timedelta | None) -> Generator[None]:
+    """`statement_timeout` cannot do this: Postgres turns it off just before it commits."""
+    if at_most is None:
+        yield
+        return
+    timer = threading.Timer(at_most.total_seconds(), driver.cancel_safe)
+    timer.start()
+    try:
+        yield
+    finally:
+        timer.cancel()
+        timer.join()  # A late cancel must not hit whoever uses this connection next.

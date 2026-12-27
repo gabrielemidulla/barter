@@ -6,6 +6,7 @@ from fastapi import APIRouter, Query, Response
 
 from transactor.protocol.api import (
     CreateTransaction,
+    HandIn,
     ReceiptInfo,
     SignTransaction,
     StateName,
@@ -14,7 +15,7 @@ from transactor.protocol.api import (
 )
 from transactor.protocol.ids import TransactionId
 from transactor.server.api.callers import AnAgent, TheExchange, strict
-from transactor.server.operations import agreements
+from transactor.server.operations import agreements, recovery
 from transactor.server.storage.deals import Scope
 
 router = APIRouter(prefix="/transactions", tags=["Transactions"])
@@ -46,6 +47,12 @@ def find(
     deals drafted at the same moment can appear in either order.
     """
     return agreements.find(exchange, agent, scope=scope, states=state, after=after, limit=limit)
+
+
+@router.post("/handed-in", status_code=204)
+def hand_in(exchange: TheExchange, agent: AnAgent, item: Annotated[HandIn, strict(HandIn)]) -> None:
+    """After a restore: what the agent still knows about a deal that the backup may have lost."""
+    recovery.hand_in(exchange, agent, item)
 
 
 @router.get("/{transaction}")

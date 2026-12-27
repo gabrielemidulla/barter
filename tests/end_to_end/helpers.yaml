@@ -1,0 +1,30 @@
+# What a real operator already has: a login provider, outside services and a place for backups.
+name: transactor-e2e-helpers
+services:
+  auth:
+    image: quay.io/keycloak/keycloak:26.4
+    command: [start-dev, --import-realm]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: test
+      KC_HOSTNAME: http://localhost:18765
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+    volumes: ["${FOLDER:?}/realm.json:/opt/keycloak/data/import/realm.json:ro"]
+    ports: ["127.0.0.1:18765:8080"]
+    networks: [helpers]
+  services:
+    image: transactor:rehearsal
+    command: [fake-services, --host, 0.0.0.0]
+    ports: ["127.0.0.1:18001:8001"]
+    networks: [helpers]
+  storage:
+    image: transactor-postgres:rehearsal
+    entrypoint: [chown, "postgres:postgres", /backups]
+    volumes: ["backups:/backups"]
+    networks: [between]
+networks:
+  helpers: { name: transactor-e2e-helpers }
+  # Only the two databases reach each other here, as over a private network.
+  between: { name: transactor-e2e-between }
+volumes:
+  backups: { name: transactor-e2e-backups }

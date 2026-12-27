@@ -128,12 +128,19 @@ def read_changes(text: str) -> tuple[Change, ...]:
 
 
 def save_movements(
-    connection: Connection, log_position: int, at: datetime, changes: tuple[Change, ...], salt: Salt
+    connection: Connection,
+    log_position: int,
+    at: datetime,
+    changes: tuple[Change, ...],
+    *,
+    salt: Salt,
+    transaction: TransactionId | None = None,
 ) -> None:
     connection.execute(
         insert(movements).values(
             log_position=log_position,
             at=at,
+            transaction=transaction,
             changes=canonical_json(_write(changes)).decode(),
             salt=salt,
         )

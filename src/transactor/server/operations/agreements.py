@@ -31,7 +31,7 @@ from transactor.protocol.struct import Struct
 from transactor.server.exchange import Exchange
 from transactor.server.library import Installed
 from transactor.server.problems import ProblemError, invalid, not_found, refused
-from transactor.server.storage import deals, facts, identity, requests
+from transactor.server.storage import deals, erasures, facts, history, identity, requests
 from transactor.server.storage.deals import Scope
 from transactor.server.storage.tables import receipts, templates
 
@@ -44,6 +44,7 @@ def create(exchange: Exchange, agent: AgentId, wanted: CreateTransaction) -> Tra
     new = exchange.new_id(TransactionId, "txn")
 
     def work(connection: Connection) -> TransactionInfo:
+        history.check_open(connection)
         first = requests.claim(connection, agent, wanted.request, body, new)
         if first != new:
             return _read(connection, agent, TransactionId(first))
@@ -223,7 +224,9 @@ def expire_due(exchange: Exchange) -> int:
     return cancel_each(exchange, due, Problem.EXPIRED)
 
 
-def cancel_each(exchange: Exchange, found: Iterable[TransactionId], reason: str) -> int:
+def cancel_each(
+    exchange: Exchange, found: Iterable[TransactionId], reason: str, *, recovering: bool = False
+) -> int:
     """Cancel these deals if they are still open.
 
     Each one is saved on its own, so that a long list never makes other requests wait.
@@ -235,7 +238,7 @@ def cancel_each(exchange: Exchange, found: Iterable[TransactionId], reason: str)
             return False
         now = exchange.clock()
         decision = transitions.cancel(state, reason, now)
-        exchange.recorder.save(connection, state, decision, Ledger(), now)
+        exchange.recorder.save(connection, state, decision, Ledger(), now, recovering=recovering)
         return True
 
     return sum(
@@ -250,6 +253,8 @@ def read(exchange: Exchange, agent: AgentId, transaction: TransactionId) -> Tran
 
 def _read(connection: Connection, agent: AgentId, transaction: TransactionId) -> TransactionInfo:
     state = deals.load(connection, transaction)
+    if state is None and erasures.was_party(connection, transaction, agent):
+        raise ProblemError(410, "erased", "The exchange has erased what this deal said.")
     if state is None or not (_can_see(state, agent) or deals.is_on_show(connection, transaction)):
         raise not_found()
     return describe(connection, agent, state)

@@ -19,7 +19,7 @@ from sqlalchemy import (
 
 from transactor.core.mandates import Mandate
 from transactor.core.states import Direction, StepResult
-from transactor.protocol.api import JoinCode, RequestId
+from transactor.protocol.api import HandIn, JoinCode, RequestId
 from transactor.protocol.canonical import Digest, Salt
 from transactor.protocol.envelope import Content, Envelope, LinkKind, Suggestion
 from transactor.protocol.ids import (
@@ -162,6 +162,8 @@ transactions = Table(
     Column("settle_from", Moment),
     Column("reason", String),
     Column("ended_at", Moment),
+    # From when its personal data can be erased. Empty if it has none, or can always be refunded.
+    Column("erase_from", Moment),
     ForeignKeyConstraint(
         ["template_name", "template_version"], ["templates.name", "templates.version"]
     ),
@@ -171,6 +173,17 @@ Index(
     "open_transactions",
     transactions.c.expires_at,
     postgresql_where=transactions.c.state.in_(["draft", "proposed", "accepted"]),
+)
+
+Index(
+    "running_transactions",
+    transactions.c.state,
+    postgresql_where=transactions.c.ended_at.is_(None),
+)
+Index(
+    "transactions_to_erase",
+    transactions.c.erase_from,
+    postgresql_where=transactions.c.erase_from.is_not(None),
 )
 
 transaction_parties = Table(
@@ -258,9 +271,12 @@ movements = Table(
     Column("position", BigInteger, Identity(), primary_key=True),
     Column("log_position", BigInteger, ForeignKey("log.position"), nullable=False),
     Column("at", Moment, nullable=False),
+    # Empty if units were issued or removed.
+    Column("transaction", TextOf(TransactionId)),
     Column("changes", String, nullable=False),
     Column("salt", TextOf(Salt), nullable=False),
 )
+Index("movements_by_transaction", movements.c.transaction)
 
 # The permanent log
 
@@ -279,7 +295,41 @@ log_head = Table(
     Column("one", Boolean, primary_key=True, server_default=true()),
     Column("position", BigInteger, nullable=False),
     Column("hash", TextOf(Digest), nullable=False),
+    # Which database this is, as `history.py` explains.
+    Column("history", String, nullable=False),
+    Column("recovering_from", Moment),
     CheckConstraint("one", name="one"),
+)
+
+# Recovery and erasure
+
+erasures = Table(
+    "erasures",
+    metadata,
+    # Can name a deal that a restored database does not know, so that it never comes back.
+    Column("transaction", TextOf(TransactionId), primary_key=True),
+    Column("at", Moment, nullable=False),
+)
+
+handed_in = Table(
+    "handed_in",
+    metadata,
+    # What agents still know about deals that a restored database may have lost.
+    Column("transaction", TextOf(TransactionId), primary_key=True),
+    Column("ended", Boolean, primary_key=True),
+    Column("agent", TextOf(AgentId), primary_key=True),
+    Column("item", Document[HandIn](HandIn), nullable=False),
+    Column("at", Moment, nullable=False),
+    # Why it could not be entered.
+    Column("problem", String),
+)
+
+handovers = Table(
+    "handovers",
+    metadata,
+    # Each receipt key signs the one after it.
+    Column("position", BigInteger, Identity(), primary_key=True),
+    Column("token", TextOf(Token), nullable=False),
 )
 
 requests = Table(

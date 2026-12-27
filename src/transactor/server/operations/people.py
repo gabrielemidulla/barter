@@ -29,7 +29,7 @@ from transactor.protocol.keys import InvalidSignatureError, PublicKey, Token
 from transactor.server.exchange import Exchange
 from transactor.server.operations import agreements
 from transactor.server.problems import ProblemError, invalid, not_found, refused
-from transactor.server.storage import deals, identity, log
+from transactor.server.storage import deals, history, identity, log
 from transactor.server.storage.tables import (
     agents,
     approvals,
@@ -144,10 +144,14 @@ def replace_lost_key(exchange: Exchange, wanted: ReplaceLostKey) -> KeyId:
             raise ProblemError(409, "changed-meanwhile", "Someone else changed this agent. Retry.")
         return _change_key(connection, exchange, agent, wanted)
 
+    exchange.database.run(history.check_open)
     if not exchange.database.run(check):
+        exchange.confirm()  # Maybe that was missing the first time.
         return wanted.key.id
-    revoke(exchange, agent, "key")
-    return exchange.database.run(work)
+    _revoke(exchange, agent, "key")
+    key = exchange.database.run(work)
+    exchange.confirm()
+    return key
 
 
 def _change_key(
@@ -164,6 +168,7 @@ def _change_key(
 
 def give_mandate(exchange: Exchange, agent: AgentId, wanted: dict[str, JsonValue]) -> MandateInfo:
     """Replaces the old mandate. What was already used still counts."""
+    exchange.database.run(history.check_open)
     finish_revoking(exchange, agent)
 
     def work(connection: Connection) -> MandateInfo:
@@ -223,6 +228,11 @@ def read_mandate(exchange: Exchange, agent: AgentId) -> MandateInfo:
 
 
 def revoke(exchange: Exchange, agent: AgentId, item: Item) -> None:
+    _revoke(exchange, agent, item)
+    exchange.confirm()
+
+
+def _revoke(exchange: Exchange, agent: AgentId, item: Item) -> None:
     """Takes effect at once, then cancels what the agent signed but nobody committed yet.
 
     The first step needs only the agent's own lock, so that nobody can hold it up. After it the
@@ -246,7 +256,10 @@ def finish_revoking(exchange: Exchange, agent: AgentId) -> None:
     """Also finishes what a server that stopped halfway left behind.
 
     No new key or mandate is accepted before this is done, or old deals would become valid again.
+    During a recovery it waits: a receipt could still show that such a deal was committed.
     """
+    if exchange.database.run(history.mode) is not history.Mode.OPEN:
+        return
     reason = exchange.database.run(lambda connection: identity.revoking(connection, agent))
     if reason is None:
         return
@@ -467,4 +480,5 @@ def _mandate_info(mandate: Mandate) -> MandateInfo:
 def _write_log(
     connection: Connection, now: datetime, kind: str, body: dict[str, JsonValue]
 ) -> None:
-    log.append(connection, log.lock_head(connection), now, kind, body)
+    head = log.lock_head(connection, recovering=True)
+    log.append(connection, head, now, kind, body)

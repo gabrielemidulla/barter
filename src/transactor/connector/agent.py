@@ -2,8 +2,9 @@
 
 import logging
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import suppress
+from datetime import datetime, timedelta
 from typing import Literal
 
 import httpx
@@ -25,6 +26,7 @@ from transactor.protocol.api import (
     AgentInfo,
     BalanceInfo,
     CreateTransaction,
+    HandIn,
     ReceiptInfo,
     RequestId,
     SignTransaction,
@@ -34,12 +36,15 @@ from transactor.protocol.api import (
 )
 from transactor.protocol.canonical import Digest, Salt, canonical_json
 from transactor.protocol.envelope import Link, Suggestion
+from transactor.protocol.handovers import later_keys
 from transactor.protocol.ids import AgentId, RoleName, TemplateName, TransactionId
-from transactor.protocol.keys import InvalidSignatureError
+from transactor.protocol.keys import InvalidSignatureError, PublicKey
 from transactor.protocol.receipts import Receipt, verify
 from transactor.protocol.statements import COMMITTING_ACTIONS, Action, Signer, sign
 
 _LONGEST_PAUSE = 1.0
+_TRY_LATER = frozenset({"busy", "too-many-requests", "closed", "not-recovering"})
+_CLOCKS_DIFFER = timedelta(minutes=5)
 _log = logging.getLogger(__name__)
 
 
@@ -61,6 +66,8 @@ class Agent:
         self._new_salt = new_salt
         self.me = me
         self._shown: set[Digest] = set()
+        self._handed_in: set[TransactionId] = set()
+        self._recovery: Digest | None = None
 
     def templates(self) -> tuple[TemplateInfo, ...]:
         return self._client.templates()
@@ -151,9 +158,10 @@ class Agent:
     def receipt(self, transaction: TransactionId) -> tuple[Receipt, ReceiptInfo, str]:
         """Checked and saved. What was saved once is never replaced."""
         info = self._home.kept_receipt(transaction) or self._ask_for_receipt(transaction)
-        if info.key != self._known.exchange_key:
+        if not self._trusts(info.key):
             raise DishonestError(
-                "The receipt is signed with another key than the exchange had when you joined."
+                "The receipt is signed with a key that does not follow from the one that the "
+                "exchange had when you joined."
             )
         try:
             receipt = verify(info.token, info.key, info.content)
@@ -171,6 +179,63 @@ class Agent:
             raise DishonestError("The receipt has a signature of yours that is not yours.")
         self._home.keep_receipt(transaction, info)
         return receipt, info, str(self._home.receipt_file(transaction))
+
+    def _trusts(self, key: PublicKey) -> bool:
+        known = self._known
+        if key in (known.exchange_key, *known.later_keys):
+            return True
+        handovers = self._client.exchange().handovers
+        later = later_keys(known.exchange, known.exchange_key, handovers)
+        if key not in later:
+            return False
+        self._known = known.model_copy(update={"later_keys": later})
+        self._home.remember(self._known)
+        return True
+
+    def hand_in(self) -> int:
+        """After the exchange was restored from a backup, send it what it may have lost.
+
+        Returns how many deals were sent. Each one is sent once for every restore.
+        """
+        info = self._client.exchange()
+        if info.recovery != self._recovery:
+            self._recovery = info.recovery
+            self._handed_in.clear()
+        since = info.recovering_from
+        if since is None:
+            return 0
+        sent = 0
+        for transaction, item in self._kept_since(since):
+            if transaction in self._handed_in:
+                continue
+            try:
+                self._client.hand_in(item)
+            except UnreachableError:
+                return sent
+            except ExchangeError as error:
+                if error.problem in _TRY_LATER:
+                    return sent
+                _log.warning("The exchange did not take %s: %s", transaction, error)
+            else:
+                sent += 1
+            self._handed_in.add(transaction)
+        return sent
+
+    def _kept_since(self, since: datetime) -> Iterator[tuple[TransactionId, HandIn]]:
+        for transaction in self._home.receipts():
+            try:
+                info = self._home.kept_receipt(transaction)
+                ended_at = info and verify(info.token, info.key, info.content).ended_at
+            except (ConnectorError, InvalidSignatureError) as error:
+                _log.warning("The saved receipt of %s cannot be used: %s", transaction, error)
+                continue
+            # The clocks of the exchange's servers can differ a little.
+            if ended_at is not None and ended_at >= since - _CLOCKS_DIFFER:
+                yield transaction, HandIn(receipt=info)
+        for transaction in self._home.open_deals():
+            deal = self._home.kept_deal(transaction)
+            if deal is not None:
+                yield transaction, HandIn(unfinished=deal)
 
     def _ask_for_receipt(self, transaction: TransactionId) -> ReceiptInfo:
         try:

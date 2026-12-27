@@ -13,6 +13,7 @@ from transactor.protocol.api import (
     BalanceInfo,
     CreateTransaction,
     ExchangeInfo,
+    HandIn,
     JoinInfo,
     KeyInfo,
     MandateInfo,
@@ -40,6 +41,10 @@ class Tokens(Protocol):
 
 class Connection(Protocol):
     """What an agent asks of its exchange. Every refusal is an ExchangeError."""
+
+    def exchange(self) -> ExchangeInfo: ...
+
+    def hand_in(self, item: HandIn) -> None: ...
 
     def mandate(self) -> MandateInfo: ...
 
@@ -122,6 +127,9 @@ class Client:
     def receipt(self, transaction: TransactionId) -> ReceiptInfo:
         return self._ask("GET", f"/transactions/{transaction}/receipt", ReceiptInfo)
 
+    def hand_in(self, item: HandIn) -> None:
+        self._ask("POST", "/transactions/handed-in", type(None), item)
+
     def _ask[T](
         self,
         method: str,
@@ -134,7 +142,7 @@ class Client:
         answer = self._send(method, path, content, params)
         if answer.is_success:
             try:
-                return TypeAdapter(kind).validate_json(answer.content)
+                return TypeAdapter(kind).validate_json(answer.content or b"null")
             except ValidationError as error:
                 raise DishonestError(
                     "The exchange sent something this connector cannot read. "

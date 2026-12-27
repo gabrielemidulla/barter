@@ -12,6 +12,7 @@ from sqlalchemy import Connection, insert, select, text, update
 
 from transactor.protocol.canonical import Digest, canonical_json, digest
 from transactor.protocol.struct import Struct, Timestamp
+from transactor.server.storage.history import CURRENT, ClosedError, Mode, mode_of
 from transactor.server.storage.tables import log, log_head
 
 START = digest("transactor.log.v1", None)
@@ -37,9 +38,18 @@ class Head:
     hash: Digest
 
 
-def lock_head(connection: Connection) -> Head:
-    """Always the last lock to take, because every other writer waits for it."""
-    row = connection.execute(select(log_head).with_for_update()).one()
+def lock_head(connection: Connection, *, recovering: bool = False) -> Head:
+    """Always the last lock to take, because every other writer waits for it.
+
+    Every change passes here, so this also stops them all after the database was restored.
+    `recovering` is for the few that an operator or owner makes before it opens again.
+    """
+    row = connection.execute(
+        select(log_head, CURRENT.label("current")).with_for_update(of=log_head)
+    ).one()
+    mode = mode_of(row.history, row.current, row.recovering_from)
+    if mode is Mode.CHANGED or (mode is Mode.RECOVERING and not recovering):
+        raise ClosedError
     return Head(row.position, row.hash)
 
 
@@ -57,12 +67,31 @@ def append(
     return new
 
 
-def read(connection: Connection, up_to: int) -> Iterator[Entry]:
+def read(connection: Connection, up_to: int, *, after: int = 0) -> Iterator[Entry]:
     """In small parts, because the log can be larger than the memory."""
     connection.execute(text("SET LOCAL statement_timeout = 0"))
-    query = select(log.c.entry).where(log.c.position <= up_to).order_by(log.c.position)
+    query = (
+        select(log.c.entry)
+        .where(log.c.position > after, log.c.position <= up_to)
+        .order_by(log.c.position)
+    )
     for entry in connection.execute(query.execution_options(yield_per=1000)).scalars():
         yield Entry.model_validate_json(entry)
+
+
+def newest(connection: Connection, kind: str | None = None) -> Entry | None:
+    """The last entry, or the last one of this kind."""
+    query = select(log.c.entry).order_by(log.c.position.desc()).limit(1)
+    if kind is not None:
+        connection.execute(text("SET LOCAL statement_timeout = 0"))  # It may read the whole log.
+        query = query.where(log.c.entry.contains(f'"kind":"{kind}"', autoescape=True))
+    found = connection.execute(query).scalar_one_or_none()
+    return None if found is None else Entry.model_validate_json(found)
+
+
+def has(connection: Connection, entry: Digest) -> bool:
+    query = select(log.c.position).where(log.c.hash == entry)
+    return connection.execute(query).one_or_none() is not None
 
 
 def verify(connection: Connection) -> Head:

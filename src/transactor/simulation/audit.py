@@ -202,7 +202,7 @@ def _check_receipts(
     """Every agent must hold a genuine receipt of every deal that it signed and that ended."""
     key = simulation.exchange.key.public
     for participant in simulation.participants:
-        kept = participant.records.receipts
+        kept = participant.records.kept
         for transaction, info in kept.items():
             receipt = verify(info.token, key, info.content)
             state = deals.NAMES[type(found[transaction])]

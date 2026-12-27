@@ -9,7 +9,7 @@ from transactor.core.states import Cancelled, Committed, Committing, RolledBack,
 from transactor.protocol.ids import TransactionId
 from transactor.server.exchange import Exchange
 from transactor.server.problems import not_found
-from transactor.server.storage import deals
+from transactor.server.storage import deals, erasures
 
 
 def summary(exchange: Exchange) -> str:
@@ -30,7 +30,14 @@ def summary(exchange: Exchange) -> str:
 
 def details(exchange: Exchange, transaction: TransactionId) -> str:
     """One deal, what became of each of its effects, and what an operator can do."""
-    state = exchange.database.run(lambda connection: deals.load(connection, transaction))
+
+    def work(connection: Connection) -> tuple[Transaction | None, bool]:
+        found = deals.load(connection, transaction)
+        return found, found is None and erasures.is_erased(connection, transaction)
+
+    state, erased = exchange.database.run(work)
+    if erased:
+        return f"{transaction}: erased. Only its entries in the log are left."
     if state is None:
         raise not_found()
     envelope = state.deal.envelope

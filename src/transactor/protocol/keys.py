@@ -3,6 +3,7 @@
 import base64
 import json
 import re
+from collections.abc import Callable
 from typing import Any
 
 from joserfc import jws
@@ -92,6 +93,18 @@ class PublicKey(Struct):
         if not unchanged:
             raise InvalidSignatureError("the message is not in canonical form")
         return value
+
+
+def open_self_signed[T: Struct](
+    token: Token, payload: type[T], purpose: str, signer: Callable[[T], PublicKey]
+) -> T:
+    """For a message that names the key it was signed with. Whether to trust that key is another
+    question."""
+    try:
+        claimed = payload.model_validate_json(_decode(token.split(".")[1]))
+    except (ValidationError, ValueError) as error:
+        raise InvalidSignatureError("the message is not in the expected format") from error
+    return signer(claimed).open(token, payload, purpose)
 
 
 class PrivateKey:

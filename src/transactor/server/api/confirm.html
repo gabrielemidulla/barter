@@ -23,7 +23,7 @@
 <main>
 {% macro facts(items) %}<dl>{% for name, value in items %}<dt><bdi>{{ name }}</bdi></dt><dd><bdi>{{ value }}</bdi></dd>{% endfor %}</dl>{% endmacro %}
 {% if problem %}
-  <h1>Nothing was changed</h1>
+  <h1>{{ title }}</h1>
   <p>{{ problem.title }}</p>
   <p class="quiet">Code: <code id="problem">{{ problem.problem }}</code></p>
 {% elif done %}

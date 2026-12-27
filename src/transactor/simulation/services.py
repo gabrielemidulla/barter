@@ -160,6 +160,11 @@ def create_app(services: Mapping[ServiceName, FakeService]) -> FastAPI:
     def look_up(name: ServiceName, key: Digest) -> Reply:  # pyright: ignore[reportUnusedFunction]
         return _reply(find(name).look_up(OutsideCall(key, Name("look-up"), {})))
 
+    @app.get("/{name}/happened")
+    def happened(name: ServiceName) -> int:
+        """How many calls were carried out. For tests."""
+        return len(find(name).happened)
+
     @app.post("/{name}/faults", status_code=204)
     def add_faults(name: ServiceName, body: FaultsBody) -> None:  # pyright: ignore[reportUnusedFunction]
         """What goes wrong with the next calls, one fault for each."""

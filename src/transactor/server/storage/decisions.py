@@ -20,10 +20,12 @@ from transactor.core.states import (
     Committed,
     Committing,
     Draft,
+    Ended,
     RolledBack,
     Stuck,
     Transaction,
 )
+from transactor.protocol.api import ReceiptInfo
 from transactor.protocol.canonical import Salt, digest
 from transactor.protocol.keys import PrivateKey
 from transactor.protocol.receipts import issue
@@ -45,6 +47,8 @@ class Recorder:
         decision: Decision[S],
         accounts: Ledger,
         now: datetime,
+        *,
+        recovering: bool = False,
     ) -> S:
         ledger.save(connection, accounts, accounts.apply(decision.ledger))
         if decision.replaced is not None:
@@ -59,13 +63,53 @@ class Recorder:
             jobs.remove(connection, transaction)
 
         # From here on everyone else waits for the log, so nothing slow may follow.
-        head = log.lock_head(connection)
+        head = log.lock_head(connection, recovering=recovering)
         if decision.replaced is not None:
             known = len(_tokens(decision.replaced))
             head = self._log(connection, head, decision.replaced, known=known, changes=(), now=now)
         known = len(_tokens(before))
         self._log(connection, head, decision.state, known=known, changes=decision.ledger, now=now)
         return decision.state
+
+    def restore(
+        self,
+        connection: Connection,
+        before: Transaction | None,
+        state: Ended,
+        *,
+        proof: ReceiptInfo,
+        accounts: Ledger,
+        changes: tuple[Change, ...],
+        now: datetime,
+    ) -> None:
+        """Enter how a deal ended that a restored database does not know. Its receipt stays."""
+        envelope = state.deal.envelope
+        transaction = envelope.transaction
+        ledger.save(connection, accounts, accounts.apply(changes))
+        if before is None:
+            deals.add(connection, Draft(state.deal), self.new_salt())
+        deals.save(connection, state)
+        jobs.remove(connection, transaction)
+        connection.execute(
+            insert(receipts).values(transaction=transaction, token=proof.token, key=proof.key)
+        )
+        salt = self.new_salt()
+        body: dict[str, JsonValue] = {
+            "transaction": transaction,
+            "state": deals.NAMES[type(state)],
+            "envelope": envelope.hash(),
+            "proposal": envelope.model_dump(mode="json"),
+            "signatures": [str(signature.token) for signature in state.signatures],
+            "receipt": digest("transactor.receipt.v1", str(proof.token)),
+        }
+        if changes:
+            body["movements"] = ledger.hash_changes(changes, salt)
+        head = log.lock_head(connection, recovering=True)
+        head = log.append(connection, head, now, "transaction-restored", body)
+        if changes:
+            ledger.save_movements(
+                connection, head.position, now, changes, salt=salt, transaction=transaction
+            )
 
     def _log(
         self,
@@ -109,7 +153,14 @@ class Recorder:
             body["receipt"] = self._issue_receipt(connection, head, state)
         head = log.append(connection, head, now, "transaction", body)
         if changes:
-            ledger.save_movements(connection, head.position, now, changes, salt)
+            ledger.save_movements(
+                connection,
+                head.position,
+                now,
+                changes,
+                salt=salt,
+                transaction=envelope.transaction,
+            )
         return head
 
     def _issue_receipt(

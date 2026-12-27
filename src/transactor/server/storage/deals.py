@@ -20,6 +20,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import insert as upsert
 
 from transactor.core.deal import Deal
+from transactor.core.erasure import refundable_until
 from transactor.core.states import (
     Accepted,
     Cancelled,
@@ -57,6 +58,7 @@ NAMES: dict[type[Transaction], StateName] = {
     RolledBack: "rolled-back",
 }
 OPEN = ("draft", "proposed", "accepted")
+RUNNING: tuple[StateName, ...] = ("draft", "proposed", "accepted", "committing", "stuck")
 BINDING = ("committing", "stuck", "committed")
 
 
@@ -136,6 +138,7 @@ def save(connection: Connection, state: Transaction) -> None:
         "settle_from": None,
         "reason": None,
         "ended_at": None,
+        "erase_from": None,
     }
     match state:
         case Committing():
@@ -148,6 +151,8 @@ def save(connection: Connection, state: Transaction) -> None:
             values |= {"ended_at": state.ended_at}
         case Draft() | Proposed() | Accepted():
             pass
+    if isinstance(state, Committed | Cancelled | RolledBack) and state.deal.personal:
+        values["erase_from"] = refundable_until(state)
     connection.execute(update(transactions).where(transactions.c.id == transaction).values(values))
     if isinstance(state, Committing | Stuck | Committed | RolledBack):
         connection.execute(
@@ -257,6 +262,21 @@ def _is_open() -> ColumnElement[bool]:
     return transactions.c.state.in_(OPEN)
 
 
+def has_ended(connection: Connection, transaction: TransactionId) -> bool:
+    query = select(transactions.c.ended_at).where(transactions.c.id == transaction)
+    return connection.execute(query).scalar_one_or_none() is not None
+
+
+def is_binding_or_ended(connection: Connection, transaction: TransactionId) -> bool:
+    query = select(transactions.c.id).where(transactions.c.id == transaction, not_(_is_open()))
+    return connection.execute(query).one_or_none() is not None
+
+
+def ids_with_state(connection: Connection, *states: StateName) -> list[TransactionId]:
+    query = select(transactions.c.id).where(transactions.c.state.in_(states))
+    return list(connection.execute(query.order_by(transactions.c.position)).scalars())
+
+
 def signed_and_open(connection: Connection, agent: AgentId) -> list[TransactionId]:
     query = (
         select(transactions.c.id)
@@ -300,6 +320,17 @@ def with_state(
 def count_states(connection: Connection) -> dict[StateName, int]:
     query = select(transactions.c.state, func.count()).group_by(transactions.c.state)
     return {row[0]: row[1] for row in connection.execute(query)}
+
+
+def count_running(connection: Connection) -> dict[StateName, int]:
+    """Every deal that has not ended, by state. Quick, however many have ended."""
+    query = (
+        select(transactions.c.state, func.count())
+        .where(transactions.c.ended_at.is_(None))
+        .group_by(transactions.c.state)
+    )
+    counts = {row[0]: row[1] for row in connection.execute(query)}
+    return {state: counts.get(state, 0) for state in RUNNING}
 
 
 def count_open(connection: Connection, agent: AgentId) -> int:

@@ -5,9 +5,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import Enum
-from typing import ClassVar, Final
+from typing import Any, ClassVar, Final, cast
 
-from pydantic import JsonValue
+from pydantic import Field, JsonValue
 
 from transactor.core.deal import (
     Commitment,
@@ -45,6 +45,23 @@ class TemplateError(Exception):
 
 class Terms(Struct):
     """The fields of a deal. Each template defines its own."""
+
+
+PERSONAL: Final[Any] = Field(json_schema_extra={"personal": True})
+"""Marks a field with personal data: `name: Annotated[str, PERSONAL]`. The exchange then erases
+what the deal said, some time after it can no longer be refunded."""
+
+
+def has_personal_data(terms: type[Terms]) -> bool:
+    """Also finds marked fields inside other fields."""
+    return _marks_personal(terms.model_json_schema())
+
+
+def _marks_personal(schema: object) -> bool:
+    if isinstance(schema, dict):
+        found = cast(dict[str, object], schema)
+        return found.get("personal") is True or any(map(_marks_personal, found.values()))
+    return isinstance(schema, list) and any(map(_marks_personal, cast(list[object], schema)))
 
 
 class Issuer(Enum):
@@ -256,6 +273,7 @@ def draft_deal[T: Terms](request: DraftRequest[T]) -> Deal:
         plan=plan,
         content=content,
         public=template.public,
+        personal=has_personal_data(template.terms),
         continues=template.continues,
         reversed_by=template.reversed_by,
         refund_seconds=None if period is None else _seconds(period),

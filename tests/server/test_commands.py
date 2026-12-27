@@ -32,6 +32,7 @@ from tests.server.kit import (
     ok,
     set_up,
 )
+from tests.server.restore import Backup
 from transactor.cli import app
 from transactor.server.library import Library
 from transactor.server.storage.database import Database
@@ -205,3 +206,51 @@ def test_what_a_service_can_do_must_be_said(setup: Setup) -> None:
     unclear = setup.environment["TRANSACTOR_SERVICES"].replace('"recognises_repeats": true', "")
     setup.environment["TRANSACTOR_SERVICES"] = unclear.replace(", }", "}")
     assert "recognises_repeats" in setup.run("show").output
+
+
+def test_an_operator_restores_a_backup(setup: Setup, owner_url: str, tmp_path: Path) -> None:
+    folder = tmp_path / "list"
+    folder.mkdir()
+    atlas, nova = setup.world.buyer(), setup.world.seller()
+    deal = setup.world.accepted(atlas, nova, quantity="1")
+    ok(atlas.commit(deal))
+    database = setup.world.exchange.database
+    backup = Backup.take(database, owner_url)
+    assert "not being restored" in setup.run("recover", "status").output
+
+    backup.restore()
+    setup.environment["TRANSACTOR_DATABASE_URL"] = make_url(database.engine.url).render_as_string(
+        hide_password=False
+    )
+    assert "recover start" in setup.run("recover", "status").output
+    assert "TRANSACTOR_RECOVERY_LIST" in setup.run("recover", "start").output
+    setup.environment["TRANSACTOR_RECOVERY_LIST"] = str(folder)
+    assert "0 lost" in setup.run("recover", "start").output
+    # Before the last step, a deal that began may still have ended for its parties.
+    status = setup.run("recover", "status")
+    assert "recover finish" in status.output, status.output
+    finished = setup.run("recover", "finish")
+    assert "is open" in finished.output, finished.output
+
+    process = setup.start_worker()
+    _wait_until(lambda: atlas.state(deal) == "committed")
+    _wait_until(lambda: any(folder.iterdir()))
+    process.terminate()
+    assert process.wait(10) == 0
+
+
+def test_an_operator_erases_and_replaces_the_key(setup: Setup, tmp_path: Path) -> None:
+    atlas, nova = setup.world.buyer(), setup.world.seller()
+    deal = setup.world.accepted(atlas, nova, quantity="1")
+    assert "has ended" in setup.run("erase", deal["id"]).output
+    ok(atlas.withdraw(deal))
+    assert "Erased" in setup.run("erase", deal["id"]).output
+    assert "erased" in setup.run("show", deal["id"]).output
+    assert "Erased" in setup.run("erase-owner", nova.owner.id).output
+    assert "Not possible" in setup.run("erase-owner", "prn_nobody").output
+
+    new = tmp_path / "new.json"
+    assert setup.run("create-key", str(new)).exit_code == 0
+    assert "is the next key" in setup.run("replace-receipt-key", str(new)).output
+    assert setup.run("replace-receipt-key", str(tmp_path / "missing")).exit_code == 1
+    assert "are in order" in setup.run("check-log").output

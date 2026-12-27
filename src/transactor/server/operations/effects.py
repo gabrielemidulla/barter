@@ -5,6 +5,7 @@ anything for a worker that has lost its job to another one.
 """
 
 from collections.abc import Container
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 import structlog
@@ -88,6 +89,36 @@ def record(exchange: Exchange, job: Job, answer: fx.Answer, service: fx.Service)
     return exchange.database.run(work)
 
 
+def record_found(
+    exchange: Exchange,
+    transaction: TransactionId,
+    step: fx.Step,
+    answer: fx.Answer,
+    service: fx.Service,
+) -> bool:
+    """During a recovery: a service says that it knows this step. True if there is another one.
+
+    The database may have forgotten that the step was ever sent.
+    """
+
+    def work(connection: Connection) -> bool:
+        state = deals.lock(connection, transaction)
+        if not isinstance(state, Committing):
+            return False
+        if fx.current_step(state) != step:
+            return True  # Another operator was faster. The answer says nothing about the next step.
+        now = exchange.clock()
+        state = replace(state, started_at=state.started_at or now)
+        match fx.after_answer(state, answer, service, now):
+            case Decision() as decision:
+                _save(connection, exchange, state, decision, now, recovering=True)
+                return isinstance(decision.state, Committing)
+            case _:
+                return False
+
+    return exchange.database.run(work)
+
+
 def _next_look(state: Committing, now: datetime) -> datetime:
     """Soon at first, then less and less often. The last look is when the time runs out."""
     started = state.started_at or now
@@ -102,10 +133,12 @@ def _save(
     state: Committing | Stuck,
     decision: fx.Progress,
     now: datetime,
+    *,
+    recovering: bool = False,
 ) -> None:
     changes = bool(decision.ledger)
     accounts = ledger.load(connection, ledger.slots_of(state.deal) if changes else (), lock=changes)
-    new = exchange.recorder.save(connection, state, decision, accounts, now)
+    new = exchange.recorder.save(connection, state, decision, accounts, now, recovering=recovering)
     if isinstance(new, Stuck):
         _log.error("a deal is stuck", step=str(fx.current_step(new)))
 

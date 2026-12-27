@@ -67,7 +67,7 @@ def test_a_market_where_much_goes_wrong(postgres: str) -> None:
     def check(simulation: Simulation) -> None:
         assert simulation.faults.keys() == TROUBLE.keys()
         assert simulation.settled > 0
-        receipts = [r for each in simulation.participants for r in each.records.receipts]
+        receipts = [r for each in simulation.participants for r in each.records.kept]
         assert len(receipts) > 100
 
     found = trade(postgres, check, seed=2, days=18)
@@ -96,12 +96,12 @@ def test_the_audit_notices_mistakes(postgres: str) -> None:
         assert any("than the outside services" in problem for problem in audit(simulation))
         payments.happened.append(lost)
 
-        records = next(p.records for p in simulation.participants if p.records.receipts)
-        transaction, receipt = records.receipts.popitem()
+        records = next(p.records for p in simulation.participants if p.records.kept)
+        transaction, receipt = records.kept.popitem()
         assert [
             problem for problem in audit(simulation) if f"no receipt of {transaction}" in problem
         ]
-        records.receipts[transaction] = receipt
+        records.kept[transaction] = receipt
         assert audit(simulation) == []
 
         def steal(connection: Connection) -> None:
@@ -227,7 +227,12 @@ def databases(server: str) -> set[str]:
 @pytest.mark.parametrize("ending", [signal.SIGTERM, signal.SIGINT])
 def test_stopping_it_leaves_no_database(postgres: str, ending: signal.Signals) -> None:
     before = databases(postgres)
-    command = [sys.executable, "-c", "from transactor.cli import app; app()"]
+    # Started by a shell in the background, this test would ignore Ctrl-C, and so would its child.
+    program = (
+        "import signal; signal.signal(signal.SIGINT, signal.default_int_handler); "
+        "from transactor.cli import app; app()"
+    )
+    command = [sys.executable, "-c", program]
     process = subprocess.Popen([*command, "simulate", "--server", postgres])  # noqa: S603
     until = time.monotonic() + 30
     while databases(postgres) == before and time.monotonic() < until:

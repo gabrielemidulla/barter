@@ -1,0 +1,15 @@
+# Added to deploy/compose.yaml, so that two "machines" can run on one.
+services:
+  api: { networks: [helpers] }
+  worker: { networks: [helpers] }
+  operator: { networks: [helpers] }
+  postgres:
+    networks: { between: { aliases: ["postgres-${MACHINE:?}"] } }
+    volumes: ["backups:/backups"]
+  backup:
+    volumes: ["backups:/backups"]
+networks:
+  helpers: { external: true, name: transactor-e2e-helpers }
+  between: { external: true, name: transactor-e2e-between }
+volumes:
+  backups: { external: true, name: transactor-e2e-backups }
